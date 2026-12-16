@@ -1,0 +1,17 @@
+﻿node_modules/
+.pnp
+.pnp.js
+.env
+.env.*
+!.env.example
+dist/
+build/
+.vite/
+coverage/
+playwright-report/
+test-results/
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
