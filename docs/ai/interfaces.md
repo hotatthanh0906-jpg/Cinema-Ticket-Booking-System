@@ -1,0 +1,49 @@
+# Giao diện giữa các mảng
+
+Các mảng làm song song, nên chốt trước tên, chữ ký và chủ sở hữu của những hàm, module dùng chéo. Bảng này là điều kiện để tích hợp không đổ vỡ. Muốn đổi một dòng, báo mảng chủ sở hữu và sửa file này trong cùng PR.
+
+Trong lúc mảng chủ sở hữu chưa xong, mảng khác dùng bản giả (stub) trả dữ liệu cố định đúng chữ ký, rồi thay bằng bản thật khi có.
+
+## Back-end (services/api)
+
+| Chủ sở hữu | Module, hàm | Chữ ký, hành vi |
+| --- | --- | --- |
+| Mảng 1 | `middlewares/authenticate` | Đọc `Authorization: Bearer`, verify JWT, gán `req.user = { id, role, cinemaId }`; lỗi 401 |
+| Mảng 1 | `middlewares/authorize(...roles)` | Trả 403 nếu `req.user.role` không nằm trong danh sách |
+| Mảng 1 | `middlewares/scopeToCinema` | Với staff và manager: gán `req.cinemaScope = cinemaId`; với admin: `null`. Repository dùng giá trị này để lọc |
+| Mảng 1 | `middlewares/validate(schema)` | Kiểm chứng `body`, `query`, `params` bằng zod, lỗi trả 422 `VALIDATION_ERROR` |
+| Mảng 1 | `utils/app-error`, `middlewares/error-handler` | `AppError(code, status, message, details)` và middleware lỗi duy nhất |
+| Mảng 2 | `modules/catalog/pricing.service` | `getPriceMap({ cinemaId, format, startsAt })` trả `{ standard, vip, couple }` (số nguyên VND), ưu tiên quy tắc theo cụm rạp rồi mặc định |
+| Mảng 2 | `modules/catalog/showtime.service` | `getShowtimeForSale(showtimeId)` trả suất kèm phòng, `cinemaId`, `startsAt`, `endsAt`, `format`, `status`; ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không `on_sale` |
+| Mảng 3 | `modules/booking/booking.service` | `confirmPayment({ bookingId, paymentId, amount })` chuyển `confirmed`, tạo vé, gọi Notification; `markPaymentFailed({ bookingId, paymentId })`; `markRefunded({ bookingId, paymentId })`. Phải idempotent |
+| Mảng 4 | `integrations/service-token` | `signServiceToken({ aud, scope })` trả JWT Ed25519 hạn 60 giây |
+| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount })`, `simulatePayment(paymentId, outcome)`, `refundPayment(paymentId, amount)`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
+| Mảng 4 | `integrations/notification-client` | `sendEmailVerification`, `sendPasswordReset`, `sendBookingConfirmation`, `sendBookingCancellation`; có retry tối đa 3 lần; lỗi gửi email không làm hỏng giao dịch chính |
+| Mảng 4 | `modules/webhooks/payment.controller` | Xác thực HMAC, timestamp, event id rồi gọi `booking.service` của mảng 3 |
+
+Seed chia theo mảng: `seeds/01_users.js` (mảng 1), `seeds/02_catalog.js` (mảng 2), `seeds/03_bookings.js` (mảng 3). Chạy theo thứ tự số.
+
+Thứ tự migration: `001_cinemas` (mảng 2, làm ngay ngày đầu vì `users.cinema_id` tham chiếu tới), rồi `002_users` (mảng 1), các migration còn lại theo mảng.
+
+## Dùng chung (packages/shared)
+
+| Chủ sở hữu | Nội dung |
+| --- | --- |
+| Mảng 1 | Mã lỗi (`ERROR_CODES`), enum vai trò, schema zod của auth, `pagination` schema dùng chung |
+| Mảng 2 | Enum định dạng, trạng thái suất chiếu, loại ghế, loại ngày |
+| Mảng 3 | `seatRules.validateSelection(seatsInRoom, selectedSeatIds)` (quy tắc ghế lẻ, tối đa 8 ghế) và `calculateTotals`, hằng `HOLD_TTL_SECONDS`, `MAX_SEATS_PER_BOOKING` |
+| Mảng 4 | Schema zod của check-in, báo cáo, payload webhook |
+
+## Front-end (apps/web)
+
+| Chủ sở hữu | Thành phần | Ghi chú |
+| --- | --- | --- |
+| Mảng 1 | `lib/api.js` (`apiFetch`) | Gắn `Authorization`, tự refresh khi 401 một lần, chuyển lỗi server thành object có `code`, `details`; gửi `X-Guest-Token` nếu có |
+| Mảng 1 | `lib/format.js` | `formatVnd`, `formatDate`, `formatTime`, `formatDateTime` (múi giờ VN) |
+| Mảng 1 | `useAuth()`, `<RequireRole roles>` | Trạng thái đăng nhập và route guard |
+| Mảng 2 | `components/data-table` | DataTable dùng chung: phân trang, lọc, sắp xếp, đồng bộ với URL |
+| Mảng 3 | `features/booking/BookingProvider` | Context + `useReducer`: suất chiếu, ghế, hold, combo, thông tin liên hệ |
+| Mảng 3 | `features/booking/SeatMap` | Hiển thị ghế theo trạng thái; dùng `seatRules` của `packages/shared` để cảnh báo ghế lẻ |
+| Mảng 4 | `features/operations/QrTicket` | Hiển thị vé và mã QR từ `ticketCode` |
+
+Mọi component dùng `lib/api.js` và `lib/format.js`, không tự gọi `fetch` hay tự định dạng tiền, ngày.
