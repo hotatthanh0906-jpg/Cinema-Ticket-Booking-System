@@ -23,7 +23,8 @@ Hạ tầng: 0.1, 0.2, 0.3, 0.4. BE: 4.1, 4.2, 4.3, 4.4, 4.5, 3.7, 3.8. FE: 5.5a
 - Service: `services/payment` (CSDL `cinema_payment`), `services/notification` (không CSDL).
 - Module dùng chéo: `integrations/service-token`, `integrations/payment-client`, `integrations/notification-client`, `modules/webhooks/payment.controller`.
 - Endpoint Core: `POST /check-ins`, `GET /showtimes/:id/attendees`, `/reports/*`, `POST /internal/webhooks/payment`, `GET /health`.
-- Bảng: `webhook_events` (Core) và các bảng của Payment (`payments`, `refunds`, `webhook_outbox`).
+- Bảng: `webhook_events` (Core, migration `005_webhooks`) và các bảng của Payment (`payments`, `refunds`, `webhook_outbox`, migration `services/payment/migrations/001_payments`).
+- **PostgreSQL và Knex cho cả nhóm (task 0.2):** script khởi tạo database trong Docker Compose (hai database, extension, role), `knexfile.js` và `src/db.js` cho `services/api` và `services/payment` (đọc `DATABASE_URL`, `DB_SCHEMA`, `DB_SSL`, pool, `statement_timeout`, `knexSnakeCaseMappers`), script `migrate`, `migrate:rollback`, `seed`, entrypoint chạy migrate rồi seed, CSDL test. Làm xong và merge trong ngày 1 đến 3 để mọi mảng viết được migration. Thứ tự migration và seed: `docs/spec/04-database.md` mục 8.
 - Front-end: bước thanh toán giả lập và trang vé QR (`QrTicket`), màn hình soát vé, dashboard báo cáo.
 
 ## Phụ thuộc

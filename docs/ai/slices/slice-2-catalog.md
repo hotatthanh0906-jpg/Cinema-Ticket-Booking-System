@@ -22,11 +22,11 @@ BE: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7. FE: 5.3, 6.2, 6.3, 6.4. Test và báo cá
 - Bảng: `cinemas`, `rooms`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `price_rules`, `combos`.
 - Module dùng chéo: `pricing.service` và `showtime.service`.
 - Front-end: `components/data-table`, trang khách (trang chủ, danh sách phim, chi tiết phim, lịch chiếu), trang admin cụm rạp, phòng, phim, suất chiếu, giá, combo.
-- Seed `seeds/02_catalog.js` (cụm rạp, phòng, ghế, phim, suất chiếu, giá, combo theo `05-env-and-seed.md`).
+- Migration `001_cinemas` và `003_catalog`; seed `seeds/01_catalog.js` (cụm rạp, phòng, ghế, phim, suất chiếu, giá, combo theo `05-env-and-seed.md`). Seed danh mục chạy **trước** seed người dùng, nên `showtimes.created_by` để NULL.
 
 ## Phụ thuộc
 
-- Ngày 1: viết migration `001_cinemas` để mảng 1 tham chiếu `users.cinema_id`.
+- Ngày 1: viết migration `001_cinemas` để mảng 1 tham chiếu `users.cinema_id`. `003_catalog` viết sau `002_users` của mảng 1 vì `showtimes.created_by` tham chiếu `users`. Knex và script migrate, seed do mảng 4 cài đặt (task 0.2).
 - Cần từ mảng 1: `authenticate`, `authorize`, `scopeToCinema`, `validate`, `lib/api.js`, `lib/format.js`, `RequireRole`. Chưa có thì dùng stub theo `interfaces.md`.
 - Cấp cho mảng 3: schema, migration và seed ngay trong 2 ngày đầu (suất chiếu và ghế thật), `getPriceMap`, `getShowtimeForSale` (tuần 1–2). Cấp cho mảng 4: danh sách suất theo rạp cho báo cáo (thông qua bảng, không qua API).
 

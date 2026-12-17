@@ -81,7 +81,7 @@ CI (GitHub Actions) chạy trên mỗi Pull Request: cài đặt, lint, test có
 
 ## 5. Dữ liệu mẫu (seed)
 
-Seed phải chạy lặp lại không lỗi (dùng khóa tự nhiên để upsert) và đặt ngày theo thời điểm chạy: suất chiếu từ **ngày mai** trở đi 7 ngày, thêm dữ liệu 14 ngày trước để báo cáo có số. Seed để số ngẫu nhiên cố định (ví dụ `42`) để mọi người thấy cùng dữ liệu.
+Seed phải chạy lặp lại không lỗi (dùng khóa tự nhiên để upsert); thứ tự file seed và migration xem tab Cơ sở dữ liệu, mục 8 và đặt ngày theo thời điểm chạy: suất chiếu từ **ngày mai** trở đi 7 ngày, thêm dữ liệu 14 ngày trước để báo cáo có số. Seed để số ngẫu nhiên cố định (ví dụ `42`) để mọi người thấy cùng dữ liệu.
 
 ### Tài khoản demo
 

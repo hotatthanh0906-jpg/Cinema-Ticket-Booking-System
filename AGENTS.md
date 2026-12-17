@@ -58,6 +58,7 @@ Mỗi service theo kiểu `routes` → `controller` → `service` → `repositor
 - Thời gian: DB `timestamptz`, API trả ISO 8601 UTC, FE format bằng `Intl` múi giờ `Asia/Ho_Chi_Minh` qua `lib/format.js`.
 - Mọi lỗi nghiệp vụ `throw new AppError(code, status, message, details)`; một middleware lỗi duy nhất chuyển thành response.
 - Mọi đầu vào đi qua `validate(schema)` (zod). Truy vấn SQL chỉ dùng tham số ràng buộc của Knex; cột `sort` lấy từ danh sách cho phép.
+- PostgreSQL, Knex (`knexfile.js`, `src/db.js`, script migrate và seed) do mảng 4 cài đặt; không tự sửa các file nền này. Migration đặt tên `NNN_<tên>` theo thứ tự `001_cinemas`, `002_users`, `003_catalog`, `004_booking`, `005_webhooks`; seed theo thứ tự `01_catalog`, `02_users`, `03_bookings` (xem `docs/spec/04-database.md` mục 8).
 - Git: nhánh `feature/<mã task>-<mô tả>`, commit `feat(3.3): mô tả`, một task một PR, `main` được bảo vệ.
 
 ## 5. Chuẩn REST

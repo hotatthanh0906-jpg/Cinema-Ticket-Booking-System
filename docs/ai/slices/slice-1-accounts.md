@@ -22,12 +22,12 @@ BE: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6. FE: 5.1, 5.2, 5.7, 6.1, 6.5a. Test và báo c�
 - Bảng: `users`, `user_tokens`, `refresh_tokens` (bảng `cinemas` thuộc mảng 2, tạo ở migration `001_cinemas`).
 - Middleware: `authenticate`, `authorize`, `scopeToCinema`, `validate`, `rateLimit`, `error-handler`, `AppError`, request-id.
 - Front-end: `lib/api.js`, `lib/format.js`, `useAuth`, `RequireRole`, trang tài khoản, layout admin, trang quản lý người dùng.
-- Seed `seeds/01_users.js` (7 tài khoản demo, mật khẩu từ `SEED_DEMO_PASSWORD`).
+- Migration `002_users` và seed `seeds/02_users.js` (7 tài khoản demo, mật khẩu từ `SEED_DEMO_PASSWORD`). Seed người dùng chạy **sau** seed danh mục vì staff và manager gắn với cụm rạp (tìm theo `cinemas.name`).
 
 ## Phụ thuộc
 
 - Cần từ mảng 4 ngay ngày đầu: khung monorepo và `services/api` chạy được (task 0.1, 0.2), và `notification-client` để gửi email xác thực, đặt lại mật khẩu. Chưa có thì dùng stub chỉ ghi log.
-- Cần từ mảng 2: migration `001_cinemas`.
+- Cần từ mảng 2: migration `001_cinemas` và seed `01_catalog.js` (để seed người dùng tìm được cụm rạp). Knex, `knexfile.js` và script migrate, seed do mảng 4 cài đặt (task 0.2); bạn chỉ viết migration và seed của bảng mình.
 - Cấp cho mọi mảng: middleware (cuối tuần 1 hoặc đầu tuần 2) và `lib/api.js`, `lib/format.js`, `RequireRole` (cuối tuần 1). Trong lúc chờ, các mảng khác dùng bản giả: `req.user` cố định, `apiFetch` đơn giản.
 
 ## Thứ tự gợi ý

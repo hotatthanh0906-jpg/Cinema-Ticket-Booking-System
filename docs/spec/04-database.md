@@ -65,7 +65,7 @@ showtimes    (id, movie_id REFERENCES movies, room_id REFERENCES rooms,
               format text CHECK (format IN ('2D','3D','IMAX')),
               language_mode text CHECK (language_mode IN ('subtitled','dubbed')),
               status text CHECK (status IN ('draft','on_sale','started','completed','cancelled')) DEFAULT 'draft',
-              created_by REFERENCES users,
+              created_by REFERENCES users NULL,  -- cho phép NULL để seed danh mục chạy trước seed người dùng
               EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, blocked_until) WITH &&) WHERE (status <> 'cancelled'))
 -- chỉ mục: (starts_at), (movie_id, starts_at), (room_id, starts_at), (status, starts_at)
 
@@ -168,7 +168,7 @@ Mục tiêu: dưới 100 ms với phòng 100 ghế; dùng `EXPLAIN ANALYZE` đư
 - Mọi danh sách phân trang, `pageSize` tối đa 100; tránh truy vấn N+1 (lấy thể loại, ghế, combo bằng một truy vấn gộp).
 - Cột dùng để lọc, sắp xếp, nối bảng đều có chỉ mục như đã liệt kê; thêm chỉ mục khi `EXPLAIN ANALYZE` cho thấy quét tuần tự trên bảng lớn.
 - Knex dùng connection pool nhỏ (`min 0`, `max 5` mỗi service); đặt `statement_timeout` (mặc định 5 giây) cho role của ứng dụng.
-- Migration viết thành các file nhỏ theo thứ tự: tài khoản, danh mục, giữ ghế và đặt chỗ, báo cáo; mỗi file có `up` và `down` chạy được. Seed viết để chạy lặp lại không lỗi (xem tab Môi trường và dữ liệu mẫu).
+- Migration viết thành các file nhỏ theo thứ tự ở mục 8; mỗi file có `up` và `down` chạy được. Seed viết để chạy lặp lại không lỗi (xem tab Môi trường và dữ liệu mẫu).
 - Không bao giờ trả cột `password_hash`, `token_hash`, `guest_token_hash` ra API; DTO chỉ chọn trường được phép.
 
 ## 7. Bản cloud trên Render: một database, hai schema
@@ -218,3 +218,41 @@ export default {
 ```
 
 Bảng `knex_migrations` của mỗi service nằm trong schema của chính service đó nhờ `schemaName`. Chi tiết biến môi trường và các giới hạn của gói free nằm ở tab Môi trường và dữ liệu mẫu, mục 7.
+
+## 8. Ai cài đặt gì: PostgreSQL, Knex, migration, seed
+
+Mảng 4 dựng nền (PostgreSQL, Knex, script) để cả nhóm dùng; mỗi mảng tự viết migration và seed cho bảng của mình theo đúng thứ tự dưới đây. Mảng khác không tự sửa `knexfile.js` hay script chung; cần đổi thì gửi một PR nhỏ cho mảng 4 duyệt.
+
+| Việc | Ai làm | Khi nào |
+| :-- | :-- | :-- |
+| PostgreSQL trong Docker Compose: script khởi tạo tạo hai database `cinema_core`, `cinema_payment`, extension và role riêng | Mảng 4 (task 0.2) | Ngày 1 đến 2 |
+| Knex cho `services/api` và `services/payment`: `knexfile.js`, module kết nối `src/db.js`, `knexSnakeCaseMappers`, đọc `DATABASE_URL`, `DB_SCHEMA`, `DB_SSL`, pool, `statement_timeout` | Mảng 4 (task 0.2) | Ngày 1 đến 2 |
+| Script npm `migrate`, `migrate:rollback`, `seed`; entrypoint chạy migrate rồi seed; CSDL test `cinema_core_test` và lệnh dựng lại | Mảng 4 (task 0.2, 0.3) | Ngày 1 đến 3 |
+| Script SQL tạo schema và role trên Render (mục 7) | Mảng 4 (task 0.4) | Tuần 1 (bản khung), tuần 3 (database cuối) |
+| Migration và seed của từng bảng | Mảng sở hữu bảng đó | Theo thứ tự bên dưới |
+
+### Thứ tự migration
+
+Knex chạy migration theo tên file tăng dần. Thứ tự do các khóa ngoại quyết định: `users.cinema_id` tham chiếu `cinemas`, `showtimes.created_by` tham chiếu `users`, các bảng đặt chỗ tham chiếu `showtimes`, `seats`, `users`.
+
+| File (`services/api/migrations`) | Nội dung | Mảng |
+| :-- | :-- | :-- |
+| `001_cinemas` | `cinemas` | 2 |
+| `002_users` | `users`, `user_tokens`, `refresh_tokens` | 1 |
+| `003_catalog` | `rooms`, `seats`, `genres`, `movies`, `movie_genres`, `showtimes`, `price_rules`, `combos` | 2 |
+| `004_booking` | `seat_holds`, `bookings`, `booking_seats`, `booking_combos`, `tickets`, `booking_payments` | 3 |
+| `005_webhooks` | `webhook_events` | 4 |
+
+Payment có migration riêng trong `services/payment/migrations`: `001_payments` (`payments`, `refunds`, `webhook_outbox`), mảng 4 viết.
+
+### Thứ tự seed
+
+Seed chạy theo tên file tăng dần. Người dùng staff và manager phải gắn với cụm rạp, nên danh mục chạy **trước** người dùng; đặt chỗ cần cả hai nên chạy cuối. Vì vậy `showtimes.created_by` để NULL trong seed danh mục.
+
+| File (`services/api/seeds`) | Nội dung | Mảng |
+| :-- | :-- | :-- |
+| `01_catalog.js` | `cinemas`, `rooms`, `seats`, `genres`, `movies`, `showtimes`, `price_rules`, `combos` | 2 |
+| `02_users.js` | 7 tài khoản demo; staff và manager tìm cụm rạp theo `cinemas.name` | 1 |
+| `03_bookings.js` | Đặt chỗ và vé của 14 ngày trước, vài đặt chỗ cho suất sắp chiếu (số ngẫu nhiên cố định `42`) | 3 |
+
+Mỗi seed dùng khóa tự nhiên để upsert (`cinemas.name`, `genres.name`, `movies.title`, `users.email`) nên chạy lại nhiều lần không lỗi và không tạo trùng. Seed không đụng vào bảng của mảng khác ngoài việc đọc khóa tự nhiên để lấy id.

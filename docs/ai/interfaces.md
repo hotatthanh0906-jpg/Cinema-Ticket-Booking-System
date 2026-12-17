@@ -21,9 +21,11 @@ Trong lúc mảng chủ sở hữu chưa xong, mảng khác dùng bản giả (s
 | Mảng 4 | `integrations/notification-client` | `sendEmailVerification`, `sendPasswordReset`, `sendBookingConfirmation`, `sendBookingCancellation`; có retry tối đa 3 lần; lỗi gửi email không làm hỏng giao dịch chính |
 | Mảng 4 | `modules/webhooks/payment.controller` | Xác thực HMAC, timestamp, event id rồi gọi `booking.service` của mảng 3 |
 
-Seed chia theo mảng: `seeds/01_users.js` (mảng 1), `seeds/02_catalog.js` (mảng 2), `seeds/03_bookings.js` (mảng 3). Chạy theo thứ tự số.
+Seed chạy theo tên file tăng dần, danh mục **trước** người dùng (staff và manager gắn với cụm rạp): `seeds/01_catalog.js` (mảng 2), `seeds/02_users.js` (mảng 1), `seeds/03_bookings.js` (mảng 3). `showtimes.created_by` để NULL trong seed danh mục.
 
-Thứ tự migration: `001_cinemas` (mảng 2, làm ngay ngày đầu vì `users.cinema_id` tham chiếu tới), rồi `002_users` (mảng 1), các migration còn lại theo mảng.
+Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ngày đầu), `002_users` (mảng 1), `003_catalog` (mảng 2), `004_booking` (mảng 3), `005_webhooks` (mảng 4). Payment có `services/payment/migrations/001_payments` (mảng 4).
+
+PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
 
 ## Dùng chung (packages/shared)
 
