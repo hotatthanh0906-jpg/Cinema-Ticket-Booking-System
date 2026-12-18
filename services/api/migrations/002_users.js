@@ -6,7 +6,7 @@ Migration tạo 3 bảng:
 */
 
 export async function up(knex) {
-  /* Bảng tạo users */
+  /* 1. Bảng tạo users */
   await knex.schema.createTable('users', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
@@ -45,7 +45,7 @@ export async function up(knex) {
     );
   });
 
-  /* Bảng user_tokens */
+  /* 2. Bảng user_tokens */
   await knex.schema.createTable('user_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
@@ -67,7 +67,7 @@ export async function up(knex) {
     );
   });
 
-  /* Bảng refresh_tokens */
+  /* 3. Bảng refresh_tokens */
   await knex.schema.createTable('refresh_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
