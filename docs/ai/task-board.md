@@ -10,7 +10,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 0.2 | Docker Compose (3 service, PostgreSQL, Mailpit), health check; cài PostgreSQL (script khởi tạo, extension, role) và Knex (knexfile, db module, script migrate, rollback, seed, CSDL test); tự migrate và seed | 4 | Hạ tầng | 4 | 1 | | Chưa làm |
 | 0.3 | CI GitHub Actions: lint, test, npm audit, kiểm tra OpenAPI | 4 | Hạ tầng | 3 | 1 | | Chưa làm |
 | 0.4 | Deploy bản khung lên cloud (Vercel + Render gói free), URL Swagger UI | 4 | Hạ tầng | 3 | 1 | | Chưa làm |
-| 1.1 | Schema và migration users, user_tokens, refresh_tokens | 1 | BE | 2 | 1 | | Chưa làm |
+| 1.1 | Schema và migration users, user_tokens, refresh_tokens | 1 | BE | 2 | 1 | PHTA | Đang làm |
 | 1.2 | Đăng ký, xác thực email, đăng nhập, access token JWT; khung AppError, validate, error handler | 1 | BE | 4 | 1 | | Chưa làm |
 | 1.3 | Refresh token: băm, cookie, xoay vòng, phát hiện dùng lại | 1 | BE | 4 | 2 | | Chưa làm |
 | 1.4 | Đổi/quên mật khẩu, khóa tài khoản, đăng xuất | 1 | BE | 2 | 2 | | Chưa làm |
