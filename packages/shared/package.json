@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.js",
     "./knex-mappers": "./src/knex-mappers.js",
-    "./knex-config": "./src/knex-config.js"
+    "./knex-config": "./src/knex-config.js",
+    "./seat-rules": "./src/seat-rules.js"
   },
   "scripts": {
     "lint": "eslint .",
