@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import knex from 'knex';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { up } from '../migrations/001_cinemas.js';
 
 let db;
 let trx;
 
 beforeAll(() => {
-  const connection = process.env.DATABASE_URL;
+  const connection = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
   if (!connection || new URL(connection).pathname !== '/cinema_core_test') {
-    throw new Error('Set DATABASE_URL to the migrated cinema_core_test database.');
+    throw new Error('Set TEST_DATABASE_URL to the migrated cinema_core_test database.');
   }
   db = knex({ client: 'pg', connection });
 });
@@ -23,6 +24,31 @@ afterEach(async () => {
 
 afterAll(async () => {
   await db?.destroy();
+});
+
+it('creates the cinema columns and primary key in an empty schema', async () => {
+  // Keep DDL and search_path local to this transaction, away from the migrated public table.
+  const schema = `cinemas_test_${randomUUID().replaceAll('-', '')}`;
+  await trx.schema.createSchema(schema);
+  await trx.raw('SET LOCAL search_path TO ??', [schema]);
+  await up(trx);
+
+  const columns = await trx.withSchema(schema).table('cinemas').columnInfo();
+  const types = Object.entries(columns).map(([name, column]) => [name, column.type]);
+  expect(Object.fromEntries(types)).toEqual({
+    id: 'uuid',
+    name: 'text',
+    address: 'text',
+    city: 'text',
+    phone: 'text',
+    created_at: 'timestamp with time zone',
+    updated_at: 'timestamp with time zone',
+  });
+
+  const [cinema] = await trx('cinemas').insert({ name: 'Rạp A' }).returning('id');
+  await expect(trx('cinemas').insert({ id: cinema.id, name: 'Rạp B' })).rejects.toMatchObject({
+    code: '23505',
+  });
 });
 
 it('generates a UUID and timestamps and preserves cinema contact details', async () => {
