@@ -14,9 +14,9 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 
 | Endpoint | Quyền | Mô tả |
 | :-- | :-- | :-- |
-| `POST /auth/register` | G | Body `email`, `password`, `fullName`, `phone`. 201, gửi email xác thực. 409 `EMAIL_TAKEN`. |
-| `POST /auth/verify-email` | G | Body `token`. 204. |
-| `POST /auth/resend-verification` | G | Body `email`. Luôn 204 (không lộ email có tồn tại hay không). |
+| `POST /auth/register` | G | Body `email`, `password`, `fullName`; `phone` tùy chọn (quy tắc bên dưới). 201, trả hồ sơ chờ xác thực theo mẫu bên dưới và gửi email xác thực. 409 `EMAIL_TAKEN`. |
+| `POST /auth/verify-email` | G | Body `token`. 204 không có body khi thành công. 401 `INVALID_TOKEN` hoặc `TOKEN_EXPIRED`; 422 `VALIDATION_ERROR`. Quy tắc chi tiết bên dưới. |
+| `POST /auth/resend-verification` | G | Body `email`. Các nhánh nghiệp vụ với email hợp lệ đều trả 204 không có body (không lộ email có tồn tại hay không). Quy tắc gửi lại và hiệu lực link cũ bên dưới. |
 | `POST /auth/login` | G | Body `email`, `password`. 200 trả `accessToken` và đặt cookie refresh. 401 `INVALID_CREDENTIALS`; 403 `EMAIL_NOT_VERIFIED` hoặc `ACCOUNT_LOCKED`. |
 | `POST /auth/refresh` | cookie | Kiểm tra header `Origin`. 200 trả access token mới và đặt cookie mới. 401 `REFRESH_REUSED`; 403 `ORIGIN_NOT_ALLOWED`. |
 | `POST /auth/logout` | cookie | Kiểm tra `Origin`. 204, thu hồi cả họ token. |
@@ -28,6 +28,63 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `GET /users` | A | Lọc `role`, `status`, `q`; phân trang. |
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
+
+### Phản hồi đăng ký
+
+`POST /auth/register` thành công trả HTTP 201, kèm header `Location: /api/v1/users/<id>` trỏ tới URI tài nguyên người dùng vừa tạo (theo quy ước response 201 trong `01-conventions.md`). Body:
+
+```json
+{
+  "data": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "email": "an@example.com",
+    "fullName": "Nguyễn Văn An",
+    "role": "customer",
+    "cinemaId": null,
+    "status": "pending_verification"
+  }
+}
+```
+
+`data` chỉ gồm `id`, `email`, `fullName`, `role`, `cinemaId`, `status`. Tài khoản đăng ký công khai luôn có `role = customer`, `cinemaId = null`, `status = pending_verification`. Không trả mật khẩu, bản băm mật khẩu, token hay bản băm token. Người dùng xác thực email trước khi đăng nhập.
+
+### Xác thực email
+
+`POST /auth/verify-email` nhận body `{ "token": "..." }`. Token được giữ nguyên nội dung khi băm và đối chiếu với `user_tokens.token_hash`.
+
+| Trường hợp | Kết quả |
+| :-- | :-- |
+| Token đúng mục đích `email_verification`, chưa dùng và còn hạn | 204, không có body |
+| Token không tồn tại, sai mục đích hoặc đã dùng (`used_at` khác NULL) | 401 `INVALID_TOKEN` |
+| Token đúng mục đích, chưa dùng nhưng `expires_at` nhỏ hơn hoặc bằng thời điểm kiểm tra | 401 `TOKEN_EXPIRED` |
+| Thiếu trường `token`, chuỗi rỗng hoặc giá trị không phải chuỗi | 422 `VALIDATION_ERROR`, lỗi ở trường `token` |
+
+Kiểm tra sự tồn tại, mục đích và trạng thái đã dùng trước khi kiểm tra hết hạn. Vì vậy token đã dùng dù đã hết hạn vẫn trả `INVALID_TOKEN`.
+
+Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_at` trong cùng một transaction. Chỉ chuyển `users.status` từ `pending_verification` sang `active`; tài khoản đang `locked` giữ nguyên trạng thái khóa. Việc đọc, kiểm tra và cập nhật token phải bảo đảm hai request dùng cùng token không thể cùng thành công (khóa dòng token hoặc cơ chế cập nhật có điều kiện tương đương).
+
+### Gửi lại email xác thực
+
+`POST /auth/resend-verification` nhận body `{ "email": "an@example.com" }`, kiểm tra và chuẩn hóa email bằng schema dùng chung của auth.
+
+- Chỉ tạo token và gửi email khi tài khoản có `status = pending_verification` và `email_verified_at` là NULL.
+- Email không tồn tại, tài khoản đã xác thực hoặc đang `locked`: trả 204 không có body, không tạo token và không gửi email. Không trả thông tin phân biệt các trường hợp này.
+- Mỗi lần gửi lại tạo một token mới có mục đích `email_verification`, hạn 24 giờ tính từ lúc tạo; chỉ lưu bản băm trong `user_tokens`. Kiểm tra điều kiện tài khoản và lưu token mới trong cùng transaction.
+- Token cũ giữ nguyên hiệu lực nếu chưa dùng và chưa hết hạn; gửi lại không tự vô hiệu hóa token cũ. Mỗi token chỉ được dùng một lần theo quy tắc Xác thực email ở trên.
+- Gửi email sau khi transaction lưu token thành công. Nếu gửi email thất bại, ghi log an toàn và vẫn trả 204, không ghi token, liên kết xác thực hay nội dung lỗi có thể chứa bí mật vào log.
+- Response không trả token, liên kết xác thực hay hồ sơ tài khoản. Quy tắc 204 áp dụng cho các nhánh nghiệp vụ với email hợp lệ; lỗi JSON, validation và hạ tầng vẫn theo chuẩn REST chung.
+
+### Mật khẩu khi đăng ký và đăng nhập
+
+- Đăng ký: `password` có ít nhất 8 ký tự, chứa chữ và số, tối đa 72 byte khi mã hóa UTF-8. Server băm bằng bcrypt cost 12.
+- Đăng nhập: `password` là chuỗi không rỗng, tối đa 72 byte UTF-8. Schema không áp lại điều kiện tối thiểu 8 ký tự hay yêu cầu chữ và số của bước tạo mật khẩu.
+- Cả FE và BE dùng cùng giới hạn byte trong `packages/shared`. Giữ nguyên nội dung mật khẩu, không cắt ngắn, trim hoặc đổi hoa/thường. Vượt giới hạn trả 422 `VALIDATION_ERROR`, với `details[].field` là `password`.
+
+### Số điện thoại khi đăng ký
+
+- `phone` là chuỗi tùy chọn. Bỏ trường này hoặc gửi chuỗi rỗng (kể cả chỉ có khoảng trắng) đều được coi là chưa cung cấp số điện thoại; service lưu `NULL` vào `users.phone`. Giá trị `null` và các kiểu dữ liệu khác chuỗi không được chấp nhận trong body.
+- Khi có giá trị, bỏ khoảng trắng ở hai đầu rồi kiểm tra định dạng cơ bản bằng `^(?:0|\+84)[1-9][0-9]{8,9}$`: dạng nội địa có 10 hoặc 11 chữ số, bắt đầu bằng `0`; dạng quốc tế thay `0` đầu bằng `+84`. Không nhận khoảng trắng hoặc dấu gạch nối ở giữa số.
+- Schema chuẩn hóa số hợp lệ sang dạng `+84` để FE và BE dùng cùng một biểu diễn. Ví dụ `0901234567` thành `+84901234567`; số đã ở dạng `+84` được giữ nguyên. Đây là kiểm tra định dạng, không xác minh số đang được cấp hoặc thuộc sở hữu người đăng ký.
 
 ## 3. Core API: danh mục và lịch chiếu (mảng 2)
 

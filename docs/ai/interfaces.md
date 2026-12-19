@@ -27,6 +27,21 @@ Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ng
 
 PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
 
+### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
+
+Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Implementation của task 1.3 và 1.4 còn chờ tích hợp; bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
+
+| Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |
+| --- | --- | --- |
+| `jwtConfig` | Task 1.2 | Kết quả của `loadJwtConfig`, dùng để ký access token và trả `expiresIn`. |
+| `dummyPasswordHash` | Khởi tạo ứng dụng, dùng helper của task 1.2 | Bản băm bcrypt cost 12 của một giá trị giả, tạo một lần lúc khởi động. Dùng để vẫn đối chiếu bcrypt khi email không tồn tại; không phải mật khẩu tài khoản và không cần lưu CSDL. |
+| `loginAttempts.recordFailure(userId, { requestId })` | Task 1.4 | Ghi nhận lần sai mật khẩu theo quy tắc 5 lần liên tiếp, khóa 15 phút; ném `AppError('ACCOUNT_LOCKED', 403, ...)` khi tài khoản bị khóa. Lỗi lưu trữ phải được chuyển tiếp. |
+| `loginAttempts.recordSuccess(userId, { requestId })` | Task 1.4 | Xóa bộ đếm sai liên tiếp sau khi đối chiếu đúng mật khẩu; giữ nguyên khóa quản trị. Lỗi lưu trữ phải được chuyển tiếp. |
+| `createRefreshSession({ userId, createdIp, userAgent, requestId })` | Task 1.3 | Lưu phiên refresh theo spec, trả `{ token, expiresAt }` (`expiresAt` là `Date`). Token gốc chỉ dùng nội bộ để đặt cookie; controller phải chọn rõ các trường response và không đưa phiên refresh vào JSON. |
+| `setRefreshCookie(res, { token, expiresAt })` | Task 1.3 | Truyền qua `createAuthRouter` tới controller, đặt cookie `refresh_token` với `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`, `Secure` theo cấu hình môi trường và hạn `expiresAt`. Có thể trả `void` hoặc Promise; lỗi phải được chuyển tiếp. Controller đăng nhập yêu cầu hàm này trước khi gọi service. |
+
+Service của task 1.2 kiểm tra trạng thái `locked` và thời hạn `lockedUntil` trước khi xác thực mật khẩu. Đối chiếu đúng mật khẩu mới kiểm tra điều kiện email đã xác thực và phát hành token. Khóa tạm hết hạn và khóa quản trị phải được phân biệt nhất quán khi tích hợp task 1.4; kiểm thử với bản giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh thật.
+
 ## Dùng chung (packages/shared)
 
 | Chủ sở hữu | Nội dung |

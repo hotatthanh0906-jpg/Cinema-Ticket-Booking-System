@@ -1,0 +1,270 @@
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+} from '@cinema/shared/auth';
+import { AppError } from '../../utils/app-error.js';
+import {
+  hashPassword,
+  verifyPassword,
+} from '../../utils/password.js';
+import { signAccessToken } from '../../utils/access-token.js';
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+} from '../../utils/opaque-token.js';
+
+export function createAuthService({
+  repository,
+  sendEmailVerification,
+  webBaseUrl,
+  logger,
+  jwtConfig,
+  dummyPasswordHash,
+  loginAttempts,
+  createRefreshSession,
+
+  now = () => new Date(),
+}) {
+  const verificationPageUrl = new URL('/verify-email', webBaseUrl);
+
+  async function register(input, { requestId } = {}) {
+    const existingUser = await repository.findUserByEmail(input.email);
+
+    if (existingUser) {
+      throw new AppError(
+        'EMAIL_TAKEN',
+        409,
+        'Email đã được sử dụng',
+      );
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const token = generateOpaqueToken();
+
+    const expiresAt = new Date(
+      now().getTime() + EMAIL_VERIFICATION_TTL_SECONDS * 1000,
+    );
+
+    const user = await repository.createUserWithVerificationToken({
+      user: {
+        email: input.email,
+        passwordHash,
+        fullName: input.fullName,
+        phone: input.phone ?? null,
+        role: 'customer',
+        cinemaId: null,
+        status: 'pending_verification',
+      },
+      verificationToken: {
+        purpose: 'email_verification',
+        tokenHash: hashOpaqueToken(token),
+        expiresAt,
+      },
+    });
+
+    const verifyUrl = new URL(verificationPageUrl);
+    verifyUrl.searchParams.set('token', token);
+
+    try {
+      await sendEmailVerification(
+        {
+          to: user.email,
+          fullName: user.fullName,
+          verifyUrl: verifyUrl.toString(),
+        },
+        { requestId },
+      );
+    } catch {
+      logger.warn(
+        {
+          requestId,
+          event: 'email_verification_failed',
+        },
+        'Chưa gửi được email xác thực',
+      );
+    }
+
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      cinemaId: user.cinemaId ?? null,
+      status: user.status,
+    };
+  }
+
+  async function verifyEmail({ token }) {
+    const tokenHash = hashOpaqueToken(token);
+
+    await repository.transaction(async (transactionRepository) => {
+      const verificationToken =
+        await transactionRepository.findUserTokenByHashForUpdate(
+          tokenHash,
+        );
+
+      if (
+        !verificationToken ||
+        verificationToken.purpose !== 'email_verification' ||
+        verificationToken.usedAt != null
+      ) {
+        throw new AppError(
+          'INVALID_TOKEN',
+          401,
+          'Mã xác thực không hợp lệ',
+        );
+      }
+
+      const verifiedAt = now();
+      const expiresAt = new Date(verificationToken.expiresAt);
+
+      if (expiresAt.getTime() <= verifiedAt.getTime()) {
+        throw new AppError(
+          'TOKEN_EXPIRED',
+          401,
+          'Mã xác thực đã hết hạn',
+        );
+      }
+
+      await transactionRepository.markEmailVerified({
+        userId: verificationToken.userId,
+        tokenId: verificationToken.id,
+        verifiedAt,
+      });
+    });
+  }
+
+  async function resendVerification({ email }, { requestId } = {}) {
+    const verification = await repository.transaction(
+      async (transactionRepository) => {
+        const user =
+          await transactionRepository.findUserByEmailForUpdate(email);
+
+        if (
+          !user ||
+          user.status !== 'pending_verification' ||
+          user.emailVerifiedAt != null
+        ) {
+          return null;
+        }
+
+        const token = generateOpaqueToken();
+        const expiresAt = new Date(
+          now().getTime() + EMAIL_VERIFICATION_TTL_SECONDS * 1000,
+        );
+
+        await transactionRepository.createUserToken({
+          userId: user.id,
+          purpose: 'email_verification',
+          tokenHash: hashOpaqueToken(token),
+          expiresAt,
+        });
+
+        return { user, token };
+      },
+    );
+
+    if (!verification) {
+      return;
+    }
+
+    const { user, token } = verification;
+    const verifyUrl = new URL(verificationPageUrl);
+    verifyUrl.searchParams.set('token', token);
+
+    try {
+      await sendEmailVerification(
+        {
+          to: user.email,
+          fullName: user.fullName,
+          verifyUrl: verifyUrl.toString(),
+        },
+        { requestId },
+      );
+    } catch {
+      logger.warn(
+        {
+          requestId,
+          event: 'email_verification_failed',
+        },
+        'Chưa gửi được email xác thực',
+      );
+    }
+  }
+
+  async function login(
+    { email, password },
+    { requestId, ip, userAgent } = {},
+  ) {
+    const user = await repository.findUserByEmail(email);
+
+    const temporarilyLocked =
+      user?.lockedUntil != null &&
+      new Date(user.lockedUntil).getTime() > now().getTime();
+
+    if (user?.status === 'locked' || temporarilyLocked) {
+      throw new AppError(
+        'ACCOUNT_LOCKED',
+        403,
+        'Tài khoản đang bị khóa',
+      );
+    }
+
+    const passwordHash = user
+      ? user.passwordHash
+      : dummyPasswordHash;
+
+    const passwordMatches = await verifyPassword(
+      password,
+      passwordHash,
+    );
+
+    if (!user || !passwordMatches) {
+      if (user) {
+        await loginAttempts.recordFailure(user.id, { requestId });
+      }
+
+      throw new AppError(
+        'INVALID_CREDENTIALS',
+        401,
+        'Email hoặc mật khẩu không đúng',
+      );
+    }
+
+    await loginAttempts.recordSuccess(user.id, { requestId });
+
+    if (
+      user.status !== 'active' ||
+      user.emailVerifiedAt == null
+    ) {
+      throw new AppError(
+        'EMAIL_NOT_VERIFIED',
+        403,
+        'Vui lòng xác thực email trước khi đăng nhập',
+      );
+    }
+
+    const accessToken = await signAccessToken(user, jwtConfig);
+
+    const refreshSession = await createRefreshSession({
+      userId: user.id,
+      createdIp: ip,
+      userAgent,
+      requestId,
+    });
+
+    return {
+      accessToken,
+      expiresIn: jwtConfig.accessTokenTtlSeconds,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+        cinemaId: user.cinemaId ?? null,
+      },
+      refreshSession,
+    };
+  }
+
+  return { register, verifyEmail, resendVerification, login };
+}
