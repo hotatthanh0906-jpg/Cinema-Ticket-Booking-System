@@ -27,7 +27,7 @@ Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ng
 
 PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
 
-## Dùng chung (packages/shared)
+## Dùng chung (packages/contracts)
 
 | Chủ sở hữu | Nội dung |
 | --- | --- |
@@ -45,7 +45,7 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 | Mảng 1 | `useAuth()`, `<RequireRole roles>` | Trạng thái đăng nhập và route guard |
 | Mảng 2 | `components/data-table` | DataTable dùng chung: phân trang, lọc, sắp xếp, đồng bộ với URL |
 | Mảng 3 | `features/booking/BookingProvider` | Context + `useReducer`: suất chiếu, ghế, hold, combo, thông tin liên hệ |
-| Mảng 3 | `features/booking/SeatMap` | Hiển thị ghế theo trạng thái; dùng `seatRules` của `packages/shared` để cảnh báo ghế lẻ |
+| Mảng 3 | `features/booking/SeatMap` | Hiển thị ghế theo trạng thái; dùng `seatRules` của `packages/contracts` để cảnh báo ghế lẻ |
 | Mảng 4 | `features/operations/QrTicket` | Hiển thị vé và mã QR từ `ticketCode` |
 
 Mọi component dùng `lib/api.js` và `lib/format.js`, không tự gọi `fetch` hay tự định dạng tiền, ngày.
