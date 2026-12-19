@@ -6,3 +6,4 @@ export {
   seatRules,
   validateSelection,
 } from './seat-rules.js';
+export { calculateTotals } from './totals.js';
