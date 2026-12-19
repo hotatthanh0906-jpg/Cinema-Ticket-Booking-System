@@ -217,4 +217,49 @@ describe('calculateTotals', () => {
     expect(result.seats.map((s) => s.label)).toEqual(['C5', 'A2', 'B8']);
     expect(result.combos.map((c) => c.comboId)).toEqual(['c2', 'c1']);
   });
+
+  it('14. khi truyền priceMap, chỉ lấy giá từ priceMap dù seat.price bị đặt khác', () => {
+    const result = calculateTotals({
+      seats: [
+        { id: 's1', row: 'A', number: 1, type: 'standard', price: 1 },
+        { id: 's2', row: 'F', number: 2, type: 'vip', price: 0 },
+      ],
+      priceMap: DEFAULT_PRICE_MAP,
+    });
+
+    expect(result.seats).toEqual([
+      { seatId: 's1', label: 'A1', type: 'standard', price: 95000 },
+      { seatId: 's2', label: 'F2', type: 'vip', price: 115000 },
+    ]);
+    expect(result.seatAmount).toBe(210000);
+    expect(result.totalAmount).toBe(210000);
+  });
+
+  it('15. ném TypeError khi priceMap thiếu loại ghế của một ghế kể cả khi ghế có seat.price hợp lệ', () => {
+    expect(() =>
+      calculateTotals({
+        seats: [{ id: 's1', row: 'H', number: 1, type: 'couple', price: 220000 }],
+        priceMap: { standard: 95000, vip: 115000 },
+      }),
+    ).toThrow(TypeError);
+  });
+
+  it('16. hỗ trợ trường id của combo từ bảng combos bên cạnh comboId', () => {
+    const result = calculateTotals({
+      seats: [{ id: 's1', row: 'A', number: 1, type: 'standard', price: 95000 }],
+      combos: [{ id: 'c-db-1', name: 'Bắp lớn', price: 55000, quantity: 2 }],
+    });
+
+    expect(result.combos).toEqual([
+      {
+        comboId: 'c-db-1',
+        name: 'Bắp lớn',
+        quantity: 2,
+        unitPrice: 55000,
+        totalPrice: 110000,
+      },
+    ]);
+    expect(result.comboAmount).toBe(110000);
+    expect(result.totalAmount).toBe(205000);
+  });
 });

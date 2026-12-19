@@ -45,7 +45,8 @@ Chi tiết `validateSelection(seatsInRoom, selectedSeatIds)`:
 
 Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 
-- Đầu vào: `seats` (mảng ghế gồm `{ id, row, number, type, price? }` hoặc `label`), `combos` (mảng `{ comboId, name, unitPrice | price, quantity }`), `priceMap` (tùy chọn `{ standard, vip, couple }` từ `getPriceMap`, ưu tiên dùng `priceMap[seat.type]` nếu có).
+- Đầu vào: `seats` (mảng ghế gồm `{ id, row, number, type, price? }`), `combos` (mảng `{ comboId | id, name, unitPrice | price, quantity }`), `priceMap` (tùy chọn `{ standard, vip, couple }` từ `getPriceMap`). Nếu có `priceMap` thì chỉ dùng `priceMap`, bỏ qua `seat.price` (thiếu loại ghế hoặc giá không hợp lệ sẽ ném `TypeError`).
+- Quy tắc FE/BE: phía BE phải dựng `seats` từ DB và `combos` từ bảng `combos`, truyền `priceMap` từ `getPriceMap`, không dùng giá do client gửi (từ request chỉ lấy id và số lượng). Phía FE gọi không có `priceMap` và dùng `price` từ API chỉ để hiển thị ước tính; server luôn tính lại.
 - Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
 - Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
 

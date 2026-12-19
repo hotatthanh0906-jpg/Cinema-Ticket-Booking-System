@@ -17,22 +17,34 @@ function assertPositiveInt(value, label) {
 }
 
 function formatSeatLabel(seat) {
-  if (typeof seat.label === 'string' && seat.label.length > 0) {
-    return seat.label;
-  }
-  if (typeof seat.seatLabel === 'string' && seat.seatLabel.length > 0) {
-    return seat.seatLabel;
-  }
-  if (typeof seat.row === 'string' && Number.isInteger(seat.number)) {
+  if (typeof seat.row === 'string' && seat.row.length > 0 && Number.isInteger(seat.number)) {
     return `${seat.row}${seat.number}`;
   }
-  throw new TypeError('Ghế thiếu thông tin nhãn (row/number hoặc label)');
+  throw new TypeError('Ghế thiếu thông tin row hoặc number');
+}
+
+function resolveSeatPrice(seat, label, priceMap) {
+  if (priceMap !== undefined) {
+    if (
+      !Object.hasOwn(priceMap, seat.type) ||
+      typeof priceMap[seat.type] !== 'number' ||
+      !Number.isInteger(priceMap[seat.type]) ||
+      priceMap[seat.type] < 0
+    ) {
+      throw new TypeError(`priceMap thiếu hoặc sai giá cho loại ghế ${seat.type}`);
+    }
+    return priceMap[seat.type];
+  }
+
+  assertNonNegativeInt(seat.price, `Giá ghế ${label}`);
+  return seat.price;
 }
 
 /**
  * Tính tổng tiền đặt chỗ (số nguyên VND) và tạo danh sách dòng chụp giá (snapshot)
  * cho `booking_seats` và `booking_combos`.
  * Mỗi ghế (kể cả ghế đôi colSpan=2) tính là 1 dòng giá.
+ * Nếu có `priceMap`, chỉ lấy giá từ `priceMap[seat.type]` và bỏ qua `seat.price`.
  */
 export function calculateTotals({ seats, combos = [], priceMap } = {}) {
   if (!Array.isArray(seats)) {
@@ -53,8 +65,7 @@ export function calculateTotals({ seats, combos = [], priceMap } = {}) {
     if (!seat || typeof seat !== 'object') {
       throw new TypeError('Phần tử ghế không hợp lệ');
     }
-    const seatId = seat.id ?? seat.seatId;
-    if (typeof seatId !== 'string' || seatId.length === 0) {
+    if (typeof seat.id !== 'string' || seat.id.length === 0) {
       throw new TypeError('Ghế thiếu id');
     }
     if (typeof seat.type !== 'string' || seat.type.length === 0) {
@@ -62,15 +73,14 @@ export function calculateTotals({ seats, combos = [], priceMap } = {}) {
     }
 
     const label = formatSeatLabel(seat);
-    const rawPrice = priceMap ? (priceMap[seat.type] ?? seat.price) : seat.price;
-    assertNonNegativeInt(rawPrice, `Giá ghế ${label}`);
+    const price = resolveSeatPrice(seat, label, priceMap);
 
-    seatAmount += rawPrice;
+    seatAmount += price;
     return {
-      seatId,
+      seatId: seat.id,
       label,
       type: seat.type,
-      price: rawPrice,
+      price,
     };
   });
 
