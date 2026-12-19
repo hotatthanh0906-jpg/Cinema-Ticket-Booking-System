@@ -14,7 +14,7 @@
 
 1. Kiểm tra nhánh: chạy `git status` và `git branch --show-current`. Prompt nêu nhánh làm việc và nhánh gốc. Nếu working tree không sạch (không tính `.agent/`) thì dừng và báo. Nếu prompt yêu cầu tạo nhánh: `git fetch origin`, tạo nhánh từ `origin/<nhánh gốc>`; nếu nhánh đã tồn tại thì dừng và báo. Nếu prompt không yêu cầu tạo nhánh mà bạn đang ở `main` hoặc khác nhánh prompt nêu thì dừng và báo. Tên nhánh: `feature/<mã task>-<slug>`, `docs/<slug>` hoặc `chore/<slug>`.
 2. Đọc `AGENTS.md`, phần spec mà prompt chỉ định, rồi tóm tắt hiểu biết trong 3 đến 5 dòng ở đầu báo cáo.
-3. Nếu spec mâu thuẫn, thiếu, hoặc diff dự kiến vượt khoảng 300 dòng thì **dừng và hỏi** (đề xuất tách bước), đừng tự quyết.
+3. Nếu spec mâu thuẫn, thiếu, hoặc diff dự kiến vượt khoảng 300 dòng (không tính file test và file lock) thì **dừng và hỏi** (đề xuất tách bước), đừng tự quyết.
 
 ## 3. Khi code
 
@@ -29,12 +29,12 @@ Mỗi prompt là **một bước, một commit**.
 
 1. `git add` đúng các file của bước; không dùng `git add -A` nếu có file ngoài phạm vi.
 2. Commit theo Conventional Commits có mã task, ví dụ `feat(3.4): validate seat selection (ghế lẻ)`.
-3. Xuất diff và thống kê (thư mục `.agent/` không được commit; nếu chưa có thì thêm `.agent/` vào `.git/info/exclude`):
+3. Xuất diff và thống kê (thư mục `.agent/` không được commit; nếu chưa có thì thêm `.agent/` vào `.git/info/exclude`). Dùng `--output`, không dùng chuyển hướng `>` vì PowerShell trên Windows ghi UTF-16:
 
 ```bash
 mkdir -p .agent/diffs .agent/reports
-git diff HEAD~1 HEAD > .agent/diffs/<NN>-<slug>.diff
-git show --stat HEAD > .agent/diffs/<NN>-<slug>.stat.txt
+git diff HEAD~1 HEAD --output=.agent/diffs/<NN>-<slug>.diff
+git show --stat --output=.agent/diffs/<NN>-<slug>.stat.txt HEAD
 ```
 
    `<NN>` là số thứ tự bước (01, 02, ...), `<slug>` là tên ngắn không dấu của bước.
