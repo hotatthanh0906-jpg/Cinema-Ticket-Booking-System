@@ -35,7 +35,7 @@ apps/web/                 SPA React (dev: 5173, docker: 8080)
 services/api/             Dịch vụ lõi (3001): auth, catalog, booking, operations, webhooks
 services/payment/         Thanh toán giả lập (3002), CSDL riêng
 services/notification/    Email và QR (3003), không CSDL
-packages/contracts/       schema zod, enum, hằng số, hàm thuần khiết dùng chung FE và BE
+packages/shared/          schema zod, enum, hằng số, hàm thuần khiết dùng chung FE và BE
 docs/spec/                Đặc tả chốt (nguồn chính)
 docs/ai/                  Tài liệu context cho AI
 ```

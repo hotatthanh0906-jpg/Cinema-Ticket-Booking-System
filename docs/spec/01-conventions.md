@@ -10,7 +10,7 @@ cinema/
 ├─ services/api/              # Dịch vụ lõi (Express 5), cổng 3001
 ├─ services/payment/          # Dịch vụ thanh toán giả lập, cổng 3002
 ├─ services/notification/     # Dịch vụ thông báo (email, QR), cổng 3003
-├─ packages/contracts/        # schema zod, enum, hằng số dùng chung FE và BE
+├─ packages/shared/           # schema zod, enum, hằng số dùng chung FE và BE
 ├─ docker-compose.yml
 ├─ .env.example
 └─ .github/workflows/ci.yml
@@ -118,7 +118,7 @@ Header `X-Request-Id`: sinh mới nếu request không có, trả lại trong re
 
 ## 5. Kiểm chứng dữ liệu và OpenAPI
 
-- Mọi body, query, params đi qua middleware `validate(schema)` dùng zod. Schema dùng chung FE và BE đặt trong `packages/contracts`; schema riêng của một module đặt trong `modules/<tên>/schema.js`.
+- Mọi body, query, params đi qua middleware `validate(schema)` dùng zod. Schema dùng chung FE và BE đặt trong `packages/shared`; schema riêng của một module đặt trong `modules/<tên>/schema.js`.
 - Đặc tả OpenAPI 3.1 sinh từ schema zod bằng zod-to-openapi: `npm run openapi:generate` tạo `openapi.json`; `npm run openapi:lint` chạy Redocly CLI. CI kiểm tra file đã được sinh lại và không lỗi.
 - Mỗi PR đổi API phải đổi OpenAPI trong cùng PR. Swagger UI nằm ở `/docs`.
 

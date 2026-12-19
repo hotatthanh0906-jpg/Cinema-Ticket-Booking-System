@@ -1,6 +1,6 @@
 # Quy tắc nghiệp vụ
 
-Đây là các quy tắc mà code backend và giao diện phải cùng tuân theo. Con số nào cần chỉnh thì đổi một chỗ trong `packages/contracts` (hằng số) để FE và BE luôn khớp.
+Đây là các quy tắc mà code backend và giao diện phải cùng tuân theo. Con số nào cần chỉnh thì đổi một chỗ trong `packages/shared` (hằng số) để FE và BE luôn khớp.
 
 ## 1. Vai trò và phạm vi quyền
 
@@ -42,7 +42,7 @@
 - Mỗi lần giữ tối đa **8 ghế** và tối thiểu 1 ghế.
 - **Quy tắc ghế lẻ:** sau khi áp dụng lựa chọn mới, trong cùng một hàng không được xuất hiện khoảng trống đúng 1 ghế trống nằm giữa hai ghế không trống, hoặc giữa lối đi/tường và một ghế không trống, nếu khoảng trống đó do lựa chọn mới tạo ra. “Không trống” gồm đã bán, đang giữ và vừa chọn. Khoảng trống 1 ghế đã có sẵn từ trước thì không tính lỗi. Vi phạm trả 422 `INVALID_SEAT_SELECTION`.
 - Ví dụ trong hàng 10 ghế, ghế 1 đến 2 và 5 đến 10 đã không trống: chọn ghế 3 để lại ghế 4 lẻ nên bị từ chối; chọn ghế 3 và 4 thì hợp lệ.
-- Hàm kiểm tra quy tắc là hàm thuần khiết đặt trong `packages/contracts` để FE tô cảnh báo ngay và BE kiểm tra lại. BE luôn là nơi quyết định cuối cùng.
+- Hàm kiểm tra quy tắc là hàm thuần khiết đặt trong `packages/shared` để FE tô cảnh báo ngay và BE kiểm tra lại. BE luôn là nơi quyết định cuối cùng.
 
 ## 5. Giữ ghế
 

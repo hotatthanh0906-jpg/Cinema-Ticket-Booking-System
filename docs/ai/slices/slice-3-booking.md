@@ -21,7 +21,7 @@ BE: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6. FE: 5.4, 5.5b, 5.6, 6.5b. Test và báo cáo: 
 
 - Endpoint: `/showtimes/:id/seats`, `/showtimes/:id/holds`, `/holds/:holdId`, `/bookings` (tạo, xem, danh sách quản trị, hủy hộ), `/bookings/:id/payments` và `.../simulate` (phía Core), `/guest/bookings/*`, `/me/bookings/*`.
 - Bảng: `seat_holds`, `bookings`, `booking_seats`, `booking_combos`, `tickets`, `booking_payments`.
-- Hàm dùng chéo: `booking.service` (`confirmPayment`, `markPaymentFailed`, `markRefunded`), `packages/contracts/seatRules`.
+- Hàm dùng chéo: `booking.service` (`confirmPayment`, `markPaymentFailed`, `markRefunded`), `packages/shared/seatRules`.
 - Front-end: `SeatMap`, `BookingProvider`, trang chọn ghế, trang `/checkout`, guest checkout, trang tra cứu, trang quản lý đặt chỗ của admin và manager.
 - Migration `004_booking` và seed `seeds/03_bookings.js` (đặt chỗ quá khứ để báo cáo có số liệu, đặt chỗ cho vài suất sắp chiếu). Seed này chạy cuối cùng vì cần suất chiếu, ghế và người dùng đã có.
 

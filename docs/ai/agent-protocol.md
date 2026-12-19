@@ -5,7 +5,7 @@
 ## 1. Phạm vi và giới hạn
 
 - Bạn chỉ viết code, chạy lệnh kiểm chứng, quản lý nhánh cục bộ và **commit cục bộ**. Được phép: `git fetch`, `git status`, `git branch`, `git switch` và `git switch -c`, `git add`, `git commit`, `git branch -d` (chỉ xóa nhánh cục bộ đã merge và chỉ nhánh mà prompt nêu tên). Không `git push` (người dùng tự push), không merge, không `--force`, không `git reset --hard`, không `git branch -D`, không xóa nhánh từ xa, không sửa cấu hình CI.
-- Chỉ sửa những file mà prompt cho phép. Không sửa file của mảng khác (`knexfile.js`, `packages/contracts` ngoài phần `seat-rules` và hàm tính tiền, `AppError`, middleware, code của người khác).
+- Chỉ sửa những file mà prompt cho phép. Không sửa file của mảng khác (`knexfile.js`, `packages/shared` ngoài phần `seat-rules` và hàm tính tiền, `AppError`, middleware, code của người khác).
 - Không đổi hợp đồng API, schema CSDL, mã lỗi, quy tắc nghiệp vụ. Không thêm thư viện. Cần đổi thì dừng và nêu rõ lý do và đề xuất, không tự làm.
 - Không đọc, in hay ghi bí mật (`.env`, khóa, mật khẩu). Chỉ dùng `.env.example` và giá trị giả.
 - Không chạy lệnh phá hủy dữ liệu (`DROP`, reset CSDL, `rm -rf`) khi prompt không yêu cầu rõ.
