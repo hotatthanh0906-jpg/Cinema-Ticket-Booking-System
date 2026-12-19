@@ -65,7 +65,7 @@ Mỗi service theo kiểu `routes` → `controller` → `service` → `repositor
 
 - Thành công: `{ "data": ... }`; danh sách thêm `"meta": { page, pageSize, total, totalPages }`; `pageSize` mặc định 20, tối đa 100; `sort=<cột>:asc|desc`.
 - Lỗi: `{ "error": { "code", "message" (tiếng Việt), "details": [{ "field", "message" }], "requestId" } }`. Không bao giờ lộ stack trace hay lỗi SQL.
-- Mã trạng thái: 400 `BAD_REQUEST`; 401 `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `REFRESH_REUSED`, `INVALID_SIGNATURE`; 403 `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`, `ORIGIN_NOT_ALLOWED`; 404 `NOT_FOUND` (cũng cho tài nguyên của người khác); 409 `SEAT_UNAVAILABLE`, `HOLD_EXPIRED`, `EMAIL_TAKEN`, `SHOWTIME_OVERLAP`, `INVALID_STATE`, `CANCELLATION_NOT_ALLOWED`, `TICKET_ALREADY_USED`; 413; 422 `VALIDATION_ERROR`, `INVALID_SEAT_SELECTION`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`.
+- Mã trạng thái: 400 `BAD_REQUEST`; 401 `UNAUTHENTICATED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `REFRESH_REUSED`, `INVALID_SIGNATURE`; 403 `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `ACCOUNT_LOCKED`, `ORIGIN_NOT_ALLOWED`; 404 `NOT_FOUND` (cũng cho tài nguyên của người khác); 409 `SEAT_UNAVAILABLE`, `HOLD_EXPIRED`, `EMAIL_TAKEN`, `SHOWTIME_OVERLAP`, `INVALID_STATE`, `CANCELLATION_NOT_ALLOWED`, `TICKET_ALREADY_USED`; 413 `PAYLOAD_TOO_LARGE`; 422 `VALIDATION_ERROR`, `INVALID_SEAT_SELECTION`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`.
 - Header `X-Request-Id`: sinh nếu thiếu, trả lại, chuyển tiếp khi gọi service khác, ghi vào mọi dòng log. Không ghi mật khẩu, token, API key vào log.
 
 ## 6. Quy tắc nghiệp vụ cốt lõi (chi tiết ở `docs/spec/02-business-rules.md`)
