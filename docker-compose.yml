@@ -1,0 +1,165 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cinema_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cinema_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinema_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cinema_core}
+      CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:-core_dev_pass}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pass}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - cinema_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-cinema_admin} -d ${POSTGRES_DB:-cinema_core}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: cinema_mailpit
+    restart: unless-stopped
+    ports:
+      - '${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '${MAILPIT_WEB_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:8025/api/v1/info']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: cinema_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      DATABASE_URL: postgres://core_app:${CORE_DB_PASSWORD:-core_dev_pass}@postgres:5432/cinema_core
+      TEST_DATABASE_URL: postgres://core_app:${CORE_DB_PASSWORD:-core_dev_pass}@postgres:5432/cinema_core_test
+      DB_SCHEMA: public
+      DB_SSL: 'false'
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
+      STATEMENT_TIMEOUT_MS: ${STATEMENT_TIMEOUT_MS:-5000}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-Demo@12345}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:8080}
+      PAYMENT_BASE_URL: http://payment:3002
+      NOTIFICATION_BASE_URL: http://notification:3003
+    ports:
+      - '3001:3001'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3001/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  payment:
+    build:
+      context: .
+      dockerfile: services/payment/Dockerfile
+    container_name: cinema_payment
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3002
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      DATABASE_URL: postgres://payment_app:${PAYMENT_DB_PASSWORD:-payment_dev_pass}@postgres:5432/cinema_payment
+      DB_SCHEMA: public
+      DB_SSL: 'false'
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
+      STATEMENT_TIMEOUT_MS: ${STATEMENT_TIMEOUT_MS:-5000}
+      CORE_WEBHOOK_URL: http://api:3001/internal/webhooks/payment
+    ports:
+      - '3002:3002'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3002/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  notification:
+    build:
+      context: .
+      dockerfile: services/notification/Dockerfile
+    container_name: cinema_notification
+    restart: unless-stopped
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3003
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: ${SMTP_FROM:-Cinema <no-reply@cinema.test>}
+    ports:
+      - '3003:3003'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3003/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: cinema_web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '8080:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cinema_pgdata:

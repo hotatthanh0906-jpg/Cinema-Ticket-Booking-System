@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "cinema-ticket-booking-system",
   "private": true,
   "version": "0.1.0",
@@ -13,9 +13,23 @@
     "dev:api": "npm --workspace=services/api run dev",
     "dev:payment": "npm --workspace=services/payment run dev",
     "dev:notification": "npm --workspace=services/notification run dev",
-    "lint": "npm run lint --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "test:coverage": "npm --workspace=services/api run test:coverage",
+    "build": "npm run build --workspaces --if-present",
+    "migrate": "npm --workspace=services/api run migrate && npm --workspace=services/payment run migrate",
+    "migrate:rollback": "npm --workspace=services/api run migrate:rollback && npm --workspace=services/payment run migrate:rollback",
+    "seed": "npm --workspace=services/api run seed",
+    "db:test:reset": "npm --workspace=services/api run db:test:reset"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "eslint": "^9.22.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "vitest": "^3.1.1"
   },
   "engines": {
     "node": ">=22.0.0"
