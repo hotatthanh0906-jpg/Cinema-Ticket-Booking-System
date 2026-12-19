@@ -1,0 +1,32 @@
+{
+  "name": "@cinema/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "migrate": "knex --knexfile knexfile.js migrate:latest",
+    "migrate:rollback": "knex --knexfile knexfile.js migrate:rollback",
+    "seed": "node scripts/run-seeds.js",
+    "db:test:reset": "node scripts/reset-test-db.js",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@cinema/shared": "*",
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^3.1.1",
+    "supertest": "^7.1.0",
+    "vitest": "^3.1.1"
+  }
+}
