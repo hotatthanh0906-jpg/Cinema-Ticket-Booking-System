@@ -46,7 +46,7 @@ res.cookie('refresh_token', token, {
 - Mọi route cần bảo vệ đi qua `authenticate` rồi `authorize(...)`; staff và manager thêm `scopeToCinema`. Kiểm tra ở server, không dựa vào việc FE ẩn nút.
 - Truy vấn của staff và manager luôn có điều kiện `cinema_id` ở lớp repository.
 - Đặt chỗ, vé, lịch sử: so khớp `user_id` hoặc `guest_token_hash` với người gọi. Không khớp thì trả 404, không trả 403 (không để lộ sự tồn tại).
-- Kiểm thử: customer gọi API quản trị (403); manager rạp A sửa suất, xem đặt chỗ, xem báo cáo của rạp B (404 hoặc 403 theo quy ước); đổi `id` đặt chỗ trên URL sang của người khác (404).
+- Kiểm thử: customer gọi API quản trị (403); manager rạp A sửa suất, xem đặt chỗ, xem báo cáo của rạp B (404); đổi `id` đặt chỗ trên URL sang của người khác (404).
 
 ## 4. Injection và XSS (mọi mảng)
 
