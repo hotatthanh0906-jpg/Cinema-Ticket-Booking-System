@@ -36,6 +36,12 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 | Mảng 3 | `seatRules.validateSelection(seatsInRoom, selectedSeatIds)` (quy tắc ghế lẻ, tối đa 8 ghế) và `calculateTotals`, hằng `HOLD_TTL_SECONDS`, `MAX_SEATS_PER_BOOKING` |
 | Mảng 4 | Schema zod của check-in, báo cáo, payload webhook |
 
+Chi tiết `validateSelection(seatsInRoom, selectedSeatIds)`:
+
+- Trả về `{ valid, code, message, details }` (`valid: true` thì `code: null`, `message: null`, `details: []`).
+- Mã lỗi: `VALIDATION_ERROR` (đầu vào sai kiểu, trùng mã ghế, ghế không tồn tại), `INVALID_SEAT_SELECTION` (chọn 0 ghế, quá 8 ghế, hoặc tạo ghế lẻ), `SEAT_UNAVAILABLE` (chọn ghế `sold` hoặc `held`).
+- Quy ước: ghế `heldByMe` không được chọn lại sẽ coi là trống khi tính ghế lẻ (vì lần giữ mới thay thế lần giữ cũ); ghế đôi (`colSpan = 2`) không bị coi là ghế lẻ.
+
 ## Front-end (apps/web)
 
 | Chủ sở hữu | Thành phần | Ghi chú |

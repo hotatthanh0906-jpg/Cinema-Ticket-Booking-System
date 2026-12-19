@@ -272,4 +272,28 @@ describe('seatRules.validateSelection', () => {
     expect(duplicateSeat.valid).toBe(false);
     expect(duplicateSeat.code).toBe('VALIDATION_ERROR');
   });
+
+  it('15. hàng ghế đôi: H1 sold, chọn H5 để trống H3 ở giữa vẫn hợp lệ (quy ước nhóm: ghế đôi bán nguyên cặp)', () => {
+    // Quy ước của nhóm: ghế đôi (colSpan=2) bán nguyên cặp nên không bị coi là ghế lẻ.
+    const seats = makeRow('H', 5, { H1: 'sold' }, { colSpan: 2, type: 'couple' });
+    const result = validateSelection(seats, ['H5']);
+
+    expect(result.valid).toBe(true);
+    expect(result.code).toBeNull();
+  });
+
+  it('16. ghế heldByMe không chọn lại được coi là trống khi tính ghế lẻ', () => {
+    const seats = makeRow('A', 10, {
+      A1: 'sold',
+      A2: 'heldByMe',
+    });
+
+    const invalidResult = validateSelection(seats, ['A3']);
+    expect(invalidResult.valid).toBe(false);
+    expect(invalidResult.code).toBe('INVALID_SEAT_SELECTION');
+    expect(invalidResult.details.some((d) => d.seatId === 'A2')).toBe(true);
+
+    const validResult = validateSelection(seats, ['A2', 'A3']);
+    expect(validResult.valid).toBe(true);
+  });
 });
