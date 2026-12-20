@@ -1,11 +1,14 @@
-# Cinema Web
+# Lumia Web
 
-Khung ứng dụng front-end của task 5.1, thuộc mảng 1.
+Khung ứng dụng front-end (5.1) và lớp gọi API, quản lý phiên (5.2), thuộc mảng 1.
 
 ## Công nghệ
 
 - React 19, Vite, React Router 8.
-- Tailwind CSS 4, shadcn/ui: Radix Nova, màu Neutral, font Geist.
+- TanStack Query 5 quản lý dữ liệu server và cache.
+- Tailwind CSS 4, shadcn/ui: Radix Nova, dark mode mặc định.
+- Exo 2 Bold/ExtraBold cho tiêu đề; Inter Regular/Medium/SemiBold cho nội dung.
+  Font WOFF2 cục bộ có subset tiếng Việt và giấy phép tại `src/assets/fonts/`.
 - Vitest, React Testing Library, jsdom.
 - Mã dùng chung lấy từ `@cinema/shared`.
 
@@ -25,15 +28,27 @@ Mở địa chỉ `Local` mà Vite in ra, mặc định là http://localhost:517
 | Đường dẫn trong `apps/web` | Vai trò |
 | --- | --- |
 | `src/main.jsx` | Khởi tạo browser router và render ứng dụng |
-| `src/app/App.jsx` | Nhận router và render RouterProvider |
+| `src/app/App.jsx` | QueryClientProvider, RouterProvider và dọn cache khi đổi phiên |
+| `src/app/auth-bootstrap.jsx` | Khôi phục phiên khi khởi động, thông báo lỗi và thử lại |
 | `src/app/router.jsx` | Khai báo route object và tải trang bằng lazy |
 | `src/app/layouts/` | Layout khách hàng và quản trị |
 | `src/app/pages/` | Trang tạm, trang 404 và trang lỗi |
 | `src/components/ui/` | Component shadcn/ui |
+| `src/components/brand-logo.jsx` | Logo Lumia dẫn về trang chủ, dùng ở cả hai layout |
 | `src/lib/format.js` | Định dạng tiền, ngày và giờ |
+| `src/lib/api.js` | HTTP, lỗi, tự refresh và thử lại tối đa một lần |
+| `src/lib/auth.js`, `guest-token.js` | Access token trong bộ nhớ; guest token trong sessionStorage |
+| `src/lib/auth-sync-*.js`, `auth-refresh-*.js` | Điều phối cookie và refresh giữa các tab |
+| `src/lib/query-client.js` | Query Client dùng chung và factory cho test |
 | `src/styles.css` | Tailwind, font và biến giao diện |
 
 Alias `@/` trỏ tới `src/`.
+
+Giao diện dùng nền tối, nội dung chính `#E5E7EB`, thông tin phụ `#9CA3AF`.
+Các heading tự dùng Exo 2 đậm; tên phim không dùng thẻ heading có thể thêm
+`font-heading font-bold` hoặc `font-heading font-extrabold`. Menu/nội dung kế thừa
+Inter. `font-variant-numeric: tabular-nums` được kế thừa từ body để căn đều chữ số
+ở giờ chiếu, giá vé, số ghế; không đổi múi giờ hay cách format dữ liệu.
 
 ## Tích hợp trang nghiệp vụ
 
@@ -50,14 +65,86 @@ export function Component() {
 
 Giữ đường dẫn theo `docs/spec/01-conventions.md` và sử dụng layout sẵn có.
 
-Khung hiện tại chưa có route guard, kiểm tra đăng nhập, vai trò,
-quyền sở hữu đặt chỗ hoặc trạng thái giữ ghế. Các kiểm tra này cần
-được bổ sung khi tích hợp tính năng tương ứng; phân quyền ở server
-vẫn là bắt buộc.
+Khung hiện tại có khôi phục phiên và quản lý token. Trang tài khoản, `useAuth`,
+route guard, kiểm tra vai trò, quyền sở hữu đặt chỗ và trạng thái giữ ghế được
+bổ sung ở các task nghiệp vụ tương ứng; phân quyền ở server vẫn là bắt buộc.
 
-Lớp gọi API, TanStack Query và quản lý token thuộc task 5.2.
-Khi tích hợp API, sử dụng đường dẫn tương đối `/api/v1/...` qua
-proxy cùng origin.
+## Gọi API và quản lý dữ liệu server
+
+`apiFetch` nhận đường dẫn bắt đầu bằng `/`, **không gồm** tiền tố `/api/v1`.
+Client tự thêm tiền tố và luôn gọi đường dẫn tương đối qua proxy cùng origin.
+
+```js
+import { apiFetch } from '@/lib/api';
+
+const { data, meta } = await apiFetch('/movies?page=1');
+
+await apiFetch('/auth/register', {
+  method: 'POST',
+  json: { email, password, fullName },
+});
+```
+
+- Trả nguyên envelope `{ data, meta? }`; response `204` trả `null`.
+- Tự thêm `Accept`, `Authorization` từ bộ nhớ và `X-Guest-Token` nếu đã lưu.
+- Dùng `json` để tự serialize body và đặt `Content-Type`. Không truyền đồng thời
+  `json` và `body`; `GET`/`HEAD` không nhận `json`.
+- Luôn dùng `credentials: 'include'`, không theo redirect. Mỗi lần HTTP có hạn
+  chờ 15 giây, tính cả thời gian đọc body. Việc chờ khóa cookie cũng có hạn 15 giây.
+- Lỗi server là `ApiError` với `status`, `code`, `message`, `details`, `requestId`.
+  Lỗi mạng/timeout có `status: 0`, `code: null`; không tự đặt mã lỗi server mới.
+- `AbortError` báo request bị hủy hoặc phiên đã thay đổi; bỏ qua kết quả này,
+  không hiển thị thông báo lỗi nghiệp vụ cho người dùng.
+
+Ví dụ dùng TanStack Query trong component:
+
+```js
+const query = useQuery({
+  queryKey: ['movies', page],
+  queryFn: ({ signal }) => apiFetch(`/movies?page=${page}`, { signal }),
+});
+```
+
+Query Client mặc định không tự retry query/mutation. Lớp API tự refresh và thử lại
+request tối đa **một lần** khi nhận `401` với `UNAUTHENTICATED`, `TOKEN_EXPIRED`
+hoặc `INVALID_TOKEN`. Các endpoint `/auth/*` không tự refresh, trừ `change-password`.
+Body dạng `ReadableStream` không được tự phát lại.
+
+Truyền `signal` từ Query hoặc `AbortController` để hủy request. Hủy một request
+đang chờ refresh không hủy refresh dùng chung của các request khác.
+
+## Phiên đăng nhập
+
+- `AuthBootstrap` gọi `initializeAuth()` trước khi render ứng dụng. `401` chuyển
+  sang trạng thái khách; lỗi mạng/đồng bộ hiển thị thông báo và nút thử lại,
+  đồng thời vẫn cho mở khung ứng dụng công khai.
+- `apiFetch('/auth/login', { method: 'POST', json })` tự lưu access token thành
+  phiên mới khi response hợp lệ. Nơi gọi dùng `data.user` để cập nhật giao diện;
+  không cần gọi thêm `setAccessToken` cho cùng response.
+- Đăng xuất, đổi mật khẩu và đặt lại mật khẩu thành công xóa token trong bộ nhớ.
+  Đổi phiên xóa Query Cache, Mutation Cache và remount provider để bỏ dữ liệu cũ.
+  Cache clear không hoàn tác mutation mà server đã thực hiện.
+- `refreshAccessToken()` trả chuỗi access token và cập nhật bộ nhớ trong cùng
+  phiên, giữ cache. Nếu gọi trực tiếp `apiFetch('/auth/refresh', { method: 'POST' })`,
+  client vẫn gộp refresh và trả `{ data: { accessToken } }`.
+- Refresh bị từ chối với `401` xóa token; lỗi mạng/timeout giữ token hiện có và
+  cho phép thử lại. Response của phiên cũ không được ghi đè phiên mới.
+- Access token không lưu vào Web Storage. Guest token dùng khóa `cinema.guestToken`
+  trong `sessionStorage`; nơi giữ ghế nhận token từ server và gọi `setGuestToken`.
+
+Giữa các tab cùng origin, Web Locks tuần tự hóa refresh và các thao tác thay đổi
+cookie; BroadcastChannel chia sẻ kết quả refresh. `localStorage` chỉ lưu hai UUID
+`sessionId`, `refreshId` tại khóa `cinema.auth.sync`, không lưu token hay người dùng.
+Đổi phiên ở tab khác xóa token/cache cũ trong tab hiện tại.
+
+Đồng bộ nhiều tab cần HTTPS/localhost và trình duyệt hỗ trợ Web Locks,
+BroadcastChannel, `crypto.randomUUID`. Khi thiếu tính năng, vẫn gộp request trong
+cùng tab, nhưng không bảo đảm gộp giữa các tab. Khi storage bị chặn hoặc ghi thất
+bại, trả lỗi tiếng Việt đã chuẩn hóa; không bỏ qua đồng bộ rồi tiếp tục dùng phiên
+cũ một cách âm thầm. Không bật đồng thời nhiều tab đăng nhập trong chế độ fallback.
+
+Các module đồng bộ chỉ mở channel khi cần; Vite HMR đóng runtime cũ. Test tự đóng
+runtime để không giữ listener/channel sau khi kết thúc.
 
 ## Định dạng dùng chung
 
@@ -81,18 +168,31 @@ Chạy từ thư mục gốc repository:
 npm.cmd run lint
 npm.cmd test --workspace=apps/web
 npm.cmd run build --workspace=apps/web
+npm.cmd run test:browser --workspace=apps/web
 ```
 
-Hiện có 47 test web, kiểm tra định dạng, khởi động ứng dụng,
-điều hướng, layout, trang 404 và xử lý lỗi.
+Hiện có 169 test web trong 20 file, kiểm tra format, router, bootstrap, HTTP,
+refresh, hủy request, timeout, cache và đồng bộ phiên. Browser smoke test mở các
+tab Edge/Chromium thật bằng profile tạm, dựng Vite và API giả riêng, rồi dọn chúng
+sau khi chạy. Script không thêm thư viện, không đọc `.env`, không kết nối CSDL.
+Nếu không tìm được Edge/Chromium, đặt `CHROME_PATH` tới executable của trình duyệt.
 
 Môi trường test giữ AbortController/AbortSignal của Node để tương thích
 với native Request khi dùng Vitest 3 và jsdom trên Node mới.
 Cấu hình này chỉ áp dụng cho test.
 
-Lint, test web và build đã chạy thành công trên Node 26.7.0.
-Chưa xác minh trên Node 22.
+Lint, test web, build và 12 tình huống browser smoke đã chạy thành công trên
+Node 26.7.0 / Windows / Edge. Chưa xác minh trên Node 22.
 
-Người thực hiện đã kiểm tra thủ công layout ở kích thước
-360×800, 768×1024, 1280×800 và thao tác bàn phím.
-Kiểm thử nghiệp vụ với backend và E2E sẽ thực hiện khi tích hợp.
+Browser smoke kiểm tra dark mode, font, logo và tràn ngang ở 360×800, 768×800,
+1280×800 cho cả layout khách hàng và quản trị; ảnh chụp lưu tại `test-results/`
+(đã gitignore). Người thực hiện tiếp tục kiểm tra giao diện và thao tác bàn phím.
+Kiểm thử nghiệp vụ với backend và E2E trên Docker Compose sẽ thực hiện khi tích hợp
+task 1.3/1.4. Browser smoke dùng API giả chỉ xác minh hành vi FE và API trình duyệt,
+không chứng minh backend đã xoay vòng hoặc phát hiện dùng lại refresh token.
+
+Xem [checklist bàn giao 5.2](docs/task-5.2-checklist.md) để kiểm tra cuối trước commit.
+
+Tham khảo API trình duyệt: [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API),
+[BroadcastChannel](https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel),
+[storage event](https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).

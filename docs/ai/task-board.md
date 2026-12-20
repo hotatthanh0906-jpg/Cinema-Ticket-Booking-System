@@ -37,7 +37,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 4.4 | Notification service: email xác thực, email vé có QR | 4 | BE | 3 | 3 | | Chưa làm |
 | 4.5 | Timeout, retry giữa service, request-id, log pino | 4 | BE | 2 | 2 | | Chưa làm |
 | 5.1 | Khung app: Vite, Tailwind, shadcn/ui, Router, layout responsive, lib/format | 1 | FE | 4 | 1 | PHTA | Chờ review |
-| 5.2 | Lớp gọi API, TanStack Query, xử lý lỗi, token trong bộ nhớ và tự refresh | 1 | FE | 4 | 1 | | Chưa làm |
+| 5.2 | Lớp gọi API, TanStack Query, xử lý lỗi, token trong bộ nhớ và tự refresh | 1 | FE | 4 | 1 | PHTA | Chờ review |
 | 5.3 | Trang chủ, danh sách phim, chi tiết phim, lịch chiếu, bộ lọc, autocomplete | 2 | FE | 5 | 1 | | Chưa làm |
 | 5.4 | SeatMap, đồng bộ trạng thái ghế bằng polling | 3 | FE | 6 | 1 | | Chưa làm |
 | 5.5a | Bước thanh toán (gọi Payment qua Core) và trang vé QR | 4 | FE | 3 | 2 | | Chưa làm |

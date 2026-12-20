@@ -1,5 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { clearAccessToken } from '@/lib/auth';
+import { clearGuestToken } from '@/lib/guest-token';
 
 const { roots } = vi.hoisted(() => ({ roots: [] }));
 
@@ -24,9 +26,31 @@ afterEach(async () => {
   });
 
   document.getElementById('root')?.remove();
+  clearAccessToken();
+  clearGuestToken();
+  vi.unstubAllGlobals();
 });
 
-it('khởi động từ main.jsx và hiển thị trang chủ cùng điều hướng', async () => {
+it('khởi động, kiểm tra phiên khách và điều hướng giữa các trang', async () => {
+  clearAccessToken();
+  clearGuestToken();
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValueOnce(
+      Response.json(
+        {
+          error: {
+            code: 'UNAUTHENTICATED',
+            message: 'Bạn chưa đăng nhập.',
+            details: [],
+          },
+        },
+        { status: 401 },
+      ),
+    ),
+  );
+
   const container = document.createElement('div');
   container.id = 'root';
   document.body.append(container);
@@ -37,11 +61,17 @@ it('khởi động từ main.jsx và hiển thị trang chủ cùng điều hư�
   });
 
   expect(
-    await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' }),
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Phim đang chiếu',
+    }),
   ).not.toBeNull();
+
   expect(
     screen.getByRole('navigation', { name: 'Điều hướng chính' }),
   ).not.toBeNull();
+
+  expect(screen.queryByRole('alert')).toBeNull();
 
   for (const [label, path] of [
     ['Phim', '/movies'],
@@ -52,7 +82,10 @@ it('khởi động từ main.jsx và hiển thị trang chủ cùng điều hư�
       fireEvent.click(screen.getByRole('link', { name: label, exact: true }));
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: label })).not.toBeNull();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: label }),
+    ).not.toBeNull();
+
     expect(window.location.pathname).toBe(path);
   }
 
@@ -62,6 +95,18 @@ it('khởi động từ main.jsx và hiển thị trang chủ cùng điều hư�
   });
 
   expect(
-    await screen.findByRole('heading', { level: 1, name: 'Không tìm thấy trang' }),
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Không tìm thấy trang',
+    }),
   ).not.toBeNull();
+
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/v1/auth/refresh',
+    expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+    }),
+  );
 });
