@@ -52,3 +52,7 @@ Nền tảng đặt vé xem phim trực tuyến cho chuỗi rạp chiếu phim t
 - Nhánh: `feature/<mã-task>-<mô tả>` hoặc `chore/<mã-task>-<mô tả>`
 - Commit: `<type>(<mã-task>): <mô tả ngắn>`
 - Pull Request: Không đẩy trực tiếp vào `main`; cần ít nhất 1 người review và CI xanh trước khi merge.
+
+## Tài liệu module
+
+- [Khung ứng dụng web: chạy, cấu trúc, tích hợp trang và kiểm thử](apps/web/README.md)
