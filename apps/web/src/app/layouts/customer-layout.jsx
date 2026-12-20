@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { Button } from '@/components/ui/button';
+import BrandLogo from '@/components/brand-logo';
 
 const NAVIGATION = [
   { to: '/movies', label: 'Phim' },
@@ -18,18 +19,9 @@ export default function CustomerLayout() {
 
       <header className="border-b border-border">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
-          <Link
-            to="/"
-            aria-label="Cinema — Trang chủ"
-            className="w-fit text-2xl font-bold tracking-tight"
-          >
-            Cinema
-          </Link>
+          <BrandLogo />
 
-          <nav
-            aria-label="Điều hướng chính"
-            className="flex flex-wrap items-center gap-2"
-          >
+          <nav aria-label="Điều hướng chính" className="flex flex-wrap items-center gap-2">
             {NAVIGATION.map(({ to, label }) => (
               <NavLink
                 key={to}
@@ -57,7 +49,7 @@ export default function CustomerLayout() {
 
       <footer className="border-t border-border">
         <div className="mx-auto max-w-7xl px-4 py-5 text-sm text-muted-foreground sm:px-6">
-          Cinema — Hệ thống đặt vé xem phim.
+          Lumia — Hệ thống đặt vé xem phim.
         </div>
       </footer>
     </div>

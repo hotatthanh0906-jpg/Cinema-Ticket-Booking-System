@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { Button } from '@/components/ui/button';
+import BrandLogo from '@/components/brand-logo';
 
 const ADMIN_NAVIGATION = [
   { to: '/admin', label: 'Tổng quan', end: true },
@@ -24,16 +25,10 @@ export default function AdminLayout() {
 
       <header className="border-b border-border">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <Link
-            to="/admin"
-            aria-label="Cinema — Quản trị"
-            className="text-xl font-bold tracking-tight"
-          >
-            Cinema
-            <span className="ml-2 text-sm font-normal text-muted-foreground">
-              Quản trị
-            </span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <BrandLogo />
+            <span className="text-sm font-medium text-muted-foreground">Quản trị</span>
+          </div>
 
           <Button asChild variant="outline">
             <Link to="/">Về trang khách hàng</Link>
@@ -43,10 +38,7 @@ export default function AdminLayout() {
 
       <div className="grid flex-1 grid-rows-[auto_1fr] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-1">
         <aside className="border-b border-border p-4 md:border-r md:border-b-0">
-          <nav
-            aria-label="Điều hướng quản trị"
-            className="flex flex-wrap gap-2 md:flex-col"
-          >
+          <nav aria-label="Điều hướng quản trị" className="flex flex-wrap gap-2 md:flex-col">
             {ADMIN_NAVIGATION.map(({ to, label, end }) => (
               <NavLink
                 key={to}
@@ -60,11 +52,7 @@ export default function AdminLayout() {
           </nav>
         </aside>
 
-        <main
-          id="admin-content"
-          tabIndex={-1}
-          className="min-w-0 px-4 py-8 sm:px-6"
-        >
+        <main id="admin-content" tabIndex={-1} className="min-w-0 px-4 py-8 sm:px-6">
           <Outlet />
         </main>
       </div>
