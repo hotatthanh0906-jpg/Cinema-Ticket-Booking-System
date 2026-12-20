@@ -53,8 +53,8 @@ giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh t
 
 ### Trạng thái bàn giao middleware — task 1.5
 
-- Mốc kế hoạch là tuần 2 theo `task-board.md`; PR task 1.2 chưa triển khai các
-  middleware này. Các mảng tích hợp cần thống nhất ngày bàn giao với mảng 1.
+- Dự kiến hoàn thành và bàn giao middleware của task 1.5 vào khoảng thứ Hai
+  tuần sau (28/12/2026). PR task 1.2 chưa triển khai các middleware này.
 - Chữ ký đã có trong bảng: `authenticate(req, res, next)` là middleware Express,
   gán `req.user` sau khi xác thực; `authorize(...roles)` trả middleware kiểm tra
   vai trò. `scopeToCinema(req, res, next)` gán phạm vi rạp như bảng trên.
