@@ -42,6 +42,7 @@ function makeActiveHoldState(overrides = {}) {
     selectedSeatIds: ['A1', 'A2'],
     hold: {
       status: 'active',
+      requestId: null,
       holdId: 'hold-1',
       seatIds: ['A1', 'A2'],
       expiresAt: EXPIRES_AT,
@@ -51,14 +52,32 @@ function makeActiveHoldState(overrides = {}) {
   });
 }
 
+function makeRequestingHoldState(overrides = {}) {
+  return deepFreeze({
+    ...createInitialState('st-1'),
+    selectedSeatIds: ['A1', 'A2'],
+    hold: {
+      status: 'requesting',
+      requestId: 'req-1',
+      holdId: null,
+      seatIds: ['A1', 'A2'],
+      expiresAt: null,
+      serverOffsetMs: 0,
+    },
+    ...overrides,
+  });
+}
+
 describe('bookingReducer và selectors', () => {
-  it('1. createInitialState tạo đúng trạng thái ban đầu mặc định và theo showtimeId', () => {
+  it('1. createInitialState tạo đúng trạng thái ban đầu mặc định và theo showtimeId/guestToken', () => {
     const initial = createInitialState();
     expect(initial).toEqual({
       showtimeId: null,
+      guestToken: null,
       selectedSeatIds: [],
       hold: {
         status: 'idle',
+        requestId: null,
         holdId: null,
         seatIds: [],
         expiresAt: null,
@@ -70,7 +89,9 @@ describe('bookingReducer và selectors', () => {
       step: 'seats',
     });
 
-    expect(createInitialState('st-99').showtimeId).toBe('st-99');
+    const withParams = createInitialState('st-99', 'guest-abc');
+    expect(withParams.showtimeId).toBe('st-99');
+    expect(withParams.guestToken).toBe('guest-abc');
   });
 
   it('2. seatsSelected khử trùng lặp và giữ nguyên thứ tự chọn', () => {
@@ -81,12 +102,13 @@ describe('bookingReducer và selectors', () => {
     expect(selectSelectedSeatCount(next)).toBe(3);
   });
 
-  it('3. đổi tập ghế khi hold active làm hold về idle và step về seats', () => {
+  it('3. đổi tập ghế khi hold active làm hold về idle (requestId null) và step về seats', () => {
     const state = makeActiveHoldState({ step: 'combos' });
     const next = bookingReducer(state, seatsSelected(['A1', 'A3']));
 
     expect(next.selectedSeatIds).toEqual(['A1', 'A3']);
     expect(next.hold.status).toBe('idle');
+    expect(next.hold.requestId).toBeNull();
     expect(next.hold.holdId).toBeNull();
     expect(next.hold.expiresAt).toBeNull();
     expect(next.step).toBe('seats');
@@ -101,12 +123,12 @@ describe('bookingReducer và selectors', () => {
     expect(next.step).toBe('combos');
   });
 
-  it('5. đổi tập ghế khi hold đang requesting cũng đưa hold về idle', () => {
-    const state = deepFreeze({
-      ...createInitialState('st-1'),
+  it('5. đổi tập ghế khi hold đang requesting đưa hold về idle và xóa requestId', () => {
+    const state = makeRequestingHoldState({
       selectedSeatIds: ['A1'],
       hold: {
         status: 'requesting',
+        requestId: 'req-old',
         holdId: null,
         seatIds: ['A1'],
         expiresAt: null,
@@ -116,51 +138,50 @@ describe('bookingReducer và selectors', () => {
     const next = bookingReducer(state, seatsSelected(['A1', 'A2']));
 
     expect(next.hold.status).toBe('idle');
+    expect(next.hold.requestId).toBeNull();
   });
 
-  it('6. holdRequested với 0 ghế không làm đổi state (cùng tham chiếu)', () => {
-    const state = deepFreeze(createInitialState('st-1'));
-    const next = bookingReducer(state, holdRequested());
+  it('6. holdRequested với 0 ghế hoặc thiếu requestId không làm đổi state (cùng tham chiếu)', () => {
+    const empty = deepFreeze(createInitialState('st-1'));
+    expect(bookingReducer(empty, holdRequested({ requestId: 'req-1' }))).toBe(empty);
 
-    expect(next).toBe(state);
+    const withSeat = deepFreeze({ ...createInitialState('st-1'), selectedSeatIds: ['A1'] });
+    expect(bookingReducer(withSeat, holdRequested())).toBe(withSeat);
+    expect(bookingReducer(withSeat, holdRequested({ requestId: undefined }))).toBe(withSeat);
+    expect(bookingReducer(withSeat, holdRequested({ requestId: null }))).toBe(withSeat);
   });
 
-  it('7. holdRequested khi đã chọn ghế chuyển hold sang requesting và xóa holdError cũ', () => {
+  it('7. holdRequested hợp lệ chuyển hold sang requesting, lưu requestId và xóa holdError cũ', () => {
     const state = deepFreeze({
       ...createInitialState('st-1'),
       selectedSeatIds: ['A1'],
       holdError: { code: 'SEAT_UNAVAILABLE', message: 'Ghế đã có người chọn' },
     });
-    const next = bookingReducer(state, holdRequested());
+    const next = bookingReducer(state, holdRequested({ requestId: 'req-42' }));
 
     expect(next.hold.status).toBe('requesting');
+    expect(next.hold.requestId).toBe('req-42');
     expect(next.holdError).toBeNull();
   });
 
-  it('8. holdSucceeded chuyển hold sang active khi đang requesting và trùng tập ghế', () => {
-    const state = deepFreeze({
-      ...createInitialState('st-1'),
-      selectedSeatIds: ['A1', 'A2'],
-      hold: {
-        status: 'requesting',
-        holdId: null,
-        seatIds: ['A1', 'A2'],
-        expiresAt: null,
-        serverOffsetMs: 0,
-      },
-    });
+  it('8. holdSucceeded chuyển hold sang active, xóa requestId khi đang requesting, đúng requestId và trùng tập ghế', () => {
+    const state = makeRequestingHoldState();
     const next = bookingReducer(
       state,
       holdSucceeded({
+        requestId: 'req-1',
         holdId: 'hold-123',
         seatIds: ['A2', 'A1'],
         expiresAt: EXPIRES_AT,
         serverOffsetMs: 1500,
+        guestToken: 'guest-token-1',
       }),
     );
 
+    expect(next.guestToken).toBe('guest-token-1');
     expect(next.hold).toEqual({
       status: 'active',
+      requestId: null,
       holdId: 'hold-123',
       seatIds: ['A2', 'A1'],
       expiresAt: EXPIRES_AT,
@@ -168,24 +189,34 @@ describe('bookingReducer và selectors', () => {
     });
   });
 
-  it('9. holdSucceeded bị bỏ qua (cùng tham chiếu) khi tập ghế đã đổi (phản hồi cũ)', () => {
-    const state = deepFreeze({
-      ...createInitialState('st-1'),
-      selectedSeatIds: ['A1', 'A3'],
-      hold: {
-        status: 'requesting',
-        holdId: null,
-        seatIds: ['A1', 'A3'],
-        expiresAt: null,
-        serverOffsetMs: 0,
-      },
-    });
-    const next = bookingReducer(
-      state,
-      holdSucceeded({ holdId: 'stale-hold', seatIds: ['A1', 'A2'], expiresAt: EXPIRES_AT }),
-    );
+  it('9. holdSucceeded bị bỏ qua (cùng tham chiếu) khi requestId lệch hoặc tập ghế đã đổi', () => {
+    const state = makeRequestingHoldState();
 
-    expect(next).toBe(state);
+    // Tập ghế lệch
+    expect(
+      bookingReducer(
+        state,
+        holdSucceeded({
+          requestId: 'req-1',
+          holdId: 'stale-hold',
+          seatIds: ['A1', 'A3'],
+          expiresAt: EXPIRES_AT,
+        }),
+      ),
+    ).toBe(state);
+
+    // requestId lệch dù tập ghế khớp
+    expect(
+      bookingReducer(
+        state,
+        holdSucceeded({
+          requestId: 'req-stale',
+          holdId: 'stale-hold',
+          seatIds: ['A1', 'A2'],
+          expiresAt: EXPIRES_AT,
+        }),
+      ),
+    ).toBe(state);
   });
 
   it('10. holdSucceeded bị bỏ qua khi hold không ở trạng thái requesting', () => {
@@ -195,26 +226,71 @@ describe('bookingReducer và selectors', () => {
     });
     const next = bookingReducer(
       state,
-      holdSucceeded({ holdId: 'hold-x', seatIds: ['A1', 'A2'], expiresAt: EXPIRES_AT }),
+      holdSucceeded({
+        requestId: 'req-1',
+        holdId: 'hold-x',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+      }),
     );
 
     expect(next).toBe(state);
   });
 
-  it('11. holdFailed đưa hold về idle, step về seats, ghi lỗi và giữ selectedSeatIds', () => {
-    const state = makeActiveHoldState({ step: 'combos' });
+  it('11. holdFailed đúng requestId đưa hold về idle, step về seats, ghi lỗi và giữ selectedSeatIds', () => {
+    const state = makeRequestingHoldState({ step: 'seats' });
     const next = bookingReducer(
       state,
-      holdFailed({ code: 'SEAT_UNAVAILABLE', message: 'Ghế đã được giữ' }),
+      holdFailed({
+        requestId: 'req-1',
+        code: 'SEAT_UNAVAILABLE',
+        message: 'Ghế đã được giữ',
+      }),
     );
 
     expect(next.hold.status).toBe('idle');
+    expect(next.hold.requestId).toBeNull();
     expect(next.step).toBe('seats');
     expect(next.selectedSeatIds).toEqual(['A1', 'A2']);
     expect(next.holdError).toEqual({ code: 'SEAT_UNAVAILABLE', message: 'Ghế đã được giữ' });
   });
 
-  it('12. holdReleased đưa hold về idle, step về seats và không ghi lỗi', () => {
+  it('12. holdFailed với requestId cũ bị bỏ qua (cùng tham chiếu) và yêu cầu mới vẫn thành công', () => {
+    const state = makeRequestingHoldState({
+      hold: {
+        status: 'requesting',
+        requestId: 'req-new',
+        holdId: null,
+        seatIds: ['A1', 'A2'],
+        expiresAt: null,
+        serverOffsetMs: 0,
+      },
+    });
+
+    const afterStaleFail = bookingReducer(
+      state,
+      holdFailed({ requestId: 'req-old', code: 'SEAT_UNAVAILABLE', message: 'Lỗi cũ' }),
+    );
+    expect(afterStaleFail).toBe(state);
+
+    const afterSuccess = bookingReducer(
+      afterStaleFail,
+      holdSucceeded({
+        requestId: 'req-new',
+        holdId: 'hold-new',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+      }),
+    );
+    expect(afterSuccess.hold.status).toBe('active');
+    expect(afterSuccess.hold.holdId).toBe('hold-new');
+    expect(afterSuccess.hold.requestId).toBeNull();
+  });
+
+  it('13. holdReleased đưa hold về idle, step về seats và không ghi lỗi; trả cùng tham chiếu nếu đã sạch', () => {
+    const initial = deepFreeze(createInitialState('st-1'));
+    expect(bookingReducer(initial, holdReleased())).toBe(initial);
+
     const state = makeActiveHoldState({ step: 'details' });
     const next = bookingReducer(state, holdReleased());
 
@@ -223,7 +299,10 @@ describe('bookingReducer và selectors', () => {
     expect(next.holdError).toBeNull();
   });
 
-  it('13. holdExpired đưa hold về idle, step về seats, ghi mã HOLD_EXPIRED và giữ selectedSeatIds', () => {
+  it('14. holdExpired chỉ có hiệu lực khi hold active; khi idle trả cùng tham chiếu', () => {
+    const idle = deepFreeze(createInitialState('st-1'));
+    expect(bookingReducer(idle, holdExpired())).toBe(idle);
+
     const state = makeActiveHoldState({ step: 'combos' });
     const next = bookingReducer(state, holdExpired());
 
@@ -234,7 +313,68 @@ describe('bookingReducer và selectors', () => {
     expect(typeof next.holdError?.message).toBe('string');
   });
 
-  it('14. comboQuantitySet thêm/cập nhật số lượng hợp lệ, xóa khi bằng 0, bỏ qua số âm hoặc không nguyên', () => {
+  it('15. guestToken được giữ xuyên suốt các hành động reset/hủy/hết hạn và ghi đè khi có token mới hợp lệ', () => {
+    const req1 = makeRequestingHoldState();
+    const sWithToken = bookingReducer(
+      req1,
+      holdSucceeded({
+        requestId: 'req-1',
+        holdId: 'h1',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+        guestToken: 'tok-1',
+      }),
+    );
+    expect(sWithToken.guestToken).toBe('tok-1');
+
+    // holdReleased, holdExpired, seatsSelected làm rớt hold, bookingReset, showtimeChanged đều giữ token
+    expect(bookingReducer(sWithToken, holdReleased()).guestToken).toBe('tok-1');
+    expect(bookingReducer(sWithToken, holdExpired()).guestToken).toBe('tok-1');
+    expect(bookingReducer(sWithToken, seatsSelected(['A1', 'A3'])).guestToken).toBe('tok-1');
+    expect(bookingReducer(sWithToken, bookingReset()).guestToken).toBe('tok-1');
+    expect(bookingReducer(sWithToken, showtimeChanged('st-2')).guestToken).toBe('tok-1');
+
+    // holdFailed giữ token
+    const req2 = bookingReducer(
+      deepFreeze({ ...sWithToken, hold: { ...sWithToken.hold, status: 'idle', requestId: null } }),
+      holdRequested({ requestId: 'req-2' }),
+    );
+    expect(
+      bookingReducer(req2, holdFailed({ requestId: 'req-2', code: 'ERR', message: 'fail' }))
+        .guestToken,
+    ).toBe('tok-1');
+
+    // Payload không có guestToken thì giữ token cũ
+    const keepOld = bookingReducer(
+      req2,
+      holdSucceeded({
+        requestId: 'req-2',
+        holdId: 'h2',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+      }),
+    );
+    expect(keepOld.guestToken).toBe('tok-1');
+
+    // Payload có guestToken mới thì ghi đè token cũ
+    const req3 = bookingReducer(
+      deepFreeze({ ...keepOld, hold: { ...keepOld.hold, status: 'idle', requestId: null } }),
+      holdRequested({ requestId: 'req-3' }),
+    );
+    const overwrite = bookingReducer(
+      req3,
+      holdSucceeded({
+        requestId: 'req-3',
+        holdId: 'h3',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+        guestToken: 'tok-2',
+      }),
+    );
+    expect(overwrite.guestToken).toBe('tok-2');
+  });
+
+  it('16. comboQuantitySet thêm/cập nhật số lượng hợp lệ, xóa khi bằng 0, bỏ qua số âm hoặc không nguyên', () => {
     const s0 = deepFreeze(createInitialState('st-1'));
     const s1 = bookingReducer(s0, comboQuantitySet({ comboId: 'c2', quantity: 2 }));
     const s2 = bookingReducer(s1, comboQuantitySet({ comboId: 'c1', quantity: 5 }));
@@ -250,11 +390,16 @@ describe('bookingReducer và selectors', () => {
     expect(bookingReducer(s3, comboQuantitySet({ comboId: 'c1', quantity: 1.5 }))).toBe(s3);
   });
 
-  it('15. contactChanged gộp nông chỉ nhận fullName, email, phone và bỏ qua khóa lạ', () => {
+  it('17. contactChanged chỉ nhận chuỗi cho fullName, email, phone và bỏ qua khóa lạ/kiểu khác', () => {
     const state = deepFreeze(createInitialState('st-1'));
     const next = bookingReducer(
       state,
-      contactChanged({ fullName: 'Nguyễn An', email: 'an@example.test', isAdmin: true }),
+      contactChanged({
+        fullName: 'Nguyễn An',
+        email: 'an@example.test',
+        phone: 901234567,
+        isAdmin: true,
+      }),
     );
 
     expect(next.contact).toEqual({
@@ -264,11 +409,10 @@ describe('bookingReducer và selectors', () => {
     });
     expect('isAdmin' in next.contact).toBe(false);
 
-    const unchanged = bookingReducer(next, contactChanged({ unknownKey: 'x' }));
-    expect(unchanged).toBe(next);
+    expect(bookingReducer(next, contactChanged({ unknownKey: 'x', fullName: 123 }))).toBe(next);
   });
 
-  it('16. stepAdvanced bị chặn khi chưa có hold, hold hết hạn hoặc tập ghế lệch', () => {
+  it('18. stepAdvanced bị chặn từ cả seats lẫn combos khi hold idle, hết hạn hoặc tập ghế lệch', () => {
     const noHold = deepFreeze({ ...createInitialState('st-1'), selectedSeatIds: ['A1'] });
     expect(selectCanAdvance(noHold, FIVE_MIN_BEFORE_MS)).toBe(false);
     expect(bookingReducer(noHold, stepAdvanced({ nowMs: FIVE_MIN_BEFORE_MS }))).toBe(noHold);
@@ -282,9 +426,20 @@ describe('bookingReducer và selectors', () => {
     expect(bookingReducer(mismatchedHold, stepAdvanced({ nowMs: FIVE_MIN_BEFORE_MS }))).toBe(
       mismatchedHold,
     );
+
+    // Từ combos khi hold idle hoặc hết hạn cũng bị chặn
+    const combosIdle = deepFreeze({ ...createInitialState('st-1'), step: 'combos' });
+    expect(selectCanAdvance(combosIdle, FIVE_MIN_BEFORE_MS)).toBe(false);
+    expect(bookingReducer(combosIdle, stepAdvanced({ nowMs: FIVE_MIN_BEFORE_MS }))).toBe(
+      combosIdle,
+    );
+
+    const combosExpired = makeActiveHoldState({ step: 'combos' });
+    expect(selectCanAdvance(combosExpired, EXPIRES_MS)).toBe(false);
+    expect(bookingReducer(combosExpired, stepAdvanced({ nowMs: EXPIRES_MS }))).toBe(combosExpired);
   });
 
-  it('17. chuyển bước hợp lệ cả hai chiều và giữ nguyên hold khi quay lại', () => {
+  it('19. chuyển bước hợp lệ cả hai chiều và giữ nguyên hold khi quay lại', () => {
     const sSeats = makeActiveHoldState();
     const sCombos = bookingReducer(sSeats, stepAdvanced({ nowMs: FIVE_MIN_BEFORE_MS }));
     expect(sCombos.step).toBe('combos');
@@ -304,8 +459,9 @@ describe('bookingReducer và selectors', () => {
     expect(bookingReducer(backToSeats, stepReturned())).toBe(backToSeats);
   });
 
-  it('18. showtimeChanged đổi suất thì reset toàn bộ, cùng suất thì trả cùng tham chiếu', () => {
+  it('20. showtimeChanged đổi suất thì reset toàn bộ (giữ guestToken), cùng suất thì trả cùng tham chiếu', () => {
     const state = makeActiveHoldState({
+      guestToken: 'guest-keep',
       step: 'combos',
       combos: { c1: 2 },
       contact: { fullName: 'An', email: 'an@example.test', phone: '0901234567' },
@@ -314,25 +470,30 @@ describe('bookingReducer và selectors', () => {
     expect(bookingReducer(state, showtimeChanged('st-1'))).toBe(state);
 
     const switched = bookingReducer(state, showtimeChanged('st-2'));
-    expect(switched).toEqual(createInitialState('st-2'));
+    expect(switched).toEqual(createInitialState('st-2', 'guest-keep'));
   });
 
-  it('19. bookingReset đưa về trạng thái ban đầu với showtimeId = null', () => {
-    const state = makeActiveHoldState({ step: 'details', combos: { c1: 1 } });
-    expect(bookingReducer(state, bookingReset())).toEqual(createInitialState(null));
+  it('21. bookingReset đưa về trạng thái ban đầu với showtimeId = null và giữ guestToken', () => {
+    const state = makeActiveHoldState({
+      guestToken: 'guest-keep',
+      step: 'details',
+      combos: { c1: 1 },
+    });
+    expect(bookingReducer(state, bookingReset())).toEqual(createInitialState(null, 'guest-keep'));
   });
 
-  it('20. hành động lạ trả về chính state cũ (cùng tham chiếu)', () => {
+  it('22. hành động lạ trả về chính state cũ (cùng tham chiếu)', () => {
     const state = makeActiveHoldState();
     expect(bookingReducer(state, { type: 'booking/unknownAction' })).toBe(state);
     expect(bookingReducer(state, null)).toBe(state);
     expect(BOOKING_ACTIONS.HOLD_EXPIRED).toBe('booking/holdExpired');
   });
 
-  it('21. các selector thời gian tính đúng với serverOffsetMs khác 0 và đúng biên 0 ms', () => {
+  it('23. các selector thời gian tính đúng với serverOffsetMs khác 0 và đúng biên 0 ms', () => {
     const state = makeActiveHoldState({
       hold: {
         status: 'active',
+        requestId: null,
         holdId: 'hold-1',
         seatIds: ['A1', 'A2'],
         expiresAt: EXPIRES_AT,

@@ -4,6 +4,7 @@
  *
  * @typedef {Object} HoldState
  * @property {HoldStatus} status
+ * @property {string | number | null} requestId
  * @property {string | null} holdId
  * @property {string[]} seatIds
  * @property {string | null} expiresAt
@@ -20,6 +21,7 @@
  *
  * @typedef {Object} BookingState
  * @property {string | null} showtimeId
+ * @property {string | null} guestToken
  * @property {string[]} selectedSeatIds
  * @property {HoldState} hold
  * @property {HoldError | null} holdError
@@ -49,6 +51,7 @@ const PREV_STEP = { details: 'combos', combos: 'seats' };
 
 const IDLE_HOLD = Object.freeze({
   status: 'idle',
+  requestId: null,
   holdId: null,
   seatIds: [],
   expiresAt: null,
@@ -90,9 +93,10 @@ function areSameSeatSets(a, b) {
 }
 
 /** @returns {BookingState} */
-export function createInitialState(showtimeId = null) {
+export function createInitialState(showtimeId = null, guestToken = null) {
   return {
     showtimeId,
+    guestToken,
     selectedSeatIds: [],
     hold: createIdleHold(),
     holdError: null,
@@ -115,14 +119,24 @@ export const seatsSelected = (seatIds) => ({
   type: BOOKING_ACTIONS.SEATS_SELECTED,
   payload: seatIds,
 });
-export const holdRequested = () => ({ type: BOOKING_ACTIONS.HOLD_REQUESTED });
-export const holdSucceeded = ({ holdId, seatIds, expiresAt, serverOffsetMs = 0 }) => ({
-  type: BOOKING_ACTIONS.HOLD_SUCCEEDED,
-  payload: { holdId, seatIds, expiresAt, serverOffsetMs },
+export const holdRequested = ({ requestId } = {}) => ({
+  type: BOOKING_ACTIONS.HOLD_REQUESTED,
+  payload: { requestId },
 });
-export const holdFailed = ({ code, message }) => ({
+export const holdSucceeded = ({
+  requestId,
+  holdId,
+  seatIds,
+  expiresAt,
+  serverOffsetMs = 0,
+  guestToken,
+}) => ({
+  type: BOOKING_ACTIONS.HOLD_SUCCEEDED,
+  payload: { requestId, holdId, seatIds, expiresAt, serverOffsetMs, guestToken },
+});
+export const holdFailed = ({ requestId, code, message }) => ({
   type: BOOKING_ACTIONS.HOLD_FAILED,
-  payload: { code, message },
+  payload: { requestId, code, message },
 });
 export const holdReleased = () => ({ type: BOOKING_ACTIONS.HOLD_RELEASED });
 export const holdExpired = () => ({ type: BOOKING_ACTIONS.HOLD_EXPIRED });
@@ -159,16 +173,13 @@ export function selectIsHoldExpired(state, nowMs) {
 }
 
 export function selectCanAdvance(state, nowMs) {
-  if (state.step === 'seats') {
+  if (state.step === 'seats' || state.step === 'combos') {
     return (
       state.hold.status === 'active' &&
       state.selectedSeatIds.length > 0 &&
       areSameSeatSets(state.hold.seatIds, state.selectedSeatIds) &&
       selectHoldRemainingMs(state, nowMs) > 0
     );
-  }
-  if (state.step === 'combos') {
-    return true;
   }
   return false;
 }
@@ -200,7 +211,7 @@ export function bookingReducer(state, action) {
       if (nextShowtimeId === state.showtimeId) {
         return state;
       }
-      return createInitialState(nextShowtimeId);
+      return createInitialState(nextShowtimeId, state.guestToken);
     }
 
     case BOOKING_ACTIONS.SEATS_SELECTED: {
@@ -226,7 +237,8 @@ export function bookingReducer(state, action) {
     }
 
     case BOOKING_ACTIONS.HOLD_REQUESTED: {
-      if (state.selectedSeatIds.length === 0) {
+      const requestId = action.payload?.requestId;
+      if (state.selectedSeatIds.length === 0 || requestId === undefined || requestId === null) {
         return state;
       }
       return {
@@ -234,6 +246,7 @@ export function bookingReducer(state, action) {
         hold: {
           ...state.hold,
           status: 'requesting',
+          requestId,
         },
         holdError: null,
       };
@@ -244,15 +257,22 @@ export function bookingReducer(state, action) {
       if (
         state.hold.status !== 'requesting' ||
         !payload ||
+        payload.requestId !== state.hold.requestId ||
         !Array.isArray(payload.seatIds) ||
         !areSameSeatSets(payload.seatIds, state.selectedSeatIds)
       ) {
         return state;
       }
+      const nextGuestToken =
+        typeof payload.guestToken === 'string' && payload.guestToken.length > 0
+          ? payload.guestToken
+          : state.guestToken;
       return {
         ...state,
+        guestToken: nextGuestToken,
         hold: {
           status: 'active',
+          requestId: null,
           holdId: payload.holdId,
           seatIds: dedupeIds(payload.seatIds),
           expiresAt: payload.expiresAt,
@@ -263,16 +283,26 @@ export function bookingReducer(state, action) {
     }
 
     case BOOKING_ACTIONS.HOLD_FAILED: {
-      const { code, message } = action.payload ?? {};
+      const payload = action.payload;
+      if (
+        state.hold.status !== 'requesting' ||
+        !payload ||
+        payload.requestId !== state.hold.requestId
+      ) {
+        return state;
+      }
       return {
         ...state,
         hold: createIdleHold(),
-        holdError: { code, message },
+        holdError: { code: payload.code, message: payload.message },
         step: 'seats',
       };
     }
 
     case BOOKING_ACTIONS.HOLD_RELEASED: {
+      if (state.hold.status === 'idle' && state.holdError === null && state.step === 'seats') {
+        return state;
+      }
       return {
         ...state,
         hold: createIdleHold(),
@@ -282,6 +312,9 @@ export function bookingReducer(state, action) {
     }
 
     case BOOKING_ACTIONS.HOLD_EXPIRED: {
+      if (state.hold.status !== 'active') {
+        return state;
+      }
       return {
         ...state,
         hold: createIdleHold(),
@@ -332,7 +365,11 @@ export function bookingReducer(state, action) {
       let changed = false;
       const nextContact = { ...state.contact };
       for (const key of ALLOWED_CONTACT_KEYS) {
-        if (Object.hasOwn(partial, key) && partial[key] !== state.contact[key]) {
+        if (
+          Object.hasOwn(partial, key) &&
+          typeof partial[key] === 'string' &&
+          partial[key] !== state.contact[key]
+        ) {
           nextContact[key] = partial[key];
           changed = true;
         }
@@ -362,7 +399,7 @@ export function bookingReducer(state, action) {
     }
 
     case BOOKING_ACTIONS.BOOKING_RESET: {
-      return createInitialState(null);
+      return createInitialState(null, state.guestToken);
     }
 
     default:
