@@ -1,3 +1,5 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { MAX_SEATS_PER_BOOKING, validateSelection } from '@cinema/shared/seat-rules';
 import './seat-map.css';
 
 const TYPE_LABELS = {
@@ -33,24 +35,35 @@ function getSeatAriaLabel(seat, displayStatus) {
 }
 
 /**
- * Hợp đồng lựa chọn: ghế trong `selectedSeatIds` mà đã `held` hoặc `sold` sẽ không tính
- * là đã chọn và bị loại khỏi mảng ở lần gọi `onSelectionChange` kế tiếp; component cha cần
- * đối chiếu lại lựa chọn khi dữ liệu ghế được làm mới (polling).
+ * Hợp đồng lựa chọn:
+ * - Ghế trong `selectedSeatIds` mà đã `held` hoặc `sold` sẽ không tính là đã chọn và bị loại
+ *   khỏi mảng ở lần gọi `onSelectionChange` kế tiếp; component cha cần đối chiếu lại lựa chọn
+ *   khi dữ liệu ghế được làm mới (polling).
+ * - Cảnh báo ghế lẻ được tính bằng `validateSelection` từ `@cinema/shared/seat-rules` và không
+ *   chặn người dùng chọn ghế; `onValidationChange` được gọi khi kết quả validation thay đổi để
+ *   component cha chủ động vô hiệu nút "Tiếp tục".
  */
 export function SeatMap({
   rows = [],
   seats = [],
   selectedSeatIds = [],
   onSelectionChange,
-  maxSeats = 8,
+  maxSeats = MAX_SEATS_PER_BOOKING,
   onLimitReached,
+  onValidationChange,
 }) {
-  const seatById = new Map();
+  const seatById = useMemo(() => {
+    const map = new Map();
+    for (const seat of seats) {
+      map.set(seat.id, seat);
+    }
+    return map;
+  }, [seats]);
+
   const seatsByRow = new Map();
   let totalCols = 1;
 
   for (const seat of seats) {
-    seatById.set(seat.id, seat);
     const colSpan = seat.colSpan ?? 1;
     const endCol = seat.number + colSpan - 1;
     if (endCol > totalCols) {
@@ -64,11 +77,55 @@ export function SeatMap({
   }
 
   // Chỉ tính các ghế còn chọn được (available hoặc heldByMe) là đang được chọn
-  const activeSelectedIds = selectedSeatIds.filter((id) => {
-    const seat = seatById.get(id);
-    return seat && !UNAVAILABLE_STATUSES.has(seat.status);
-  });
+  const activeSelectedIds = useMemo(
+    () =>
+      selectedSeatIds.filter((id) => {
+        const seat = seatById.get(id);
+        return seat && !UNAVAILABLE_STATUSES.has(seat.status);
+      }),
+    [selectedSeatIds, seatById],
+  );
   const activeSelectedSet = new Set(activeSelectedIds);
+
+  const validation = useMemo(
+    () => validateSelection(seats, activeSelectedIds),
+    [seats, activeSelectedIds],
+  );
+
+  const warningSeatIds = useMemo(() => {
+    if (validation.valid || validation.code !== 'INVALID_SEAT_SELECTION') {
+      return [];
+    }
+    const ids = [];
+    const seen = new Set();
+    for (const detail of validation.details ?? []) {
+      if (detail.seatId && !seen.has(detail.seatId)) {
+        seen.add(detail.seatId);
+        ids.push(detail.seatId);
+      }
+    }
+    return ids;
+  }, [validation]);
+
+  const warningSeatIdSet = new Set(warningSeatIds);
+  const warningLabels = warningSeatIds.map((id) => {
+    const seat = seatById.get(id);
+    return seat ? `${seat.row}${seat.number}` : id;
+  });
+
+  const validationSignature = `${validation.valid}:${validation.code ?? ''}:${warningSeatIds.join(',')}`;
+  const lastValidationSignatureRef = useRef(null);
+
+  useEffect(() => {
+    if (!onValidationChange) {
+      return;
+    }
+    if (lastValidationSignatureRef.current === validationSignature) {
+      return;
+    }
+    lastValidationSignatureRef.current = validationSignature;
+    onValidationChange(validation);
+  }, [onValidationChange, validation, validationSignature]);
 
   function handleSeatClick(seat) {
     if (UNAVAILABLE_STATUSES.has(seat.status)) {
@@ -113,6 +170,7 @@ export function SeatMap({
                       const isUnavailable = UNAVAILABLE_STATUSES.has(seat.status);
                       const isSelected = !isUnavailable && activeSelectedSet.has(seat.id);
                       const displayStatus = isSelected ? 'selected' : seat.status;
+                      const isWarning = warningSeatIdSet.has(seat.id);
 
                       return (
                         <button
@@ -125,6 +183,7 @@ export function SeatMap({
                           data-col-span={colSpan}
                           data-type={seat.type}
                           data-status={displayStatus}
+                          data-warning={isWarning ? 'true' : undefined}
                           aria-pressed={isSelected}
                           aria-label={getSeatAriaLabel(seat, displayStatus)}
                           disabled={isUnavailable}
@@ -202,6 +261,11 @@ export function SeatMap({
           <span>Ghế đôi</span>
         </span>
       </div>
+      {warningLabels.length > 0 && (
+        <div className="seat-map__alert" role="alert">
+          {`Không để trống một ghế lẻ: ${warningLabels.join(', ')}. Hãy chọn thêm hoặc đổi ghế.`}
+        </div>
+      )}
     </section>
   );
 }
