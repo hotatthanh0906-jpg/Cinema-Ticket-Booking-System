@@ -86,7 +86,12 @@ export function validateSelection(seatsInRoom, selectedSeatIds) {
 
   const seatById = new Map();
   for (const seat of seatsInRoom) {
-    if (seat && typeof seat.id === 'string' && typeof seat.row === 'string' && Number.isInteger(seat.number)) {
+    if (
+      seat &&
+      typeof seat.id === 'string' &&
+      typeof seat.row === 'string' &&
+      Number.isInteger(seat.number)
+    ) {
       seatById.set(seat.id, seat);
     }
   }

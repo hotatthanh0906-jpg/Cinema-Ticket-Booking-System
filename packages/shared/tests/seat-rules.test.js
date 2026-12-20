@@ -50,17 +50,7 @@ describe('seatRules.validateSelection', () => {
 
   it('3. từ chối khi chọn 9 ghế (vượt giới hạn tối đa 8 ghế)', () => {
     const seats = makeRow('A', 10);
-    const result = validateSelection(seats, [
-      'A1',
-      'A2',
-      'A3',
-      'A4',
-      'A5',
-      'A6',
-      'A7',
-      'A8',
-      'A9',
-    ]);
+    const result = validateSelection(seats, ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9']);
 
     expect(result.valid).toBe(false);
     expect(result.code).toBe('INVALID_SEAT_SELECTION');
@@ -72,16 +62,7 @@ describe('seatRules.validateSelection', () => {
     const seats = [...rowA, ...rowH];
 
     // 7 ghế thường + 1 ghế đôi = 8 ghế -> hợp lệ
-    const validResult = validateSelection(seats, [
-      'A1',
-      'A2',
-      'A3',
-      'A4',
-      'A5',
-      'A6',
-      'A7',
-      'H1',
-    ]);
+    const validResult = validateSelection(seats, ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'H1']);
     expect(validResult.valid).toBe(true);
 
     // 7 ghế thường + 2 ghế đôi = 9 ghế -> bị từ chối
