@@ -220,4 +220,30 @@ describe('SeatMap', () => {
       expect(within(legend).getByText(label)).toBeInTheDocument();
     }
   });
+
+  it('13. ghế đã sold trong selectedSeatIds bị loại ở lần gọi onSelectionChange kế tiếp và không tính vào maxSeats', async () => {
+    const user = userEvent.setup();
+    const onSelectionChange = vi.fn();
+    const onLimitReached = vi.fn();
+    const { rows, seats } = FULL_ROOM_SEAT_MAP.data;
+
+    render(
+      <SeatMap
+        rows={rows}
+        seats={seats}
+        selectedSeatIds={['showtime-full-room-A1', 'showtime-full-room-A3']}
+        onSelectionChange={onSelectionChange}
+        maxSeats={2}
+        onLimitReached={onLimitReached}
+      />,
+    );
+
+    await user.click(getSeatButton('showtime-full-room-A5'));
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).toHaveBeenCalledWith([
+      'showtime-full-room-A3',
+      'showtime-full-room-A5',
+    ]);
+    expect(onLimitReached).not.toHaveBeenCalled();
+  });
 });

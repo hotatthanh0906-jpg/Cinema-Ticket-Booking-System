@@ -32,6 +32,11 @@ function getSeatAriaLabel(seat, displayStatus) {
   return `Ghế ${seat.row}${seat.number}, ${typeLabel}, ${statusLabel}, ${formatVnd(seat.price)}`;
 }
 
+/**
+ * Hợp đồng lựa chọn: ghế trong `selectedSeatIds` mà đã `held` hoặc `sold` sẽ không tính
+ * là đã chọn và bị loại khỏi mảng ở lần gọi `onSelectionChange` kế tiếp; component cha cần
+ * đối chiếu lại lựa chọn khi dữ liệu ghế được làm mới (polling).
+ */
 export function SeatMap({
   rows = [],
   seats = [],
@@ -139,7 +144,7 @@ export function SeatMap({
         </div>
       </div>
 
-      <div className="seat-map__legend" aria-label="Chú thích sơ đồ ghế">
+      <div className="seat-map__legend" role="group" aria-label="Chú thích sơ đồ ghế">
         <span className="seat-map__legend-item">
           <span className="seat-map__legend-swatch" aria-hidden="true" />
           <span>Còn trống</span>
