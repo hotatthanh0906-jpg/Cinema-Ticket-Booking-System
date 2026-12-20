@@ -1,21 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import knex from 'knex';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { up } from '../migrations/001_cinemas.js';
+import { down, up } from '../../migrations/001_cinemas.js';
 
 let db;
 let trx;
+let schema;
 
 beforeAll(() => {
   const connection = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
   if (!connection || new URL(connection).pathname !== '/cinema_core_test') {
-    throw new Error('Set TEST_DATABASE_URL to the migrated cinema_core_test database.');
+    throw new Error('Set TEST_DATABASE_URL to the cinema_core_test database.');
   }
   db = knex({ client: 'pg', connection });
 });
 
 beforeEach(async () => {
   trx = await db.transaction();
+  // Isolate both up and down from the migrated tables, including when down runs twice.
+  schema = `cinemas_test_${randomUUID().replaceAll('-', '')}`;
+  await trx.schema.createSchema(schema);
+  await trx.raw('SET LOCAL search_path TO ??', [schema]);
+  await up(trx);
 });
 
 afterEach(async () => {
@@ -27,12 +33,6 @@ afterAll(async () => {
 });
 
 it('creates the cinema columns and primary key in an empty schema', async () => {
-  // Keep DDL and search_path local to this transaction, away from the migrated public table.
-  const schema = `cinemas_test_${randomUUID().replaceAll('-', '')}`;
-  await trx.schema.createSchema(schema);
-  await trx.raw('SET LOCAL search_path TO ??', [schema]);
-  await up(trx);
-
   const columns = await trx.withSchema(schema).table('cinemas').columnInfo();
   const types = Object.entries(columns).map(([name, column]) => [name, column.type]);
   expect(Object.fromEntries(types)).toEqual({
@@ -70,4 +70,20 @@ it('rejects a duplicate cinema name', async () => {
   const name = `Rạp thử ${randomUUID()}`;
   await trx('cinemas').insert({ name });
   await expect(trx('cinemas').insert({ name })).rejects.toMatchObject({ code: '23505' });
+});
+
+it.each(['name', 'created_at', 'updated_at'])('rejects explicit NULL for %s', async (column) => {
+  await expect(trx('cinemas').insert({ name: 'Rạp A', [column]: null })).rejects.toMatchObject({
+    code: '23502',
+    column,
+  });
+});
+
+it('drops cinemas safely even if the table is already absent and supports reapplying up', async () => {
+  const hasCinemas = () => trx.schema.withSchema(schema).hasTable('cinemas');
+  await down(trx);
+  expect(await hasCinemas()).toBe(false);
+  await down(trx);
+  await up(trx);
+  expect(await hasCinemas()).toBe(true);
 });
