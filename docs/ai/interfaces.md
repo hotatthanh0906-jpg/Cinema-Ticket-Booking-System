@@ -36,6 +36,20 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 | Mảng 3 | `seatRules.validateSelection(seatsInRoom, selectedSeatIds)` (quy tắc ghế lẻ, tối đa 8 ghế) và `calculateTotals`, hằng `HOLD_TTL_SECONDS`, `MAX_SEATS_PER_BOOKING` |
 | Mảng 4 | Schema zod của check-in, báo cáo, payload webhook |
 
+Chi tiết `validateSelection(seatsInRoom, selectedSeatIds)`:
+
+- Trả về `{ valid, code, message, details }` (`valid: true` thì `code: null`, `message: null`, `details: []`).
+- Mỗi phần tử trong `details` có dạng `{ field, seatId?, message }` (`SeatMap` dùng `details[].seatId` để tô cảnh báo ghế lẻ).
+- Mã lỗi: `VALIDATION_ERROR` (đầu vào sai kiểu, trùng mã ghế, ghế không tồn tại), `INVALID_SEAT_SELECTION` (chọn 0 ghế, quá 8 ghế, hoặc tạo ghế lẻ), `SEAT_UNAVAILABLE` (chọn ghế `sold` hoặc `held`).
+- Quy ước: ghế `heldByMe` không được chọn lại sẽ coi là trống khi tính ghế lẻ (vì lần giữ mới thay thế lần giữ cũ); ghế đôi (`colSpan = 2`) không bị coi là ghế lẻ.
+
+Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
+
+- Đầu vào: `seats` (mảng ghế gồm `{ id, row, number, type, price? }`), `combos` (mảng `{ comboId | id, name, unitPrice | price, quantity }`), `priceMap` (tùy chọn `{ standard, vip, couple }` từ `getPriceMap`). Nếu có `priceMap` thì chỉ dùng `priceMap`, bỏ qua `seat.price` (thiếu loại ghế hoặc giá không hợp lệ sẽ ném `TypeError`).
+- Quy tắc FE/BE: phía BE phải dựng `seats` từ DB và `combos` từ bảng `combos`, truyền `priceMap` từ `getPriceMap`, không dùng giá do client gửi (từ request chỉ lấy id và số lượng). Phía FE gọi không có `priceMap` và dùng `price` từ API chỉ để hiển thị ước tính; server luôn tính lại.
+- Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
+- Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
+
 ## Front-end (apps/web)
 
 | Chủ sở hữu | Thành phần | Ghi chú |
