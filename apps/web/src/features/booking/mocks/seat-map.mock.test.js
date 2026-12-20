@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AISLE_ROOM_SEAT_MAP,
   buildSeatMapResponse,
   FULL_ROOM_SEAT_MAP,
   SEAT_STATUSES,
@@ -12,6 +13,7 @@ const ALL_MOCKS = [
   ['FULL_ROOM_SEAT_MAP', FULL_ROOM_SEAT_MAP],
   ['SINGLE_GAP_SCENARIO_SEAT_MAP', SINGLE_GAP_SCENARIO_SEAT_MAP],
   ['SOLD_OUT_SEAT_MAP', SOLD_OUT_SEAT_MAP],
+  ['AISLE_ROOM_SEAT_MAP', AISLE_ROOM_SEAT_MAP],
 ];
 
 describe('seat-map.mock', () => {
@@ -55,40 +57,70 @@ describe('seat-map.mock', () => {
     }
   });
 
-  it('FULL_ROOM_SEAT_MAP có hàng ghế đôi colSpan=2 đánh số nhất quán và giá riêng theo loại', () => {
-    const coupleSeats = FULL_ROOM_SEAT_MAP.data.seats.filter((s) => s.type === 'couple');
+  it('FULL_ROOM_SEAT_MAP khớp phòng 1 của seed: 75 ghế, A-G 1..10, H 5 ghế đôi 1,3,5,7,9 và thẳng hàng', () => {
+    expect(FULL_ROOM_SEAT_MAP.data.roomName).toBe('Phòng 1');
+    expect(FULL_ROOM_SEAT_MAP.data.seats).toHaveLength(75);
+
+    for (const row of ['A', 'B', 'C', 'D', 'E', 'F', 'G']) {
+      const rowSeats = FULL_ROOM_SEAT_MAP.data.seats.filter((s) => s.row === row);
+      expect(rowSeats).toHaveLength(10);
+      expect(rowSeats.map((s) => s.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(rowSeats.reduce((sum, s) => sum + s.colSpan, 0)).toBe(10);
+    }
+
+    const coupleSeats = FULL_ROOM_SEAT_MAP.data.seats.filter((s) => s.row === 'H');
     expect(coupleSeats).toHaveLength(5);
-    expect(coupleSeats.every((s) => s.colSpan === 2)).toBe(true);
+    expect(coupleSeats.every((s) => s.type === 'couple' && s.colSpan === 2)).toBe(true);
     expect(coupleSeats.map((s) => s.number)).toEqual([1, 3, 5, 7, 9]);
+    expect(coupleSeats.reduce((sum, s) => sum + s.colSpan, 0)).toBe(10);
+  });
+
+  it('FULL_ROOM_SEAT_MAP có đủ 4 trạng thái và giá riêng theo loại ghế', () => {
+    const statuses = new Set(FULL_ROOM_SEAT_MAP.data.seats.map((s) => s.status));
+    expect(statuses).toEqual(new Set(['available', 'sold', 'held', 'heldByMe']));
 
     const standardSeat = FULL_ROOM_SEAT_MAP.data.seats.find((s) => s.type === 'standard');
     const vipSeat = FULL_ROOM_SEAT_MAP.data.seats.find((s) => s.type === 'vip');
+    const coupleSeat = FULL_ROOM_SEAT_MAP.data.seats.find((s) => s.type === 'couple');
     expect(standardSeat.price).toBe(95000);
     expect(vipSeat.price).toBe(115000);
-    expect(coupleSeats[0].price).toBe(220000);
+    expect(coupleSeat.price).toBe(220000);
   });
 
-  it('FULL_ROOM_SEAT_MAP có lối đi (number nhảy cách) và đủ 4 trạng thái', () => {
-    const rowASeats = FULL_ROOM_SEAT_MAP.data.seats.filter((s) => s.row === 'A');
-    expect(rowASeats.map((s) => s.number)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10, 11]);
+  it('SINGLE_GAP_SCENARIO_SEAT_MAP dùng tên phòng trung tính và dựng đúng tình huống ghế lẻ', () => {
+    expect(SINGLE_GAP_SCENARIO_SEAT_MAP.data.roomName).toBe('Phòng mẫu ghế lẻ');
 
-    const statuses = new Set(FULL_ROOM_SEAT_MAP.data.seats.map((s) => s.status));
-    expect(statuses).toEqual(new Set(['available', 'sold', 'held', 'heldByMe']));
-  });
-
-  it('SINGLE_GAP_SCENARIO_SEAT_MAP dựng đúng tình huống ghế lẻ ở hàng A và hàng B', () => {
     const rowA = SINGLE_GAP_SCENARIO_SEAT_MAP.data.seats.filter((s) => s.row === 'A');
-    const availableA = rowA.filter((s) => s.status === 'available').map((s) => s.number);
-    expect(availableA).toEqual([3, 4]);
+    expect(rowA.filter((s) => s.status === 'available').map((s) => s.number)).toEqual([3, 4]);
 
     const rowB = SINGLE_GAP_SCENARIO_SEAT_MAP.data.seats.filter((s) => s.row === 'B');
-    const availableB = rowB.filter((s) => s.status === 'available').map((s) => s.number);
-    expect(availableB).toEqual([1, 2]);
+    expect(rowB.filter((s) => s.status === 'available').map((s) => s.number)).toEqual([1, 2]);
   });
 
-  it('SOLD_OUT_SEAT_MAP tất cả ghế đều có trạng thái sold', () => {
+  it('SOLD_OUT_SEAT_MAP dùng tên phòng trung tính và tất cả ghế đều có trạng thái sold', () => {
+    expect(SOLD_OUT_SEAT_MAP.data.roomName).toBe('Phòng mẫu bán hết');
     expect(SOLD_OUT_SEAT_MAP.data.seats.length).toBe(25);
     expect(SOLD_OUT_SEAT_MAP.data.seats.every((s) => s.status === 'sold')).toBe(true);
+  });
+
+  it('AISLE_ROOM_SEAT_MAP có lối đi ở cột 5, không ghế nào phủ cột 5 và mọi hàng kết thúc ở cột 9', () => {
+    expect(AISLE_ROOM_SEAT_MAP.data.roomName).toBe('Phòng mẫu có lối đi');
+
+    for (const seat of AISLE_ROOM_SEAT_MAP.data.seats) {
+      const startCol = seat.number;
+      const endCol = seat.number + seat.colSpan - 1;
+      expect(5 < startCol || 5 > endCol).toBe(true);
+    }
+
+    for (const row of AISLE_ROOM_SEAT_MAP.data.rows) {
+      const rowSeats = AISLE_ROOM_SEAT_MAP.data.seats.filter((s) => s.row === row);
+      const maxCol = Math.max(...rowSeats.map((s) => s.number + s.colSpan - 1));
+      expect(maxCol).toBe(9);
+    }
+
+    const rowH = AISLE_ROOM_SEAT_MAP.data.seats.filter((s) => s.row === 'H');
+    expect(rowH.map((s) => s.number)).toEqual([1, 3, 6, 8]);
+    expect(rowH.every((s) => s.type === 'couple' && s.colSpan === 2)).toBe(true);
   });
 
   it('buildSeatMapResponse tạo dữ liệu tất định với cùng đầu vào', () => {
