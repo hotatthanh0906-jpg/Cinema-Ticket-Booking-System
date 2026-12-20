@@ -1,16 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-  OpenAPIRegistry,
-  OpenApiGeneratorV31,
-} from '@asteasolutions/zod-to-openapi';
+import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
 import { registerAuthPaths } from '../../src/modules/auth/auth.openapi.js';
 
 const registry = new OpenAPIRegistry();
 registerAuthPaths(registry);
 
-const document = new OpenApiGeneratorV31(
-  registry.definitions,
-).generateDocument({
+const document = new OpenApiGeneratorV31(registry.definitions).generateDocument({
   openapi: '3.1.0',
   info: { title: 'Auth test', version: '0.1.0' },
 });
@@ -33,12 +28,7 @@ function responseSchema(name, status) {
 
 describe('OpenAPI của auth', () => {
   it('có đủ bốn endpoint công khai và yêu cầu body', () => {
-    const names = [
-      'register',
-      'verify-email',
-      'resend-verification',
-      'login',
-    ];
+    const names = ['register', 'verify-email', 'resend-verification', 'login'];
 
     expect(Object.keys(document.paths).sort()).toEqual(
       names.map((name) => `/api/v1/auth/${name}`).sort(),
@@ -57,9 +47,7 @@ describe('OpenAPI của auth', () => {
     const pattern = new RegExp(password.pattern, 'u');
 
     expect(schema.properties.email.format).toBe('email');
-    expect(schema.required).toEqual(
-      expect.arrayContaining(['email', 'password', 'fullName']),
-    );
+    expect(schema.required).toEqual(expect.arrayContaining(['email', 'password', 'fullName']));
     expect(password.minLength).toBe(8);
     expect(password.writeOnly).toBe(true);
 
@@ -80,13 +68,7 @@ describe('OpenAPI của auth', () => {
     expect(schema.required).not.toContain('phone');
     expect(phone.type).toBe('string');
 
-    for (const value of [
-      '',
-      '   ',
-      '0912345678',
-      '+84912345678',
-      ' 0912345678 ',
-    ]) {
+    for (const value of ['', '   ', '0912345678', '+84912345678', ' 0912345678 ']) {
       expect(pattern.test(value)).toBe(true);
     }
 
@@ -117,11 +99,8 @@ describe('OpenAPI của auth', () => {
     expect(data.additionalProperties).toBe(false);
     expect(data.properties.role.enum).toEqual(['customer']);
     expect(data.properties.cinemaId.type).toBe('null');
-    expect(data.properties.status.enum).toEqual([
-      'pending_verification',
-    ]);
-    expect(operation('register').responses[201].headers.Location)
-      .toBeDefined();
+    expect(data.properties.status.enum).toEqual(['pending_verification']);
+    expect(operation('register').responses[201].headers.Location).toBeDefined();
   });
 
   it('response đăng nhập chỉ trả access token và hồ sơ công khai', () => {
@@ -137,30 +116,22 @@ describe('OpenAPI của auth', () => {
       ['id', 'email', 'fullName', 'role', 'cinemaId'].sort(),
     );
     expect(user.additionalProperties).toBe(false);
-    expect(operation('login').responses[200].headers['Set-Cookie'])
-      .toBeDefined();
+    expect(operation('login').responses[200].headers['Set-Cookie']).toBeDefined();
   });
 
-  it.each(['verify-email', 'resend-verification'])(
-    '%s trả 204 không có body',
-    (name) => {
-      expect(operation(name).responses[204].content).toBeUndefined();
-    },
-  );
+  it.each(['verify-email', 'resend-verification'])('%s trả 204 không có body', (name) => {
+    expect(operation(name).responses[204].content).toBeUndefined();
+  });
 
   it('mọi response lỗi có cấu trúc chuẩn và requestId là chuỗi', () => {
     for (const path of Object.values(document.paths)) {
-      for (const [status, response] of Object.entries(
-        path.post.responses,
-      )) {
+      for (const [status, response] of Object.entries(path.post.responses)) {
         if (Number(status) < 400) continue;
 
         const error = jsonSchema(response.content).properties.error;
 
         expect(error.required).toEqual(
-          expect.arrayContaining([
-            'code', 'message', 'details', 'requestId',
-          ]),
+          expect.arrayContaining(['code', 'message', 'details', 'requestId']),
         );
         expect(error.properties.details.type).toBe('array');
         expect(error.properties.requestId.type).toBe('string');

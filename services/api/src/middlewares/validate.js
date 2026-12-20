@@ -14,14 +14,7 @@ export function validate(schema) {
         message: issue.message,
       }));
 
-      return next(
-        new AppError(
-          'VALIDATION_ERROR',
-          422,
-          'Dữ liệu không hợp lệ',
-          details,
-        ),
-      );
+      return next(new AppError('VALIDATION_ERROR', 422, 'Dữ liệu không hợp lệ', details));
     }
 
     res.locals.validated = result.data;

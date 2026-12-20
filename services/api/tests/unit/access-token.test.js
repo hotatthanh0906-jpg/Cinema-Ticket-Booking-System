@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SignJWT, UnsecuredJWT, jwtVerify } from 'jose';
 import { loadJwtConfig } from '../../src/config/jwt-config.js';
-import {
-  signAccessToken,
-  verifyAccessToken,
-} from '../../src/utils/access-token.js';
+import { signAccessToken, verifyAccessToken } from '../../src/utils/access-token.js';
 
 const config = loadJwtConfig({
   JWT_SECRET: 'test-only-' + 'x'.repeat(22),
@@ -25,10 +22,7 @@ async function readToken(token) {
   });
 }
 
-async function createTestToken(
-  overrides = {},
-  header = { alg: 'HS256', typ: 'JWT' },
-) {
+async function createTestToken(overrides = {}, header = { alg: 'HS256', typ: 'JWT' }) {
   const issuedAt = Math.floor(Date.now() / 1000);
 
   return new SignJWT({
@@ -55,16 +49,11 @@ describe('access token', () => {
 
     const token = await signAccessToken(user, config);
 
-    await expect(verifyAccessToken(token, config)).resolves.toEqual(
-      user,
-    );
+    await expect(verifyAccessToken(token, config)).resolves.toEqual(user);
   });
 
   it('tạo đúng header, claims và thời hạn 900 giây', async () => {
-    const token = await signAccessToken(
-      { id: USER_ID, role: 'customer' },
-      config,
-    );
+    const token = await signAccessToken({ id: USER_ID, role: 'customer' }, config);
 
     const { payload, protectedHeader } = await readToken(token);
 
@@ -117,9 +106,7 @@ describe('access token', () => {
     ['undefined', undefined],
     ['số', 123],
   ])('từ chối đầu vào là %s', async (_name, token) => {
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
@@ -132,9 +119,7 @@ describe('access token', () => {
       exp: now - 100,
     });
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'TOKEN_EXPIRED',
       status: 401,
     });
@@ -145,14 +130,10 @@ describe('access token', () => {
 
     const differentConfig = {
       ...config,
-      secretKey: new TextEncoder().encode(
-        'test-only-' + 'y'.repeat(22),
-      ),
+      secretKey: new TextEncoder().encode('test-only-' + 'y'.repeat(22)),
     };
 
-    await expect(
-      verifyAccessToken(token, differentConfig),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, differentConfig)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
@@ -164,57 +145,38 @@ describe('access token', () => {
   ])('từ chối token có %s sai', async (_name, overrides) => {
     const token = await createTestToken(overrides);
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
   });
 
-  it.each([
-    'sub',
-    'role',
-    'iat',
-    'exp',
-    'iss',
-    'aud',
-  ])('từ chối token thiếu trường %s', async (field) => {
-    const token = await createTestToken({
-      [field]: undefined,
-    });
+  it.each(['sub', 'role', 'iat', 'exp', 'iss', 'aud'])(
+    'từ chối token thiếu trường %s',
+    async (field) => {
+      const token = await createTestToken({
+        [field]: undefined,
+      });
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
-      code: 'INVALID_TOKEN',
-      status: 401,
-    });
-  });
+      await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
+        code: 'INVALID_TOKEN',
+        status: 401,
+      });
+    },
+  );
 
   it.each([
     ['ID không phải UUID', { sub: 'invalid-user-id' }],
     ['vai trò guest', { role: 'guest' }],
     ['staff thiếu cụm rạp', { role: 'staff' }],
     ['manager thiếu cụm rạp', { role: 'manager' }],
-    [
-      'customer có cụm rạp',
-      { role: 'customer', cinemaId: CINEMA_ID },
-    ],
-    [
-      'admin có cụm rạp',
-      { role: 'admin', cinemaId: CINEMA_ID },
-    ],
-    [
-      'ID cụm rạp không phải UUID',
-      { role: 'staff', cinemaId: 'invalid-cinema-id' },
-    ],
+    ['customer có cụm rạp', { role: 'customer', cinemaId: CINEMA_ID }],
+    ['admin có cụm rạp', { role: 'admin', cinemaId: CINEMA_ID }],
+    ['ID cụm rạp không phải UUID', { role: 'staff', cinemaId: 'invalid-cinema-id' }],
   ])('từ chối token có %s', async (_name, overrides) => {
     const token = await createTestToken(overrides);
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
@@ -226,9 +188,7 @@ describe('access token', () => {
   ])('từ chối token có %s', async (_name, header) => {
     const token = await createTestToken({}, header);
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
@@ -245,9 +205,7 @@ describe('access token', () => {
       .setExpirationTime(now + 900)
       .encode();
 
-    await expect(
-      verifyAccessToken(token, config),
-    ).rejects.toMatchObject({
+    await expect(verifyAccessToken(token, config)).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });

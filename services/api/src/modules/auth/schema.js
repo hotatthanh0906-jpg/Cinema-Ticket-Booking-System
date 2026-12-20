@@ -20,6 +20,4 @@ export const loginSchema = createRequestSchema(loginBodySchema);
 
 export const verifyEmailSchema = createRequestSchema(verifyEmailBodySchema);
 
-export const resendVerificationSchema = createRequestSchema(
-  resendVerificationBodySchema,
-);
+export const resendVerificationSchema = createRequestSchema(resendVerificationBodySchema);

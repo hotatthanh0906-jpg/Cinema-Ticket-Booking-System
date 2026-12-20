@@ -26,9 +26,7 @@ function createFixture(tokenOverrides = {}) {
   };
 
   const repository = {
-    transaction: vi.fn().mockImplementation(
-      async (callback) => callback(transactionRepository),
-    ),
+    transaction: vi.fn().mockImplementation(async (callback) => callback(transactionRepository)),
   };
 
   const authService = createAuthService({
@@ -61,17 +59,13 @@ describe('POST /api/v1/auth/verify-email', () => {
 
     expect(response.text).toBe('');
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.headers['x-request-id']).toBe(
-      'verify-email-http-test',
+    expect(response.headers['x-request-id']).toBe('verify-email-http-test');
+
+    expect(transactionRepository.findUserTokenByHashForUpdate).toHaveBeenCalledWith(
+      hashOpaqueToken(TOKEN),
     );
 
-    expect(
-      transactionRepository.findUserTokenByHashForUpdate,
-    ).toHaveBeenCalledWith(hashOpaqueToken(TOKEN));
-
-    expect(
-      transactionRepository.markEmailVerified,
-    ).toHaveBeenCalledWith({
+    expect(transactionRepository.markEmailVerified).toHaveBeenCalledWith({
       userId: USER_ID,
       tokenId: TOKEN_ID,
       verifiedAt: new Date('2026-12-20T00:00:00Z'),
@@ -81,8 +75,7 @@ describe('POST /api/v1/auth/verify-email', () => {
   it('trả 401 INVALID_TOKEN khi token không tồn tại', async () => {
     const { app, transactionRepository } = createFixture();
 
-    transactionRepository.findUserTokenByHashForUpdate
-      .mockResolvedValue(undefined);
+    transactionRepository.findUserTokenByHashForUpdate.mockResolvedValue(undefined);
 
     const response = await request(app)
       .post(ENDPOINT)
@@ -99,9 +92,7 @@ describe('POST /api/v1/auth/verify-email', () => {
       },
     });
 
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it('trả 401 TOKEN_EXPIRED khi token hết hạn', async () => {
@@ -109,10 +100,7 @@ describe('POST /api/v1/auth/verify-email', () => {
       expiresAt: new Date('2026-12-19T00:00:00Z'),
     });
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send({ token: TOKEN })
-      .expect(401);
+    const response = await request(app).post(ENDPOINT).send({ token: TOKEN }).expect(401);
 
     expect(response.body).toEqual({
       error: {
@@ -123,12 +111,8 @@ describe('POST /api/v1/auth/verify-email', () => {
       },
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -137,13 +121,9 @@ describe('POST /api/v1/auth/verify-email', () => {
     ['token là số', { token: 123 }],
     ['token là null', { token: null }],
   ])('trả 422 khi %s', async (_name, body) => {
-    const { app, repository, transactionRepository } =
-      createFixture();
+    const { app, repository, transactionRepository } = createFixture();
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send(body)
-      .expect(422);
+    const response = await request(app).post(ENDPOINT).send(body).expect(422);
 
     expect(response.body.error).toMatchObject({
       code: 'VALIDATION_ERROR',
@@ -155,13 +135,9 @@ describe('POST /api/v1/auth/verify-email', () => {
       message: expect.any(String),
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(repository.transaction).not.toHaveBeenCalled();
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it('trả 500 an toàn khi cập nhật thất bại', async () => {
@@ -171,10 +147,7 @@ describe('POST /api/v1/auth/verify-email', () => {
       new Error('test-only-verification-storage-error'),
     );
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send({ token: TOKEN })
-      .expect(500);
+    const response = await request(app).post(ENDPOINT).send({ token: TOKEN }).expect(500);
 
     expect(response.body).toEqual({
       error: {
@@ -185,8 +158,6 @@ describe('POST /api/v1/auth/verify-email', () => {
       },
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
   });
 });

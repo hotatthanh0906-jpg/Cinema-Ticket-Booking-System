@@ -1,9 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import bcrypt from 'bcrypt';
-import {
-  hashPassword,
-  verifyPassword,
-} from '../../src/utils/password.js';
+import { hashPassword, verifyPassword } from '../../src/utils/password.js';
 
 const TEST_PASSWORD = '  abc12345  ';
 
@@ -28,9 +25,7 @@ describe('password helpers', () => {
   });
 
   it('coi khoảng trắng là một phần của mật khẩu', async () => {
-    expect(
-      await verifyPassword(TEST_PASSWORD.trim(), passwordHash),
-    ).toBe(false);
+    expect(await verifyPassword(TEST_PASSWORD.trim(), passwordHash)).toBe(false);
   });
 
   it('tạo hash khác nhau khi băm cùng mật khẩu', async () => {
@@ -65,8 +60,6 @@ describe('password helpers', () => {
     };
 
     await expect(hashPassword(input)).rejects.toMatchObject(expectedError);
-    await expect(
-      verifyPassword(input, passwordHash),
-    ).rejects.toMatchObject(expectedError);
+    await expect(verifyPassword(input, passwordHash)).rejects.toMatchObject(expectedError);
   });
 });

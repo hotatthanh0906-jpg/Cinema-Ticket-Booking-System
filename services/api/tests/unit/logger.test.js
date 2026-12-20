@@ -79,10 +79,7 @@ describe('createLogger', () => {
   it('che cookie trong response headers', () => {
     const { logger, lines } = createTestLogger();
 
-    logger.info(
-      { res: { headers: { 'set-cookie': FAKE_SECRET } } },
-      'Kết thúc request',
-    );
+    logger.info({ res: { headers: { 'set-cookie': FAKE_SECRET } } }, 'Kết thúc request');
 
     expect(JSON.parse(lines[0]).res.headers).toBe('[REDACTED]');
     expect(lines[0]).not.toContain(FAKE_SECRET);

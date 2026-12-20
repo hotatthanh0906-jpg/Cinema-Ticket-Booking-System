@@ -20,9 +20,7 @@ function createFixture(tokenOverrides = {}) {
   };
 
   const repository = {
-    transaction: vi.fn().mockImplementation(
-      async (callback) => callback(transactionRepository),
-    ),
+    transaction: vi.fn().mockImplementation(async (callback) => callback(transactionRepository)),
   };
 
   const service = createAuthService({
@@ -38,22 +36,17 @@ function createFixture(tokenOverrides = {}) {
 
 describe('auth service: verifyEmail', () => {
   it('xác thực token hợp lệ trong transaction', async () => {
-    const { service, repository, transactionRepository } =
-      createFixture();
+    const { service, repository, transactionRepository } = createFixture();
 
-    await expect(
-      service.verifyEmail({ token: TOKEN }),
-    ).resolves.toBeUndefined();
+    await expect(service.verifyEmail({ token: TOKEN })).resolves.toBeUndefined();
 
     expect(repository.transaction).toHaveBeenCalledTimes(1);
 
-    expect(
-      transactionRepository.findUserTokenByHashForUpdate,
-    ).toHaveBeenCalledWith(hashOpaqueToken(TOKEN));
+    expect(transactionRepository.findUserTokenByHashForUpdate).toHaveBeenCalledWith(
+      hashOpaqueToken(TOKEN),
+    );
 
-    expect(
-      transactionRepository.markEmailVerified,
-    ).toHaveBeenCalledWith({
+    expect(transactionRepository.markEmailVerified).toHaveBeenCalledWith({
       userId: USER_ID,
       tokenId: TOKEN_ID,
       verifiedAt: new Date('2026-12-20T00:00:00Z'),
@@ -63,19 +56,14 @@ describe('auth service: verifyEmail', () => {
   it('từ chối token không tồn tại', async () => {
     const { service, transactionRepository } = createFixture();
 
-    transactionRepository.findUserTokenByHashForUpdate
-      .mockResolvedValue(undefined);
+    transactionRepository.findUserTokenByHashForUpdate.mockResolvedValue(undefined);
 
-    await expect(
-      service.verifyEmail({ token: TOKEN }),
-    ).rejects.toMatchObject({
+    await expect(service.verifyEmail({ token: TOKEN })).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
 
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -86,27 +74,17 @@ describe('auth service: verifyEmail', () => {
       expiresAt,
     });
 
-    await expect(
-      service.verifyEmail({ token: TOKEN }),
-    ).rejects.toMatchObject({
+    await expect(service.verifyEmail({ token: TOKEN })).rejects.toMatchObject({
       code: 'TOKEN_EXPIRED',
       status: 401,
     });
 
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it.each([
-    [
-      'sai mục đích',
-      { purpose: 'password_reset' },
-    ],
-    [
-      'đã dùng',
-      { usedAt: new Date('2026-12-19T12:00:00Z') },
-    ],
+    ['sai mục đích', { purpose: 'password_reset' }],
+    ['đã dùng', { usedAt: new Date('2026-12-19T12:00:00Z') }],
     [
       'đã dùng và đã hết hạn',
       {
@@ -115,35 +93,23 @@ describe('auth service: verifyEmail', () => {
       },
     ],
   ])('trả INVALID_TOKEN khi token %s', async (_name, overrides) => {
-    const { service, transactionRepository } = createFixture(
-      overrides,
-    );
+    const { service, transactionRepository } = createFixture(overrides);
 
-    await expect(
-      service.verifyEmail({ token: TOKEN }),
-    ).rejects.toMatchObject({
+    await expect(service.verifyEmail({ token: TOKEN })).rejects.toMatchObject({
       code: 'INVALID_TOKEN',
       status: 401,
     });
 
-    expect(
-      transactionRepository.markEmailVerified,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it('truyền tiếp lỗi khi cập nhật xác thực email thất bại', async () => {
     const { service, transactionRepository } = createFixture();
 
-    const updateError = new Error(
-      'test-only-verification-update-error',
-    );
+    const updateError = new Error('test-only-verification-update-error');
 
-    transactionRepository.markEmailVerified.mockRejectedValue(
-      updateError,
-    );
+    transactionRepository.markEmailVerified.mockRejectedValue(updateError);
 
-    await expect(
-      service.verifyEmail({ token: TOKEN }),
-    ).rejects.toBe(updateError);
+    await expect(service.verifyEmail({ token: TOKEN })).rejects.toBe(updateError);
   });
 });

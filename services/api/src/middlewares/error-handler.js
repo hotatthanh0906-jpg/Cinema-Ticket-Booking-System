@@ -8,17 +8,9 @@ export function errorHandler(err, req, res, next) {
   let error = err;
 
   if (err?.type === 'entity.parse.failed' && err.status === 400) {
-    error = new AppError(
-      'BAD_REQUEST',
-      400,
-      'JSON không đúng cú pháp',
-    );
+    error = new AppError('BAD_REQUEST', 400, 'JSON không đúng cú pháp');
   } else if (err?.type === 'entity.too.large' && err.status === 413) {
-    error = new AppError(
-      'PAYLOAD_TOO_LARGE',
-      413,
-      'Dữ liệu gửi lên vượt quá kích thước cho phép',
-    );
+    error = new AppError('PAYLOAD_TOO_LARGE', 413, 'Dữ liệu gửi lên vượt quá kích thước cho phép');
   }
 
   const isClientError =

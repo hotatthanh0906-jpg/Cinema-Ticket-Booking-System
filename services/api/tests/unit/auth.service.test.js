@@ -14,12 +14,10 @@ const REGISTER_INPUT = {
 function createFixture() {
   const repository = {
     findUserByEmail: vi.fn().mockResolvedValue(undefined),
-    createUserWithVerificationToken: vi.fn().mockImplementation(
-      async ({ user }) => ({
-        id: USER_ID,
-        ...user,
-      }),
-    ),
+    createUserWithVerificationToken: vi.fn().mockImplementation(async ({ user }) => ({
+      id: USER_ID,
+      ...user,
+    })),
   };
 
   const sendEmailVerification = vi.fn().mockResolvedValue(undefined);
@@ -43,8 +41,7 @@ function createFixture() {
 
 describe('auth service: register', () => {
   it('trả hồ sơ đúng contract khi đăng ký thành công', async () => {
-    const { service, repository, sendEmailVerification } =
-      createFixture();
+    const { service, repository, sendEmailVerification } = createFixture();
 
     const result = await service.register(REGISTER_INPUT);
 
@@ -57,34 +54,25 @@ describe('auth service: register', () => {
       status: 'pending_verification',
     });
 
-    expect(repository.findUserByEmail).toHaveBeenCalledWith(
-      REGISTER_INPUT.email,
-    );
-    expect(
-      repository.createUserWithVerificationToken,
-    ).toHaveBeenCalledTimes(1);
+    expect(repository.findUserByEmail).toHaveBeenCalledWith(REGISTER_INPUT.email);
+    expect(repository.createUserWithVerificationToken).toHaveBeenCalledTimes(1);
     expect(sendEmailVerification).toHaveBeenCalledTimes(1);
   });
 
   it('từ chối email đã tồn tại và không tạo tài khoản mới', async () => {
-    const { service, repository, sendEmailVerification } =
-      createFixture();
+    const { service, repository, sendEmailVerification } = createFixture();
 
     repository.findUserByEmail.mockResolvedValue({
       id: USER_ID,
       email: REGISTER_INPUT.email,
     });
 
-    await expect(
-      service.register(REGISTER_INPUT),
-    ).rejects.toMatchObject({
+    await expect(service.register(REGISTER_INPUT)).rejects.toMatchObject({
       code: 'EMAIL_TAKEN',
       status: 409,
     });
 
-    expect(
-      repository.createUserWithVerificationToken,
-    ).not.toHaveBeenCalled();
+    expect(repository.createUserWithVerificationToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
@@ -93,18 +81,14 @@ describe('auth service: register', () => {
 
     await service.register(REGISTER_INPUT);
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
     expect(saved.user).not.toHaveProperty('password');
     expect(saved.user.passwordHash).not.toBe(REGISTER_INPUT.password);
 
-    await expect(
-      verifyPassword(
-        REGISTER_INPUT.password,
-        saved.user.passwordHash,
-      ),
-    ).resolves.toBe(true);
+    await expect(verifyPassword(REGISTER_INPUT.password, saved.user.passwordHash)).resolves.toBe(
+      true,
+    );
   });
 
   it('lưu token xác thực với đúng mục đích và hạn 24 giờ', async () => {
@@ -112,8 +96,7 @@ describe('auth service: register', () => {
 
     await service.register(REGISTER_INPUT);
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
     expect(saved.verificationToken).toEqual({
       purpose: 'email_verification',
@@ -123,8 +106,7 @@ describe('auth service: register', () => {
   });
 
   it('gửi đúng email, liên kết xác thực và requestId', async () => {
-    const { service, repository, sendEmailVerification } =
-      createFixture();
+    const { service, repository, sendEmailVerification } = createFixture();
 
     const requestId = 'test-request-id';
 
@@ -147,31 +129,18 @@ describe('auth service: register', () => {
     expect(verifyUrl.pathname).toBe('/verify-email');
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
-    expect(saved.verificationToken.tokenHash).toBe(
-      hashOpaqueToken(token),
-    );
+    expect(saved.verificationToken.tokenHash).toBe(hashOpaqueToken(token));
   });
 
   it('vẫn trả hồ sơ khi gửi email thất bại và ghi log an toàn', async () => {
-    const {
-      service,
-      repository,
-      sendEmailVerification,
-      logger,
-    } = createFixture();
+    const { service, repository, sendEmailVerification, logger } = createFixture();
 
-    sendEmailVerification.mockRejectedValue(
-      new Error('test-only-email-error'),
-    );
+    sendEmailVerification.mockRejectedValue(new Error('test-only-email-error'));
 
     const requestId = 'test-request-id';
-    const result = await service.register(
-      REGISTER_INPUT,
-      { requestId },
-    );
+    const result = await service.register(REGISTER_INPUT, { requestId });
 
     expect(result).toEqual({
       id: USER_ID,
@@ -182,9 +151,7 @@ describe('auth service: register', () => {
       status: 'pending_verification',
     });
 
-    expect(
-      repository.createUserWithVerificationToken,
-    ).toHaveBeenCalledTimes(1);
+    expect(repository.createUserWithVerificationToken).toHaveBeenCalledTimes(1);
 
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -197,22 +164,13 @@ describe('auth service: register', () => {
   });
 
   it('truyền tiếp lỗi lưu dữ liệu và không gửi email', async () => {
-    const {
-      service,
-      repository,
-      sendEmailVerification,
-      logger,
-    } = createFixture();
+    const { service, repository, sendEmailVerification, logger } = createFixture();
 
     const storageError = new Error('test-only-storage-error');
 
-    repository.createUserWithVerificationToken.mockRejectedValue(
-      storageError,
-    );
+    repository.createUserWithVerificationToken.mockRejectedValue(storageError);
 
-    await expect(
-      service.register(REGISTER_INPUT),
-    ).rejects.toBe(storageError);
+    await expect(service.register(REGISTER_INPUT)).rejects.toBe(storageError);
 
     expect(sendEmailVerification).not.toHaveBeenCalled();
     expect(logger.warn).not.toHaveBeenCalled();
@@ -228,8 +186,7 @@ describe('auth service: register', () => {
       status: 'active',
     });
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
     expect(saved.user).toMatchObject({
       role: 'customer',

@@ -11,18 +11,12 @@ function assertPasswordInput(password) {
     password.length === 0 ||
     Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES
   ) {
-    throw new AppError(
-      'VALIDATION_ERROR',
-      422,
-      'Dữ liệu không hợp lệ',
-      [
-        {
-          field: 'password',
-          message:
-            `Mật khẩu phải là chuỗi không rỗng, tối đa ${MAX_PASSWORD_BYTES} byte UTF-8`,
-        },
-      ],
-    );
+    throw new AppError('VALIDATION_ERROR', 422, 'Dữ liệu không hợp lệ', [
+      {
+        field: 'password',
+        message: `Mật khẩu phải là chuỗi không rỗng, tối đa ${MAX_PASSWORD_BYTES} byte UTF-8`,
+      },
+    ]);
   }
 }
 

@@ -14,11 +14,7 @@ function createTestApp() {
   app.use(requestId);
   app.use(express.json({ limit: '100kb' }));
 
-  app.post(
-    ENDPOINT,
-    validate(resendVerificationSchema),
-    (_req, res) => res.status(204).end(),
-  );
+  app.post(ENDPOINT, validate(resendVerificationSchema), (_req, res) => res.status(204).end());
 
   app.use(errorHandler);
 
@@ -47,12 +43,8 @@ describe('HTTP middlewares', () => {
       code: 'VALIDATION_ERROR',
       requestId: expect.any(String),
     });
-    expect(response.body.error.details).toContainEqual(
-      expect.objectContaining({ field: 'email' }),
-    );
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.details).toContainEqual(expect.objectContaining({ field: 'email' }));
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
   });
 
   it('trả 400 khi JSON sai cú pháp', async () => {
@@ -70,9 +62,7 @@ describe('HTTP middlewares', () => {
         requestId: expect.any(String),
       },
     });
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
   });
 
   it('trả 413 khi body vượt 100 KB', async () => {

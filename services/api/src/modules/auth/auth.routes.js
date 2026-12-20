@@ -16,17 +16,9 @@ export function createAuthRouter({ authService, setRefreshCookie }) {
     setRefreshCookie,
   });
 
-  router.post(
-    '/register',
-    validate(registerSchema),
-    controller.register,
-  );
+  router.post('/register', validate(registerSchema), controller.register);
 
-  router.post(
-    '/verify-email',
-    validate(verifyEmailSchema),
-    controller.verifyEmail,
-  );
+  router.post('/verify-email', validate(verifyEmailSchema), controller.verifyEmail);
 
   router.post(
     '/resend-verification',
@@ -34,11 +26,7 @@ export function createAuthRouter({ authService, setRefreshCookie }) {
     controller.resendVerification,
   );
 
-  router.post(
-    '/login',
-    validate(loginSchema),
-    controller.login,
-  );
+  router.post('/login', validate(loginSchema), controller.login);
 
   return router;
 }

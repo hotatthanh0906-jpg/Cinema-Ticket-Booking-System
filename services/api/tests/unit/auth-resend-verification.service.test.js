@@ -19,9 +19,7 @@ function createFixture(userOverrides = {}) {
   };
 
   const repository = {
-    transaction: vi.fn().mockImplementation(
-      async (callback) => callback(transactionRepository),
-    ),
+    transaction: vi.fn().mockImplementation(async (callback) => callback(transactionRepository)),
   };
 
   const sendEmailVerification = vi.fn().mockResolvedValue(undefined);
@@ -46,12 +44,7 @@ function createFixture(userOverrides = {}) {
 
 describe('auth service: resendVerification', () => {
   it('tạo token hạn 24 giờ và gửi email cho tài khoản chờ xác thực', async () => {
-    const {
-      service,
-      repository,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { service, repository, transactionRepository, sendEmailVerification } = createFixture();
 
     const requestId = 'resend-service-test';
 
@@ -60,16 +53,10 @@ describe('auth service: resendVerification', () => {
     ).resolves.toBeUndefined();
 
     expect(repository.transaction).toHaveBeenCalledTimes(1);
-    expect(
-      transactionRepository.findUserByEmailForUpdate,
-    ).toHaveBeenCalledWith(EMAIL);
+    expect(transactionRepository.findUserByEmailForUpdate).toHaveBeenCalledWith(EMAIL);
 
-    expect(
-      transactionRepository.createUserToken,
-    ).toHaveBeenCalledTimes(1);
-    expect(
-      transactionRepository.createUserToken,
-    ).toHaveBeenCalledWith({
+    expect(transactionRepository.createUserToken).toHaveBeenCalledTimes(1);
+    expect(transactionRepository.createUserToken).toHaveBeenCalledWith({
       userId: USER_ID,
       purpose: 'email_verification',
       tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -88,51 +75,30 @@ describe('auth service: resendVerification', () => {
   });
 
   it('kết thúc bình thường khi email không tồn tại', async () => {
-    const {
-      service,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { service, transactionRepository, sendEmailVerification } = createFixture();
 
-    transactionRepository.findUserByEmailForUpdate
-      .mockResolvedValue(undefined);
+    transactionRepository.findUserByEmailForUpdate.mockResolvedValue(undefined);
 
-    await expect(
-      service.resendVerification({ email: EMAIL }),
-    ).resolves.toBeUndefined();
+    await expect(service.resendVerification({ email: EMAIL })).resolves.toBeUndefined();
 
-    expect(
-      transactionRepository.createUserToken,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.createUserToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
   it.each(['active', 'locked'])(
     'không tạo token hay gửi email cho tài khoản %s',
     async (status) => {
-      const {
-        service,
-        transactionRepository,
-        sendEmailVerification,
-      } = createFixture({ status });
+      const { service, transactionRepository, sendEmailVerification } = createFixture({ status });
 
-      await expect(
-        service.resendVerification({ email: EMAIL }),
-      ).resolves.toBeUndefined();
+      await expect(service.resendVerification({ email: EMAIL })).resolves.toBeUndefined();
 
-      expect(
-        transactionRepository.createUserToken,
-      ).not.toHaveBeenCalled();
+      expect(transactionRepository.createUserToken).not.toHaveBeenCalled();
       expect(sendEmailVerification).not.toHaveBeenCalled();
     },
   );
 
   it('gửi liên kết chứa token khớp với bản băm được lưu', async () => {
-    const {
-      service,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { service, transactionRepository, sendEmailVerification } = createFixture();
 
     await service.resendVerification({ email: EMAIL });
 
@@ -144,42 +110,26 @@ describe('auth service: resendVerification', () => {
     expect(verifyUrl.pathname).toBe('/verify-email');
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    const saved =
-      transactionRepository.createUserToken.mock.calls[0][0];
+    const saved = transactionRepository.createUserToken.mock.calls[0][0];
 
     expect(saved.tokenHash).toBe(hashOpaqueToken(token));
   });
 
   it('không gửi lại khi đã có thời điểm xác thực email', async () => {
-    const {
-      service,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture({
+    const { service, transactionRepository, sendEmailVerification } = createFixture({
       emailVerifiedAt: new Date('2026-12-19T00:00:00Z'),
     });
 
-    await expect(
-      service.resendVerification({ email: EMAIL }),
-    ).resolves.toBeUndefined();
+    await expect(service.resendVerification({ email: EMAIL })).resolves.toBeUndefined();
 
-    expect(
-      transactionRepository.createUserToken,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.createUserToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
   it('kết thúc bình thường và ghi log an toàn khi gửi email lỗi', async () => {
-    const {
-      service,
-      transactionRepository,
-      sendEmailVerification,
-      logger,
-    } = createFixture();
+    const { service, transactionRepository, sendEmailVerification, logger } = createFixture();
 
-    sendEmailVerification.mockRejectedValue(
-      new Error('test-only-mail-error'),
-    );
+    sendEmailVerification.mockRejectedValue(new Error('test-only-mail-error'));
 
     const requestId = 'resend-email-failure-test';
 
@@ -187,9 +137,7 @@ describe('auth service: resendVerification', () => {
       service.resendVerification({ email: EMAIL }, { requestId }),
     ).resolves.toBeUndefined();
 
-    expect(
-      transactionRepository.createUserToken,
-    ).toHaveBeenCalledTimes(1);
+    expect(transactionRepository.createUserToken).toHaveBeenCalledTimes(1);
 
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -202,21 +150,13 @@ describe('auth service: resendVerification', () => {
   });
 
   it('truyền tiếp lỗi lưu token và không gửi email', async () => {
-    const {
-      service,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { service, transactionRepository, sendEmailVerification } = createFixture();
 
     const storageError = new Error('test-only-token-storage-error');
 
-    transactionRepository.createUserToken.mockRejectedValue(
-      storageError,
-    );
+    transactionRepository.createUserToken.mockRejectedValue(storageError);
 
-    await expect(
-      service.resendVerification({ email: EMAIL }),
-    ).rejects.toBe(storageError);
+    await expect(service.resendVerification({ email: EMAIL })).rejects.toBe(storageError);
 
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });

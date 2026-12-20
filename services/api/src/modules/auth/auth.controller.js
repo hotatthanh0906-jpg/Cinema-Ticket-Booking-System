@@ -2,15 +2,9 @@ export function createAuthController({ authService, setRefreshCookie }) {
   async function register(req, res) {
     res.set('Cache-Control', 'no-store');
 
-    const user = await authService.register(
-      res.locals.validated.body,
-      { requestId: req.id },
-    );
+    const user = await authService.register(res.locals.validated.body, { requestId: req.id });
 
-    return res
-      .location(`/api/v1/users/${user.id}`)
-      .status(201)
-      .json({ data: user });
+    return res.location(`/api/v1/users/${user.id}`).status(201).json({ data: user });
   }
 
   async function verifyEmail(_req, res) {
@@ -24,10 +18,7 @@ export function createAuthController({ authService, setRefreshCookie }) {
   async function resendVerification(req, res) {
     res.set('Cache-Control', 'no-store');
 
-    await authService.resendVerification(
-      res.locals.validated.body,
-      { requestId: req.id },
-    );
+    await authService.resendVerification(res.locals.validated.body, { requestId: req.id });
 
     return res.status(204).end();
   }
@@ -39,12 +30,7 @@ export function createAuthController({ authService, setRefreshCookie }) {
       throw new Error('Chưa cấu hình hàm đặt refresh cookie');
     }
 
-    const {
-      accessToken,
-      expiresIn,
-      user,
-      refreshSession,
-    } = await authService.login(
+    const { accessToken, expiresIn, user, refreshSession } = await authService.login(
       res.locals.validated.body,
       {
         requestId: req.id,

@@ -27,13 +27,7 @@ const commonErrors = {
 };
 
 export function registerAuthPaths(registry) {
-  function registerPost({
-    path,
-    operationId,
-    summary,
-    body,
-    responses,
-  }) {
+  function registerPost({ path, operationId, summary, body, responses }) {
     registry.registerPath({
       method: 'post',
       path: `/api/v1/auth/${path}`,
@@ -85,7 +79,7 @@ export function registerAuthPaths(registry) {
       },
       401: errorResponse(
         'INVALID_TOKEN: Token không tồn tại, sai mục đích hoặc đã dùng; ' +
-        'TOKEN_EXPIRED: Token chưa dùng nhưng đã hết hạn.',
+          'TOKEN_EXPIRED: Token chưa dùng nhưng đã hết hạn.',
       ),
     },
   });
@@ -124,12 +118,9 @@ export function registerAuthPaths(registry) {
         },
         content: jsonContent(loginResponseSchema),
       },
-      401: errorResponse(
-        'INVALID_CREDENTIALS: Email hoặc mật khẩu không đúng.',
-      ),
+      401: errorResponse('INVALID_CREDENTIALS: Email hoặc mật khẩu không đúng.'),
       403: errorResponse(
-        'EMAIL_NOT_VERIFIED: Email chưa xác thực; ' +
-        'ACCOUNT_LOCKED: Tài khoản đang bị khóa.',
+        'EMAIL_NOT_VERIFIED: Email chưa xác thực; ' + 'ACCOUNT_LOCKED: Tài khoản đang bị khóa.',
       ),
     },
   });

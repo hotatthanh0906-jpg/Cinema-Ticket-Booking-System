@@ -19,12 +19,10 @@ const REGISTER_INPUT = {
 function createFixture() {
   const repository = {
     findUserByEmail: vi.fn().mockResolvedValue(undefined),
-    createUserWithVerificationToken: vi.fn().mockImplementation(
-      async ({ user }) => ({
-        id: USER_ID,
-        ...user,
-      }),
-    ),
+    createUserWithVerificationToken: vi.fn().mockImplementation(async ({ user }) => ({
+      id: USER_ID,
+      ...user,
+    })),
   };
 
   const sendEmailVerification = vi.fn().mockResolvedValue(undefined);
@@ -59,9 +57,7 @@ describe('POST /api/v1/auth/register', () => {
         fullName: ' Nguyễn Văn An ',
       })
       .expect(201);
-    expect(registerResponseSchema.parse(response.body)).toEqual(
-      response.body,
-    );
+    expect(registerResponseSchema.parse(response.body)).toEqual(response.body);
     expect(response.body).toEqual({
       data: {
         id: USER_ID,
@@ -75,19 +71,12 @@ describe('POST /api/v1/auth/register', () => {
 
     expect(response.headers['cache-control']).toBe('no-store');
 
-    expect(response.headers.location).toBe(
-      `/api/v1/users/${USER_ID}`,
-    );
-    expect(response.headers['x-request-id']).toBe(
-      'register-http-test',
-    );
+    expect(response.headers.location).toBe(`/api/v1/users/${USER_ID}`);
+    expect(response.headers['x-request-id']).toBe('register-http-test');
 
-    expect(repository.findUserByEmail).toHaveBeenCalledWith(
-      REGISTER_INPUT.email,
-    );
+    expect(repository.findUserByEmail).toHaveBeenCalledWith(REGISTER_INPUT.email);
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
     expect(saved.user.phone).toBeNull();
     expect(sendEmailVerification).toHaveBeenCalledTimes(1);
@@ -116,9 +105,7 @@ describe('POST /api/v1/auth/register', () => {
       },
     });
 
-    expect(
-      repository.createUserWithVerificationToken,
-    ).not.toHaveBeenCalled();
+    expect(repository.createUserWithVerificationToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
@@ -149,14 +136,10 @@ describe('POST /api/v1/auth/register', () => {
       message: expect.any(String),
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
 
     expect(repository.findUserByEmail).not.toHaveBeenCalled();
-    expect(
-      repository.createUserWithVerificationToken,
-    ).not.toHaveBeenCalled();
+    expect(repository.createUserWithVerificationToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
@@ -175,8 +158,7 @@ describe('POST /api/v1/auth/register', () => {
       })
       .expect(201);
 
-    const saved =
-      repository.createUserWithVerificationToken.mock.calls[0][0];
+    const saved = repository.createUserWithVerificationToken.mock.calls[0][0];
 
     expect(saved.user.phone).toBe(expected);
   });
@@ -188,10 +170,7 @@ describe('POST /api/v1/auth/register', () => {
       new Error('test-only-private-storage-error'),
     );
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send(REGISTER_INPUT)
-      .expect(500);
+    const response = await request(app).post(ENDPOINT).send(REGISTER_INPUT).expect(500);
 
     expect(response.body).toEqual({
       error: {
@@ -202,9 +181,7 @@ describe('POST /api/v1/auth/register', () => {
       },
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 });

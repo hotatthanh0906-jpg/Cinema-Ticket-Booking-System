@@ -10,14 +10,10 @@ const tokenUserSchema = z
     role: z.enum(['customer', 'staff', 'manager', 'admin']),
     cinemaId: z.uuid().nullable().optional(),
   })
-  .refine(
-    (user) =>
-      CINEMA_ROLES.has(user.role) === (user.cinemaId != null),
-    {
-      path: ['cinemaId'],
-      error: 'Cụm rạp không phù hợp với vai trò tài khoản',
-    },
-  );
+  .refine((user) => CINEMA_ROLES.has(user.role) === (user.cinemaId != null), {
+    path: ['cinemaId'],
+    error: 'Cụm rạp không phù hợp với vai trò tài khoản',
+  });
 
 export async function signAccessToken(user, config) {
   const account = tokenUserSchema.parse(user);
@@ -40,11 +36,7 @@ export async function signAccessToken(user, config) {
 
 export async function verifyAccessToken(token, config) {
   if (typeof token !== 'string' || token.length === 0) {
-    throw new AppError(
-      'INVALID_TOKEN',
-      401,
-      'Token không hợp lệ',
-    );
+    throw new AppError('INVALID_TOKEN', 401, 'Token không hợp lệ');
   }
 
   let payload;
@@ -61,19 +53,11 @@ export async function verifyAccessToken(token, config) {
     payload = result.payload;
   } catch (error) {
     if (error instanceof errors.JWTExpired) {
-      throw new AppError(
-        'TOKEN_EXPIRED',
-        401,
-        'Token đã hết hạn',
-      );
+      throw new AppError('TOKEN_EXPIRED', 401, 'Token đã hết hạn');
     }
 
     if (error instanceof errors.JOSEError) {
-      throw new AppError(
-        'INVALID_TOKEN',
-        401,
-        'Token không hợp lệ',
-      );
+      throw new AppError('INVALID_TOKEN', 401, 'Token không hợp lệ');
     }
 
     throw error;
@@ -86,11 +70,7 @@ export async function verifyAccessToken(token, config) {
   });
 
   if (!result.success) {
-    throw new AppError(
-      'INVALID_TOKEN',
-      401,
-      'Token không hợp lệ',
-    );
+    throw new AppError('INVALID_TOKEN', 401, 'Token không hợp lệ');
   }
 
   return {

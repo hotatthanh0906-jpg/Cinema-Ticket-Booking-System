@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { requestId } from '../../src/middlewares/request-id.js';
 
-const UUID_V4_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function runRequestId(incomingId) {
   const req = {
-    get: (name) =>
-      name.toLowerCase() === 'x-request-id' ? incomingId : undefined,
+    get: (name) => (name.toLowerCase() === 'x-request-id' ? incomingId : undefined),
   };
   const res = { setHeader: vi.fn() };
   const next = vi.fn();
@@ -22,10 +20,7 @@ describe('requestId', () => {
     const { req, res, next } = runRequestId('request-from-proxy');
 
     expect(req.id).toBe('request-from-proxy');
-    expect(res.setHeader).toHaveBeenCalledWith(
-      'X-Request-Id',
-      'request-from-proxy',
-    );
+    expect(res.setHeader).toHaveBeenCalledWith('X-Request-Id', 'request-from-proxy');
     expect(next).toHaveBeenCalledTimes(1);
     expect(next).toHaveBeenCalledWith();
   });

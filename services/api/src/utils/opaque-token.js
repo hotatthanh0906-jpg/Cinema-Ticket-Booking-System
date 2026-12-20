@@ -11,7 +11,5 @@ export function hashOpaqueToken(token) {
     throw new TypeError('Token phải là chuỗi không rỗng');
   }
 
-  return createHash('sha256')
-    .update(token, 'utf8')
-    .digest('hex');
+  return createHash('sha256').update(token, 'utf8').digest('hex');
 }

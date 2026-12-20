@@ -30,11 +30,7 @@ export function createLogger({ level = 'info', destination } = {}) {
         logMethod(args, method) {
           const [data, message] = args;
 
-          if (
-            data !== null &&
-            typeof data === 'object' &&
-            typeof message !== 'string'
-          ) {
+          if (data !== null && typeof data === 'object' && typeof message !== 'string') {
             return method.apply(this, [data, 'Sự kiện ứng dụng']);
           }
 

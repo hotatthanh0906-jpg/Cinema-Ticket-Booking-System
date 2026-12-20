@@ -1,7 +1,8 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuthService } from '../../src/modules/auth/auth.service.js';
 import { loadJwtConfig } from '../../src/config/jwt-config.js';
 import { hashPassword } from '../../src/utils/password.js';
+import * as passwordUtils from '../../src/utils/password.js';
 import { verifyAccessToken } from '../../src/utils/access-token.js';
 import { AppError } from '../../src/utils/app-error.js';
 
@@ -25,6 +26,8 @@ let passwordHash;
 beforeAll(async () => {
   passwordHash = await hashPassword(LOGIN_INPUT.password);
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 function createFixture(userOverrides = {}) {
   const user = {
@@ -54,9 +57,7 @@ function createFixture(userOverrides = {}) {
     expiresAt: new Date('2026-12-27T00:00:00Z'),
   };
 
-  const createRefreshSession = vi.fn().mockResolvedValue(
-    refreshSession,
-  );
+  const createRefreshSession = vi.fn().mockResolvedValue(refreshSession);
 
   const service = createAuthService({
     repository,
@@ -86,13 +87,8 @@ describe('auth service: login', () => {
     ['manager', CINEMA_ID],
     ['admin', null],
   ])('đăng nhập thành công với vai trò %s', async (role, cinemaId) => {
-    const {
-      service,
-      repository,
-      loginAttempts,
-      createRefreshSession,
-      refreshSession,
-    } = createFixture({ role, cinemaId });
+    const { service, repository, loginAttempts, createRefreshSession, refreshSession } =
+      createFixture({ role, cinemaId });
 
     const context = {
       requestId: 'login-service-test',
@@ -102,9 +98,7 @@ describe('auth service: login', () => {
 
     const result = await service.login(LOGIN_INPUT, context);
 
-    expect(repository.findUserByEmail).toHaveBeenCalledWith(
-      LOGIN_INPUT.email,
-    );
+    expect(repository.findUserByEmail).toHaveBeenCalledWith(LOGIN_INPUT.email);
 
     expect(result.expiresIn).toBe(900);
     expect(result.user).toEqual({
@@ -115,18 +109,15 @@ describe('auth service: login', () => {
       cinemaId,
     });
 
-    await expect(
-      verifyAccessToken(result.accessToken, JWT_CONFIG),
-    ).resolves.toEqual({
+    await expect(verifyAccessToken(result.accessToken, JWT_CONFIG)).resolves.toEqual({
       id: USER_ID,
       role,
       cinemaId,
     });
 
-    expect(loginAttempts.recordSuccess).toHaveBeenCalledWith(
-      USER_ID,
-      { requestId: context.requestId },
-    );
+    expect(loginAttempts.recordSuccess).toHaveBeenCalledWith(USER_ID, {
+      requestId: context.requestId,
+    });
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
 
     expect(createRefreshSession).toHaveBeenCalledWith({
@@ -140,12 +131,8 @@ describe('auth service: login', () => {
   });
 
   it('từ chối email không tồn tại dù mật khẩu khớp bản băm giả', async () => {
-    const {
-      service,
-      repository,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture();
+    const passwordCheck = vi.spyOn(passwordUtils, 'verifyPassword');
+    const { service, repository, loginAttempts, createRefreshSession } = createFixture();
 
     repository.findUserByEmail.mockResolvedValue(undefined);
 
@@ -163,22 +150,16 @@ describe('auth service: login', () => {
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
     expect(createRefreshSession).not.toHaveBeenCalled();
+    expect(passwordCheck).toHaveBeenCalledWith(LOGIN_INPUT.password, passwordHash);
   });
 
   it('ghi nhận lần sai mật khẩu và trả INVALID_CREDENTIALS', async () => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture();
+    const { service, loginAttempts, createRefreshSession } = createFixture();
 
     const requestId = 'bad-password-test';
 
     await expect(
-      service.login(
-        { ...LOGIN_INPUT, password: 'WrongPass123' },
-        { requestId },
-      ),
+      service.login({ ...LOGIN_INPUT, password: 'WrongPass123' }, { requestId }),
     ).rejects.toMatchObject({
       code: 'INVALID_CREDENTIALS',
       status: 401,
@@ -186,34 +167,20 @@ describe('auth service: login', () => {
     });
 
     expect(loginAttempts.recordFailure).toHaveBeenCalledTimes(1);
-    expect(loginAttempts.recordFailure).toHaveBeenCalledWith(
-      USER_ID,
-      { requestId },
-    );
+    expect(loginAttempts.recordFailure).toHaveBeenCalledWith(USER_ID, { requestId });
 
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
     expect(createRefreshSession).not.toHaveBeenCalled();
   });
 
   it.each([
-    [
-      'đang chờ xác thực',
-      { status: 'pending_verification', emailVerifiedAt: null },
-    ],
-    [
-      'thiếu thời điểm xác thực',
-      { emailVerifiedAt: null },
-    ],
+    ['đang chờ xác thực', { status: 'pending_verification', emailVerifiedAt: null }],
+    ['thiếu thời điểm xác thực', { emailVerifiedAt: null }],
   ])('từ chối tài khoản %s', async (_name, overrides) => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture(overrides);
+    const passwordCheck = vi.spyOn(passwordUtils, 'verifyPassword');
+    const { service, loginAttempts, createRefreshSession } = createFixture(overrides);
 
-    await expect(
-      service.login(LOGIN_INPUT),
-    ).rejects.toMatchObject({
+    await expect(service.login(LOGIN_INPUT)).rejects.toMatchObject({
       code: 'EMAIL_NOT_VERIFIED',
       status: 403,
     });
@@ -221,24 +188,17 @@ describe('auth service: login', () => {
     expect(loginAttempts.recordSuccess).toHaveBeenCalledTimes(1);
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
     expect(createRefreshSession).not.toHaveBeenCalled();
+    expect(passwordCheck).toHaveBeenCalledWith(LOGIN_INPUT.password, passwordHash);
   });
 
   it.each([
     ['bị khóa quản trị', { status: 'locked' }],
-    [
-      'đang trong thời gian khóa tạm',
-      { lockedUntil: new Date('2026-12-20T00:15:00Z') },
-    ],
+    ['đang trong thời gian khóa tạm', { lockedUntil: new Date('2026-12-20T00:15:00Z') }],
   ])('từ chối tài khoản %s', async (_name, overrides) => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture(overrides);
+    const passwordCheck = vi.spyOn(passwordUtils, 'verifyPassword');
+    const { service, loginAttempts, createRefreshSession } = createFixture(overrides);
 
-    await expect(
-      service.login(LOGIN_INPUT),
-    ).rejects.toMatchObject({
+    await expect(service.login(LOGIN_INPUT)).rejects.toMatchObject({
       code: 'ACCOUNT_LOCKED',
       status: 403,
     });
@@ -246,17 +206,37 @@ describe('auth service: login', () => {
     expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
     expect(createRefreshSession).not.toHaveBeenCalled();
+    expect(passwordCheck).toHaveBeenCalledWith(LOGIN_INPUT.password, passwordHash);
+  });
+
+  it.each([
+    ['khóa quản trị', { status: 'locked' }],
+    ['khóa tạm', { lockedUntil: new Date('2026-12-20T00:15:00Z') }],
+    ['chưa xác thực email', { status: 'pending_verification', emailVerifiedAt: null }],
+  ])('mật khẩu sai không tiết lộ tài khoản %s', async (_name, overrides) => {
+    const passwordCheck = vi.spyOn(passwordUtils, 'verifyPassword');
+    const { service, loginAttempts, createRefreshSession } = createFixture(overrides);
+    const password = 'WrongPass123';
+    await expect(service.login({ ...LOGIN_INPUT, password })).rejects.toMatchObject({
+      code: 'INVALID_CREDENTIALS',
+      status: 401,
+      message: 'Email hoặc mật khẩu không đúng',
+    });
+    expect(passwordCheck).toHaveBeenCalledWith(password, passwordHash);
+    expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
+    if (overrides.status === 'locked' || overrides.lockedUntil) {
+      expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
+    } else {
+      expect(loginAttempts.recordFailure).toHaveBeenCalledTimes(1);
+    }
+    expect(createRefreshSession).not.toHaveBeenCalled();
   });
 
   it.each([
     ['đã qua hạn khóa', new Date('2026-12-19T23:59:00Z')],
     ['đúng thời điểm hết khóa', new Date('2026-12-20T00:00:00Z')],
   ])('cho đăng nhập khi %s', async (_name, lockedUntil) => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture({ lockedUntil });
+    const { service, loginAttempts, createRefreshSession } = createFixture({ lockedUntil });
 
     const result = await service.login(LOGIN_INPUT);
 
@@ -265,19 +245,11 @@ describe('auth service: login', () => {
     expect(createRefreshSession).toHaveBeenCalledTimes(1);
   });
 
-  it('truyền tiếp ACCOUNT_LOCKED từ hàm ghi nhận lần sai', async () => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture();
+  it('giữ lỗi mật khẩu sai khi lần sai vừa kích hoạt khóa tài khoản', async () => {
+    const { service, loginAttempts, createRefreshSession } = createFixture();
 
     loginAttempts.recordFailure.mockRejectedValue(
-      new AppError(
-        'ACCOUNT_LOCKED',
-        403,
-        'Tài khoản đang bị khóa',
-      ),
+      new AppError('ACCOUNT_LOCKED', 403, 'Tài khoản đang bị khóa'),
     );
 
     await expect(
@@ -286,47 +258,43 @@ describe('auth service: login', () => {
         password: 'WrongPass123',
       }),
     ).rejects.toMatchObject({
-      code: 'ACCOUNT_LOCKED',
-      status: 403,
+      code: 'INVALID_CREDENTIALS',
+      status: 401,
     });
 
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
     expect(createRefreshSession).not.toHaveBeenCalled();
   });
 
+  it('không che lỗi nghiệp vụ khác của hàm ghi nhận lần sai', async () => {
+    const { service, loginAttempts } = createFixture();
+    const error = new AppError('FORBIDDEN', 403, 'Không được phép.');
+    loginAttempts.recordFailure.mockRejectedValue(error);
+    await expect(service.login({ ...LOGIN_INPUT, password: 'WrongPass123' })).rejects.toBe(error);
+  });
+
   it.each([
     ['recordFailure', { ...LOGIN_INPUT, password: 'WrongPass123' }],
     ['recordSuccess', LOGIN_INPUT],
   ])('truyền tiếp lỗi lưu trữ từ %s', async (method, input) => {
-    const {
-      service,
-      loginAttempts,
-      createRefreshSession,
-    } = createFixture();
+    const { service, loginAttempts, createRefreshSession } = createFixture();
 
     const storageError = new Error('test-only-login-storage-error');
 
     loginAttempts[method].mockRejectedValue(storageError);
 
-    await expect(
-      service.login(input),
-    ).rejects.toBe(storageError);
+    await expect(service.login(input)).rejects.toBe(storageError);
 
     expect(createRefreshSession).not.toHaveBeenCalled();
   });
 
   it('không trả kết quả đăng nhập khi tạo phiên refresh thất bại', async () => {
-    const {
-      service,
-      createRefreshSession,
-    } = createFixture();
+    const { service, createRefreshSession } = createFixture();
 
     const sessionError = new Error('test-only-session-error');
 
     createRefreshSession.mockRejectedValue(sessionError);
 
-    await expect(
-      service.login(LOGIN_INPUT),
-    ).rejects.toBe(sessionError);
+    await expect(service.login(LOGIN_INPUT)).rejects.toBe(sessionError);
   });
 });

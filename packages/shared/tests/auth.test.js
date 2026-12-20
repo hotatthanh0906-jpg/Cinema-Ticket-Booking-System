@@ -46,9 +46,7 @@ describe('loginBodySchema', () => {
     const result = loginBodySchema.safeParse(input);
 
     expect(result.success).toBe(false);
-    expect(result.error.issues).toContainEqual(
-      expect.objectContaining({ path: [field] }),
-    );
+    expect(result.error.issues).toContainEqual(expect.objectContaining({ path: [field] }));
   });
 });
 
@@ -143,9 +141,7 @@ describe('registerBodySchema', () => {
     const result = registerBodySchema.safeParse(input);
 
     expect(result.success).toBe(false);
-    expect(result.error.issues).toContainEqual(
-      expect.objectContaining({ path: [field] }),
-    );
+    expect(result.error.issues).toContainEqual(expect.objectContaining({ path: [field] }));
   });
 });
 
@@ -164,9 +160,7 @@ describe('verifyEmailBodySchema', () => {
     const result = verifyEmailBodySchema.safeParse(input);
 
     expect(result.success).toBe(false);
-    expect(result.error.issues).toContainEqual(
-      expect.objectContaining({ path: ['token'] }),
-    );
+    expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ['token'] }));
   });
 });
 
@@ -187,23 +181,13 @@ describe('resendVerificationBodySchema', () => {
     const result = resendVerificationBodySchema.safeParse(input);
 
     expect(result.success).toBe(false);
-    expect(result.error.issues).toContainEqual(
-      expect.objectContaining({ path: ['email'] }),
-    );
+    expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ['email'] }));
   });
 });
 
 describe.each([
-  [
-    'đăng ký',
-    registerBodySchema,
-    { email: 'an@example.test', fullName: 'Nguyễn Văn An' },
-  ],
-  [
-    'đăng nhập',
-    loginBodySchema,
-    { email: 'an@example.test' },
-  ],
+  ['đăng ký', registerBodySchema, { email: 'an@example.test', fullName: 'Nguyễn Văn An' }],
+  ['đăng nhập', loginBodySchema, { email: 'an@example.test' }],
 ])('giới hạn mật khẩu khi %s', (_name, schema, baseBody) => {
   it.each([
     ['ASCII đúng 72 byte', 'a'.repeat(71) + '1', true],

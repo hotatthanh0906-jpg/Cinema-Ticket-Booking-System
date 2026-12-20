@@ -18,11 +18,7 @@ function runErrorHandler(error, headersSent = false) {
 
 describe('errorHandler', () => {
   it('trả lỗi nghiệp vụ đúng định dạng', () => {
-    const error = new AppError(
-      'EMAIL_TAKEN',
-      409,
-      'Email đã được sử dụng',
-    );
+    const error = new AppError('EMAIL_TAKEN', 409, 'Email đã được sử dụng');
 
     const { res, next } = runErrorHandler(error);
 
@@ -39,16 +35,9 @@ describe('errorHandler', () => {
   });
 
   it('giữ lại chi tiết lỗi từng trường', () => {
-    const details = [
-      { field: 'email', message: 'Email không đúng định dạng' },
-    ];
+    const details = [{ field: 'email', message: 'Email không đúng định dạng' }];
 
-    const error = new AppError(
-      'VALIDATION_ERROR',
-      422,
-      'Dữ liệu không hợp lệ',
-      details,
-    );
+    const error = new AppError('VALIDATION_ERROR', 422, 'Dữ liệu không hợp lệ', details);
 
     const { res } = runErrorHandler(error);
 
@@ -65,10 +54,7 @@ describe('errorHandler', () => {
 
   it.each([
     ['lỗi JavaScript', new Error('Thông tin chẩn đoán nội bộ')],
-    [
-      'AppError 500',
-      new AppError('INTERNAL_ERROR', 500, 'Thông tin chẩn đoán nội bộ'),
-    ],
+    ['AppError 500', new AppError('INTERNAL_ERROR', 500, 'Thông tin chẩn đoán nội bộ')],
     [
       'object lỗi có status nhưng không phải AppError',
       { status: 403, code: 'FORBIDDEN', message: 'Thông tin nội bộ' },
@@ -107,39 +93,26 @@ describe('errorHandler', () => {
   });
 });
 
-  it.each([
-    [
-      'entity.parse.failed',
-      400,
-      'BAD_REQUEST',
-      'JSON không đúng cú pháp',
-    ],
-    [
-      'entity.too.large',
-      413,
-      'PAYLOAD_TOO_LARGE',
-      'Dữ liệu gửi lên vượt quá kích thước cho phép',
-    ],
-  ])('chuẩn hóa lỗi %s', (type, status, code, message) => {
-    const error = Object.assign(
-      new Error('Thông tin kỹ thuật nội bộ'),
-      {
-        type,
-        status,
-        body: 'Nội dung request mẫu',
-      },
-    );
-
-    const { res, next } = runErrorHandler(error);
-
-    expect(res.status).toHaveBeenCalledWith(status);
-    expect(res.json).toHaveBeenCalledWith({
-      error: {
-        code,
-        message,
-        details: [],
-        requestId: 'test-request-id',
-      },
-    });
-    expect(next).not.toHaveBeenCalled();
+it.each([
+  ['entity.parse.failed', 400, 'BAD_REQUEST', 'JSON không đúng cú pháp'],
+  ['entity.too.large', 413, 'PAYLOAD_TOO_LARGE', 'Dữ liệu gửi lên vượt quá kích thước cho phép'],
+])('chuẩn hóa lỗi %s', (type, status, code, message) => {
+  const error = Object.assign(new Error('Thông tin kỹ thuật nội bộ'), {
+    type,
+    status,
+    body: 'Nội dung request mẫu',
   });
+
+  const { res, next } = runErrorHandler(error);
+
+  expect(res.status).toHaveBeenCalledWith(status);
+  expect(res.json).toHaveBeenCalledWith({
+    error: {
+      code,
+      message,
+      details: [],
+      requestId: 'test-request-id',
+    },
+  });
+  expect(next).not.toHaveBeenCalled();
+});

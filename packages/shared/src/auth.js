@@ -10,31 +10,31 @@ export const emailSchema = z
     description: 'Email được bỏ khoảng trắng hai đầu và chuyển thành chữ thường.',
   });
 
-export const phoneSchema = z.preprocess(
-  (value) => {
-    if (typeof value !== 'string') {
-      return value;
-    }
+export const phoneSchema = z
+  .preprocess(
+    (value) => {
+      if (typeof value !== 'string') {
+        return value;
+      }
 
-    const trimmed = value.trim();
+      const trimmed = value.trim();
 
-    return trimmed === '' ? undefined : trimmed;
-  },
-  z
-    .string({ error: 'Số điện thoại phải là chuỗi' })
-    .regex(/^(?:0|\+84)[1-9][0-9]{8,9}$/, {
-      error: 'Số điện thoại phải có dạng 0… hoặc +84…',
-    })
-    .transform((value) =>
-      value.startsWith('0') ? `+84${value.slice(1)}` : value,
-    )
-    .optional(),
-).meta({
-  pattern: /^\s*(?:(?:0|\+84)[1-9][0-9]{8,9})?\s*$/.source,
-  description:
-    'Không bắt buộc. Nhận dạng 0 hoặc +84, bỏ khoảng trắng hai đầu ' +
-    'và chuẩn hóa sang +84. Chuỗi trống được coi là chưa cung cấp.',
-});
+      return trimmed === '' ? undefined : trimmed;
+    },
+    z
+      .string({ error: 'Số điện thoại phải là chuỗi' })
+      .regex(/^(?:0|\+84)[1-9][0-9]{8,9}$/, {
+        error: 'Số điện thoại phải có dạng 0… hoặc +84…',
+      })
+      .transform((value) => (value.startsWith('0') ? `+84${value.slice(1)}` : value))
+      .optional(),
+  )
+  .meta({
+    pattern: /^\s*(?:(?:0|\+84)[1-9][0-9]{8,9})?\s*$/.source,
+    description:
+      'Không bắt buộc. Nhận dạng 0 hoặc +84, bỏ khoảng trắng hai đầu ' +
+      'và chuẩn hóa sang +84. Chuỗi trống được coi là chưa cung cấp.',
+  });
 
 export const MAX_PASSWORD_BYTES = 72;
 
@@ -42,10 +42,9 @@ const utf8Encoder = new TextEncoder();
 
 const passwordInputSchema = z
   .string({ error: 'Vui lòng nhập mật khẩu' })
-  .refine(
-    (value) => utf8Encoder.encode(value).length <= MAX_PASSWORD_BYTES,
-    { error: 'Mật khẩu không được vượt quá 72 byte UTF-8' },
-  );
+  .refine((value) => utf8Encoder.encode(value).length <= MAX_PASSWORD_BYTES, {
+    error: 'Mật khẩu không được vượt quá 72 byte UTF-8',
+  });
 
 export const passwordSchema = passwordInputSchema
   .min(8, { error: 'Mật khẩu phải có ít nhất 8 ký tự' })
@@ -67,15 +66,12 @@ export const passwordSchema = passwordInputSchema
 export const loginBodySchema = z.object(
   {
     email: emailSchema,
-    password: passwordInputSchema
-      .min(1, { error: 'Vui lòng nhập mật khẩu' })
-      .meta({
-        format: 'password',
-        writeOnly: true,
-        description:
-          'Chuỗi không rỗng; ' +
-          `tối đa ${MAX_PASSWORD_BYTES} byte UTF-8. Giữ nguyên nội dung.`,
-      }),
+    password: passwordInputSchema.min(1, { error: 'Vui lòng nhập mật khẩu' }).meta({
+      format: 'password',
+      writeOnly: true,
+      description:
+        'Chuỗi không rỗng; ' + `tối đa ${MAX_PASSWORD_BYTES} byte UTF-8. Giữ nguyên nội dung.`,
+    }),
   },
   { error: 'Thông tin đăng nhập không hợp lệ' },
 );

@@ -7,7 +7,9 @@
     ".": "./src/index.js",
     "./knex-mappers": "./src/knex-mappers.js",
     "./knex-config": "./src/knex-config.js",
-    "./auth": "./src/auth.js"
+    "./auth": "./src/auth.js",
+    "./seat-rules": "./src/seat-rules.js",
+    "./totals": "./src/totals.js"
   },
   "scripts": {
     "lint": "eslint .",

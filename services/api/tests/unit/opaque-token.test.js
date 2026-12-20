@@ -1,9 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
-import {
-  generateOpaqueToken,
-  hashOpaqueToken,
-} from '../../src/utils/opaque-token.js';
+import { generateOpaqueToken, hashOpaqueToken } from '../../src/utils/opaque-token.js';
 
 describe('opaque token helpers', () => {
   it('sinh token base64url chứa 32 byte', () => {
@@ -27,9 +24,7 @@ describe('opaque token helpers', () => {
   });
 
   it('giữ nguyên khoảng trắng khi băm token', () => {
-    expect(hashOpaqueToken(' test-only-token ')).not.toBe(
-      hashOpaqueToken('test-only-token'),
-    );
+    expect(hashOpaqueToken(' test-only-token ')).not.toBe(hashOpaqueToken('test-only-token'));
   });
 
   it.each([

@@ -62,9 +62,7 @@ describe('HTTP logger', () => {
       expect(log.requestId).toBe('http-logger-example');
     }
 
-    expect(logs).toContainEqual(
-      expect.objectContaining({ msg: 'Xử lý request' }),
-    );
+    expect(logs).toContainEqual(expect.objectContaining({ msg: 'Xử lý request' }));
     expect(logs.find((log) => log.res)).toMatchObject({
       level: 30,
       req: { method: 'POST', url: ENDPOINT },
@@ -78,10 +76,7 @@ describe('HTTP logger', () => {
   it('ghi lỗi 422 ở mức warn với requestId được sinh tự động', async () => {
     const { app, lines } = createTestApp();
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send({ email: 'sai-email' })
-      .expect(422);
+    const response = await request(app).post(ENDPOINT).send({ email: 'sai-email' }).expect(422);
 
     const logs = lines.map((line) => JSON.parse(line));
 

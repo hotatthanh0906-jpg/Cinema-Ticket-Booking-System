@@ -40,7 +40,28 @@ Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Implementation c
 | `createRefreshSession({ userId, createdIp, userAgent, requestId })` | Task 1.3 | Lưu phiên refresh theo spec, trả `{ token, expiresAt }` (`expiresAt` là `Date`). Token gốc chỉ dùng nội bộ để đặt cookie; controller phải chọn rõ các trường response và không đưa phiên refresh vào JSON. |
 | `setRefreshCookie(res, { token, expiresAt })` | Task 1.3 | Truyền qua `createAuthRouter` tới controller, đặt cookie `refresh_token` với `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`, `Secure` theo cấu hình môi trường và hạn `expiresAt`. Có thể trả `void` hoặc Promise; lỗi phải được chuyển tiếp. Controller đăng nhập yêu cầu hàm này trước khi gọi service. |
 
-Service của task 1.2 kiểm tra trạng thái `locked` và thời hạn `lockedUntil` trước khi xác thực mật khẩu. Đối chiếu đúng mật khẩu mới kiểm tra điều kiện email đã xác thực và phát hành token. Khóa tạm hết hạn và khóa quản trị phải được phân biệt nhất quán khi tích hợp task 1.4; kiểm thử với bản giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh thật.
+Service của task 1.2 đối chiếu mật khẩu trước khi trả thông tin trạng thái khóa
+hoặc xác thực email. Email không tồn tại vẫn dùng bản băm giả để đối chiếu; email
+không tồn tại và mật khẩu sai đều trả 401 `INVALID_CREDENTIALS`. Nếu
+`recordFailure` vừa kích hoạt khóa và ném `ACCOUNT_LOCKED`, service giữ response
+mật khẩu sai là 401; việc ghi nhận khóa vẫn thuộc task 1.4. Các lỗi lưu trữ và mã
+lỗi khác được chuyển tiếp. Tài khoản đã khóa không bị tăng thêm bộ đếm khi nhập
+sai; mật khẩu đúng mới được trả 403 `ACCOUNT_LOCKED`. Sau khi qua kiểm tra khóa,
+mật khẩu đúng mới kiểm tra email và phát hành token. Khóa tạm hết hạn và khóa
+quản trị phải được phân biệt nhất quán khi tích hợp task 1.4; kiểm thử với bản
+giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh thật.
+
+### Trạng thái bàn giao middleware — task 1.5
+
+- Mốc kế hoạch là tuần 2 theo `task-board.md`; PR task 1.2 chưa triển khai các
+  middleware này. Các mảng tích hợp cần thống nhất ngày bàn giao với mảng 1.
+- Chữ ký đã có trong bảng: `authenticate(req, res, next)` là middleware Express,
+  gán `req.user` sau khi xác thực; `authorize(...roles)` trả middleware kiểm tra
+  vai trò. `scopeToCinema(req, res, next)` gán phạm vi rạp như bảng trên.
+- Luồng guest cần chế độ xác thực không bắt buộc: đề xuất không có Authorization
+  thì đi tiếp với `req.user` chưa được gán; nếu có token thì vẫn xác thực đầy đủ,
+  token sai/hết hạn trả 401. Tên export/chữ ký của chế độ này cần chốt với mảng 3
+  trong PR task 1.5 trước khi dùng; hiện chưa có implementation hay stub chạy thật.
 
 ## Dùng chung (packages/shared)
 
@@ -50,6 +71,20 @@ Service của task 1.2 kiểm tra trạng thái `locked` và thời hạn `locke
 | Mảng 2 | Enum định dạng, trạng thái suất chiếu, loại ghế, loại ngày |
 | Mảng 3 | `seatRules.validateSelection(seatsInRoom, selectedSeatIds)` (quy tắc ghế lẻ, tối đa 8 ghế) và `calculateTotals`, hằng `HOLD_TTL_SECONDS`, `MAX_SEATS_PER_BOOKING` |
 | Mảng 4 | Schema zod của check-in, báo cáo, payload webhook |
+
+Chi tiết `validateSelection(seatsInRoom, selectedSeatIds)`:
+
+- Trả về `{ valid, code, message, details }` (`valid: true` thì `code: null`, `message: null`, `details: []`).
+- Mỗi phần tử trong `details` có dạng `{ field, seatId?, message }` (`SeatMap` dùng `details[].seatId` để tô cảnh báo ghế lẻ).
+- Mã lỗi: `VALIDATION_ERROR` (đầu vào sai kiểu, trùng mã ghế, ghế không tồn tại), `INVALID_SEAT_SELECTION` (chọn 0 ghế, quá 8 ghế, hoặc tạo ghế lẻ), `SEAT_UNAVAILABLE` (chọn ghế `sold` hoặc `held`).
+- Quy ước: ghế `heldByMe` không được chọn lại sẽ coi là trống khi tính ghế lẻ (vì lần giữ mới thay thế lần giữ cũ); ghế đôi (`colSpan = 2`) không bị coi là ghế lẻ.
+
+Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
+
+- Đầu vào: `seats` (mảng ghế gồm `{ id, row, number, type, price? }`), `combos` (mảng `{ comboId | id, name, unitPrice | price, quantity }`), `priceMap` (tùy chọn `{ standard, vip, couple }` từ `getPriceMap`). Nếu có `priceMap` thì chỉ dùng `priceMap`, bỏ qua `seat.price` (thiếu loại ghế hoặc giá không hợp lệ sẽ ném `TypeError`).
+- Quy tắc FE/BE: phía BE phải dựng `seats` từ DB và `combos` từ bảng `combos`, truyền `priceMap` từ `getPriceMap`, không dùng giá do client gửi (từ request chỉ lấy id và số lượng). Phía FE gọi không có `priceMap` và dùng `price` từ API chỉ để hiển thị ước tính; server luôn tính lại.
+- Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
+- Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
 
 ## Front-end (apps/web)
 

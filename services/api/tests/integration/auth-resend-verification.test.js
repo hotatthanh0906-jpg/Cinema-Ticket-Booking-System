@@ -24,9 +24,7 @@ function createFixture(userOverrides = {}) {
   };
 
   const repository = {
-    transaction: vi.fn().mockImplementation(
-      async (callback) => callback(transactionRepository),
-    ),
+    transaction: vi.fn().mockImplementation(async (callback) => callback(transactionRepository)),
   };
 
   const sendEmailVerification = vi.fn().mockResolvedValue(undefined);
@@ -58,11 +56,7 @@ function createFixture(userOverrides = {}) {
 
 describe('POST /api/v1/auth/resend-verification', () => {
   it('trả 204 và gửi email với địa chỉ đã chuẩn hóa', async () => {
-    const {
-      app,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { app, transactionRepository, sendEmailVerification } = createFixture();
 
     const response = await request(app)
       .post(ENDPOINT)
@@ -74,13 +68,9 @@ describe('POST /api/v1/auth/resend-verification', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['x-request-id']).toBe('resend-http-test');
 
-    expect(
-      transactionRepository.findUserByEmailForUpdate,
-    ).toHaveBeenCalledWith(EMAIL);
+    expect(transactionRepository.findUserByEmailForUpdate).toHaveBeenCalledWith(EMAIL);
 
-    expect(
-      transactionRepository.createUserToken,
-    ).toHaveBeenCalledTimes(1);
+    expect(transactionRepository.createUserToken).toHaveBeenCalledTimes(1);
 
     expect(sendEmailVerification).toHaveBeenCalledTimes(1);
     expect(sendEmailVerification).toHaveBeenCalledWith(
@@ -94,62 +84,36 @@ describe('POST /api/v1/auth/resend-verification', () => {
   });
 
   it('vẫn trả 204 khi email không tồn tại', async () => {
-    const {
-      app,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { app, transactionRepository, sendEmailVerification } = createFixture();
 
-    transactionRepository.findUserByEmailForUpdate
-      .mockResolvedValue(undefined);
+    transactionRepository.findUserByEmailForUpdate.mockResolvedValue(undefined);
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send({ email: EMAIL })
-      .expect(204);
+    const response = await request(app).post(ENDPOINT).send({ email: EMAIL }).expect(204);
 
     expect(response.text).toBe('');
     expect(response.headers['cache-control']).toBe('no-store');
 
-    expect(
-      transactionRepository.createUserToken,
-    ).not.toHaveBeenCalled();
+    expect(transactionRepository.createUserToken).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
   it.each(['active', 'locked'])(
     'vẫn trả 204 cho tài khoản %s và không gửi email',
     async (status) => {
-      const {
-        app,
-        transactionRepository,
-        sendEmailVerification,
-      } = createFixture({ status });
+      const { app, transactionRepository, sendEmailVerification } = createFixture({ status });
 
-      const response = await request(app)
-        .post(ENDPOINT)
-        .send({ email: EMAIL })
-        .expect(204);
+      const response = await request(app).post(ENDPOINT).send({ email: EMAIL }).expect(204);
 
       expect(response.text).toBe('');
-      expect(
-        transactionRepository.createUserToken,
-      ).not.toHaveBeenCalled();
+      expect(transactionRepository.createUserToken).not.toHaveBeenCalled();
       expect(sendEmailVerification).not.toHaveBeenCalled();
     },
   );
 
   it('vẫn trả 204 khi gửi email thất bại', async () => {
-    const {
-      app,
-      transactionRepository,
-      sendEmailVerification,
-      logger,
-    } = createFixture();
+    const { app, transactionRepository, sendEmailVerification, logger } = createFixture();
 
-    sendEmailVerification.mockRejectedValue(
-      new Error('test-only-mail-error'),
-    );
+    sendEmailVerification.mockRejectedValue(new Error('test-only-mail-error'));
 
     const response = await request(app)
       .post(ENDPOINT)
@@ -158,9 +122,7 @@ describe('POST /api/v1/auth/resend-verification', () => {
       .expect(204);
 
     expect(response.text).toBe('');
-    expect(
-      transactionRepository.createUserToken,
-    ).toHaveBeenCalledTimes(1);
+    expect(transactionRepository.createUserToken).toHaveBeenCalledTimes(1);
 
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -176,13 +138,9 @@ describe('POST /api/v1/auth/resend-verification', () => {
     ['thiếu email', {}],
     ['email sai định dạng', { email: 'sai-email' }],
   ])('trả 422 khi %s', async (_name, body) => {
-    const { app, repository, sendEmailVerification } =
-      createFixture();
+    const { app, repository, sendEmailVerification } = createFixture();
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send(body)
-      .expect(422);
+    const response = await request(app).post(ENDPOINT).send(body).expect(422);
 
     expect(response.body.error).toMatchObject({
       code: 'VALIDATION_ERROR',
@@ -194,28 +152,19 @@ describe('POST /api/v1/auth/resend-verification', () => {
       message: expect.any(String),
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(repository.transaction).not.toHaveBeenCalled();
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 
   it('trả 500 an toàn khi lưu token thất bại', async () => {
-    const {
-      app,
-      transactionRepository,
-      sendEmailVerification,
-    } = createFixture();
+    const { app, transactionRepository, sendEmailVerification } = createFixture();
 
     transactionRepository.createUserToken.mockRejectedValue(
       new Error('test-only-token-storage-error'),
     );
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send({ email: EMAIL })
-      .expect(500);
+    const response = await request(app).post(ENDPOINT).send({ email: EMAIL }).expect(500);
 
     expect(response.body).toEqual({
       error: {
@@ -226,9 +175,7 @@ describe('POST /api/v1/auth/resend-verification', () => {
       },
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(sendEmailVerification).not.toHaveBeenCalled();
   });
 });

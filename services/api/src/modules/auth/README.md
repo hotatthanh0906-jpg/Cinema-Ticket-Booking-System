@@ -25,6 +25,13 @@ Các chữ ký phối hợp với task 1.3 và 1.4 được ghi trong [interface
 
 `refreshSession` là dữ liệu nội bộ. Controller đăng nhập chỉ trả `accessToken`, `expiresIn`, `user` trong `data`; token refresh được chuyển cho `setRefreshCookie`. Các response do controller tạo có `Cache-Control: no-store`.
 
+Đăng nhập luôn đối chiếu mật khẩu trước khi trả thông tin khóa/email, kể cả tài
+khoản đang khóa. Email không tồn tại dùng bản băm giả; sai mật khẩu trả cùng 401
+`INVALID_CREDENTIALS`, bao gồm lần sai vừa kích hoạt khóa. Lỗi lưu trữ và các lỗi
+nghiệp vụ khác của hook ghi nhận lần sai vẫn được chuyển tiếp. Mật khẩu đúng
+mới được trả 403 `ACCOUNT_LOCKED` hoặc `EMAIL_NOT_VERIFIED`; các test service và
+HTTP kiểm tra response và việc không tạo phiên/cookie ở các trường hợp này.
+
 ## Repository và tích hợp CSDL
 
 `auth.repository.js` đã triển khai các thao tác trong bảng dưới đây, nhưng chưa được kiểm chứng bằng PostgreSQL thật. Các test nghiệp vụ hiện tại vẫn dùng repository giả.
@@ -62,11 +69,14 @@ npm.cmd run lint
 
 Các test HTTP nghiệp vụ auth dùng router/controller/service thật, repository giả và hàm giả cho email, bộ đếm đăng nhập, phiên refresh, cookie. Test thiếu hàm đặt cookie kiểm tra riêng việc controller dừng trước khi gọi service.
 
-Sau khi đồng bộ với main, npm.cmd run lint đã chạy ESLint thật và pass.
-Toàn bộ workspace có 253 test pass khi cấp URL CSDL test giả.
-Các test nghiệp vụ vẫn dùng những phụ thuộc giả như mô tả ở trên;
-chưa kiểm chứng PostgreSQL thật và chưa đo coverage.
-Môi trường kiểm tra là Node.js 26.7.0; cần kiểm tra lại trên Node.js 22.
+Nhánh đã đồng bộ với main, giữ export `./auth`, `./seat-rules`, `./totals` và các
+export Knex trong `@cinema/shared`, dùng Vitest 5.1.2. Kết quả kiểm tra cập nhật
+nằm trong mô tả PR #8 trên commit cuối; không dùng số test của nền Vitest cũ để
+suy ra CI mới đã pass. Test HTTP auth vẫn dùng các phụ thuộc giả như mô tả trên.
+
+Main đã có test migration `001_cinemas` trên PostgreSQL. Migration `002_users`
+và test của nó nằm ở PR #7 đang chờ review; nhánh auth chưa đưa migration đó vào.
+Kiểm chứng SQL của repository auth cần nền đủ `001` và `002` sau khi PR #7 merge.
 
 ## Điều kiện còn lại trước khi báo hoàn thành
 

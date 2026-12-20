@@ -8,6 +8,7 @@ import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
 import { loadJwtConfig } from '../../src/config/jwt-config.js';
 import { hashPassword } from '../../src/utils/password.js';
 import { loginResponseSchema } from '@cinema/shared/auth';
+import { AppError } from '../../src/utils/app-error.js';
 
 const ENDPOINT = '/api/v1/auth/login';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -56,9 +57,7 @@ function createFixture(userOverrides = {}) {
     expiresAt: new Date('2026-12-27T00:00:00Z'),
   };
 
-  const createRefreshSession = vi.fn().mockResolvedValue(
-    refreshSession,
-  );
+  const createRefreshSession = vi.fn().mockResolvedValue(refreshSession);
 
   const setRefreshCookie = vi.fn((res, session) =>
     res.cookie('refresh_token', session.token, {
@@ -86,10 +85,7 @@ function createFixture(userOverrides = {}) {
 
   app.use(requestId);
   app.use(express.json({ limit: '100kb' }));
-  app.use(
-    '/api/v1/auth',
-    createAuthRouter({ authService, setRefreshCookie }),
-  );
+  app.use('/api/v1/auth', createAuthRouter({ authService, setRefreshCookie }));
   app.use(errorHandler);
 
   return {
@@ -104,13 +100,8 @@ function createFixture(userOverrides = {}) {
 
 describe('POST /api/v1/auth/login', () => {
   it('trả 200 đúng contract và chuyển phiên refresh sang cookie', async () => {
-    const {
-      app,
-      repository,
-      createRefreshSession,
-      setRefreshCookie,
-      refreshSession,
-    } = createFixture();
+    const { app, repository, createRefreshSession, setRefreshCookie, refreshSession } =
+      createFixture();
 
     const response = await request(app)
       .post(ENDPOINT)
@@ -121,9 +112,7 @@ describe('POST /api/v1/auth/login', () => {
         email: ' AN@EXAMPLE.COM ',
       })
       .expect(200);
-    expect(loginResponseSchema.parse(response.body)).toEqual(
-      response.body,
-    );
+    expect(loginResponseSchema.parse(response.body)).toEqual(response.body);
     expect(response.body).toEqual({
       data: {
         accessToken: expect.any(String),
@@ -141,9 +130,7 @@ describe('POST /api/v1/auth/login', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['x-request-id']).toBe('login-http-test');
 
-    expect(repository.findUserByEmail).toHaveBeenCalledWith(
-      LOGIN_INPUT.email,
-    );
+    expect(repository.findUserByEmail).toHaveBeenCalledWith(LOGIN_INPUT.email);
 
     expect(createRefreshSession).toHaveBeenCalledWith({
       userId: USER_ID,
@@ -156,9 +143,7 @@ describe('POST /api/v1/auth/login', () => {
     expect(setRefreshCookie.mock.calls[0][1]).toEqual(refreshSession);
 
     expect(response.headers['set-cookie']).toEqual([
-      expect.stringContaining(
-        `refresh_token=${refreshSession.token}`,
-      ),
+      expect.stringContaining(`refresh_token=${refreshSession.token}`),
     ]);
   });
 
@@ -197,27 +182,60 @@ describe('POST /api/v1/auth/login', () => {
 
     expect(wrongResponse.body).toEqual(missingResponse.body);
 
-    expect(
-      missingResponse.headers['set-cookie'],
-    ).toBeUndefined();
-    expect(
-      wrongResponse.headers['set-cookie'],
-    ).toBeUndefined();
+    expect(missingResponse.headers['set-cookie']).toBeUndefined();
+    expect(wrongResponse.headers['set-cookie']).toBeUndefined();
 
     for (const fixture of [missing, wrong]) {
       expect(fixture.createRefreshSession).not.toHaveBeenCalled();
       expect(fixture.setRefreshCookie).not.toHaveBeenCalled();
     }
 
-    expect(
-      missing.loginAttempts.recordFailure,
-    ).not.toHaveBeenCalled();
-    expect(
-      wrong.loginAttempts.recordFailure,
-    ).toHaveBeenCalledWith(
-      USER_ID,
-      { requestId: 'invalid-login-test' },
+    expect(missing.loginAttempts.recordFailure).not.toHaveBeenCalled();
+    expect(wrong.loginAttempts.recordFailure).toHaveBeenCalledWith(USER_ID, {
+      requestId: 'invalid-login-test',
+    });
+  });
+
+  it.each([
+    ['khóa quản trị', { status: 'locked' }],
+    ['khóa tạm', { lockedUntil: new Date('2026-12-20T00:15:00Z') }],
+    ['chưa xác thực', { status: 'pending_verification', emailVerifiedAt: null }],
+  ])(
+    'trả lỗi 401 giống email không tồn tại khi sai mật khẩu tài khoản %s',
+    async (_name, overrides) => {
+      const fixture = createFixture(overrides);
+      const response = await request(fixture.app)
+        .post(ENDPOINT)
+        .set('X-Request-Id', 'wrong-password-state-test')
+        .send({ ...LOGIN_INPUT, password: 'WrongPass123' })
+        .expect(401);
+      expect(response.body).toEqual({
+        error: {
+          code: 'INVALID_CREDENTIALS',
+          message: 'Email hoặc mật khẩu không đúng',
+          details: [],
+          requestId: 'wrong-password-state-test',
+        },
+      });
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(fixture.setRefreshCookie).not.toHaveBeenCalled();
+      expect(fixture.createRefreshSession).not.toHaveBeenCalled();
+      expect(fixture.loginAttempts.recordSuccess).not.toHaveBeenCalled();
+    },
+  );
+
+  it('không tiết lộ khóa vừa kích hoạt trong response mật khẩu sai', async () => {
+    const fixture = createFixture();
+    fixture.loginAttempts.recordFailure.mockRejectedValue(
+      new AppError('ACCOUNT_LOCKED', 403, 'Tài khoản đang bị khóa'),
     );
+    const response = await request(fixture.app)
+      .post(ENDPOINT)
+      .send({ ...LOGIN_INPUT, password: 'WrongPass123' })
+      .expect(401);
+    expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(fixture.createRefreshSession).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -226,27 +244,12 @@ describe('POST /api/v1/auth/login', () => {
       { status: 'pending_verification', emailVerifiedAt: null },
       'EMAIL_NOT_VERIFIED',
     ],
-    [
-      'bị khóa quản trị',
-      { status: 'locked' },
-      'ACCOUNT_LOCKED',
-    ],
-    [
-      'đang khóa tạm',
-      { lockedUntil: new Date('2026-12-20T00:15:00Z') },
-      'ACCOUNT_LOCKED',
-    ],
+    ['bị khóa quản trị', { status: 'locked' }, 'ACCOUNT_LOCKED'],
+    ['đang khóa tạm', { lockedUntil: new Date('2026-12-20T00:15:00Z') }, 'ACCOUNT_LOCKED'],
   ])('trả 403 khi tài khoản %s', async (_name, overrides, code) => {
-    const {
-      app,
-      createRefreshSession,
-      setRefreshCookie,
-    } = createFixture(overrides);
+    const { app, createRefreshSession, setRefreshCookie } = createFixture(overrides);
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send(LOGIN_INPUT)
-      .expect(403);
+    const response = await request(app).post(ENDPOINT).send(LOGIN_INPUT).expect(403);
 
     expect(response.body).toEqual({
       error: {
@@ -257,9 +260,7 @@ describe('POST /api/v1/auth/login', () => {
       },
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(response.headers['set-cookie']).toBeUndefined();
     expect(createRefreshSession).not.toHaveBeenCalled();
     expect(setRefreshCookie).not.toHaveBeenCalled();
@@ -290,9 +291,7 @@ describe('POST /api/v1/auth/login', () => {
       message: expect.any(String),
     });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
+    expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
 
     expect(fixture.repository.findUserByEmail).not.toHaveBeenCalled();
     expect(fixture.createRefreshSession).not.toHaveBeenCalled();
@@ -300,36 +299,29 @@ describe('POST /api/v1/auth/login', () => {
     expect(response.headers['set-cookie']).toBeUndefined();
   });
 
-  it.each([
-    'createRefreshSession',
-    'setRefreshCookie',
-  ])('trả 500 an toàn khi %s thất bại', async (dependency) => {
-    const fixture = createFixture();
+  it.each(['createRefreshSession', 'setRefreshCookie'])(
+    'trả 500 an toàn khi %s thất bại',
+    async (dependency) => {
+      const fixture = createFixture();
 
-    fixture[dependency].mockRejectedValue(
-      new Error('test-only-login-dependency-error'),
-    );
+      fixture[dependency].mockRejectedValue(new Error('test-only-login-dependency-error'));
 
-    const response = await request(fixture.app)
-      .post(ENDPOINT)
-      .send(LOGIN_INPUT)
-      .expect(500);
+      const response = await request(fixture.app).post(ENDPOINT).send(LOGIN_INPUT).expect(500);
 
-    expect(response.body).toEqual({
-      error: {
-        code: 'INTERNAL_ERROR',
-        message: 'Đã xảy ra lỗi máy chủ',
-        details: [],
-        requestId: expect.any(String),
-      },
-    });
+      expect(response.body).toEqual({
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Đã xảy ra lỗi máy chủ',
+          details: [],
+          requestId: expect.any(String),
+        },
+      });
 
-    expect(response.body.error.requestId).toBe(
-      response.headers['x-request-id'],
-    );
-    expect(fixture[dependency]).toHaveBeenCalledTimes(1);
-    expect(response.headers['set-cookie']).toBeUndefined();
-  });
+      expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+      expect(fixture[dependency]).toHaveBeenCalledTimes(1);
+      expect(response.headers['set-cookie']).toBeUndefined();
+    },
+  );
 
   it('trả 500 trước khi gọi service nếu thiếu hàm đặt cookie', async () => {
     const authService = { login: vi.fn() };
@@ -340,10 +332,7 @@ describe('POST /api/v1/auth/login', () => {
     app.use('/api/v1/auth', createAuthRouter({ authService }));
     app.use(errorHandler);
 
-    const response = await request(app)
-      .post(ENDPOINT)
-      .send(LOGIN_INPUT)
-      .expect(500);
+    const response = await request(app).post(ENDPOINT).send(LOGIN_INPUT).expect(500);
 
     expect(response.body.error).toMatchObject({
       code: 'INTERNAL_ERROR',

@@ -80,6 +80,19 @@ Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_a
 - Đăng nhập: `password` là chuỗi không rỗng, tối đa 72 byte UTF-8. Schema không áp lại điều kiện tối thiểu 8 ký tự hay yêu cầu chữ và số của bước tạo mật khẩu.
 - Cả FE và BE dùng cùng giới hạn byte trong `packages/shared`. Giữ nguyên nội dung mật khẩu, không cắt ngắn, trim hoặc đổi hoa/thường. Vượt giới hạn trả 422 `VALIDATION_ERROR`, với `details[].field` là `password`.
 
+### Thứ tự kiểm tra đăng nhập
+
+- Sau validation, đối chiếu mật khẩu trước khi trả thông tin khóa tài khoản hoặc
+  xác thực email. Email không tồn tại vẫn thực hiện đối chiếu với bản băm giả.
+- Email không tồn tại hoặc mật khẩu sai trả cùng 401 `INVALID_CREDENTIALS` và
+  thông báo `Email hoặc mật khẩu không đúng`, không phát hành token/cookie. Điều
+  này áp dụng cả khi tài khoản đã khóa hoặc lần sai vừa kích hoạt khóa; trạng
+  thái khóa vẫn được ghi nhận theo quy tắc task 1.4. Lỗi lưu trữ vẫn theo chuẩn
+  lỗi máy chủ, không bị chuyển thành lỗi mật khẩu sai.
+- Mật khẩu đúng nhưng đang khóa quản trị hoặc còn hạn khóa tạm trả 403
+  `ACCOUNT_LOCKED`. Sau đó mới kiểm tra điều kiện email và trả 403
+  `EMAIL_NOT_VERIFIED` nếu cần; chỉ phát hành token khi tất cả điều kiện hợp lệ.
+
 ### Số điện thoại khi đăng ký
 
 - `phone` là chuỗi tùy chọn. Bỏ trường này hoặc gửi chuỗi rỗng (kể cả chỉ có khoảng trắng) đều được coi là chưa cung cấp số điện thoại; service lưu `NULL` vào `users.phone`. Giá trị `null` và các kiểu dữ liệu khác chuỗi không được chấp nhận trong body.

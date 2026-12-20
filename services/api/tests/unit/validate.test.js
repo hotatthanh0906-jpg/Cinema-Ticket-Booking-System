@@ -30,12 +30,7 @@ describe('validate', () => {
   };
 
   it.each([
-    [
-      'đăng nhập',
-      loginSchema,
-      { ...credentials, email: ' AN@EXAMPLE.TEST ' },
-      credentials,
-    ],
+    ['đăng nhập', loginSchema, { ...credentials, email: ' AN@EXAMPLE.TEST ' }, credentials],
     [
       'đăng ký',
       registerSchema,
@@ -81,9 +76,7 @@ describe('validate', () => {
     expect(error).toBeInstanceOf(AppError);
     expect(error.status).toBe(422);
     expect(error.code).toBe('VALIDATION_ERROR');
-    expect(error.details).toContainEqual(
-      expect.objectContaining({ field }),
-    );
+    expect(error.details).toContainEqual(expect.objectContaining({ field }));
     expect(res.locals.validated).toBeUndefined();
   });
 });
