@@ -36,12 +36,8 @@ it('khởi động từ main.jsx và hiển thị trang chủ cùng điều hư�
     await import('@/main.jsx');
   });
 
-  expect(
-    await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' }),
-  ).not.toBeNull();
-  expect(
-    screen.getByRole('navigation', { name: 'Điều hướng chính' }),
-  ).not.toBeNull();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' })).not.toBeNull();
+  expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
 
   for (const [label, path] of [
     ['Phim', '/movies'],

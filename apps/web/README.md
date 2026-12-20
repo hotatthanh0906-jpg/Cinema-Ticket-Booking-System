@@ -1,11 +1,13 @@
-# Cinema Web
+# Lumia Web
 
 Khung ứng dụng front-end của task 5.1, thuộc mảng 1.
 
 ## Công nghệ
 
 - React 19, Vite, React Router 8.
-- Tailwind CSS 4, shadcn/ui: Radix Nova, màu Neutral, font Geist.
+- Tailwind CSS 4, shadcn/ui: Radix Nova, dark mode mặc định.
+- Exo 2 Bold/ExtraBold cho tiêu đề; Inter Regular/Medium/SemiBold cho nội dung.
+  Font WOFF2 cục bộ hỗ trợ tiếng Việt, kèm giấy phép tại `src/assets/fonts/`.
 - Vitest, React Testing Library, jsdom.
 - Mã dùng chung lấy từ `@cinema/shared`.
 
@@ -30,10 +32,16 @@ Mở địa chỉ `Local` mà Vite in ra, mặc định là http://localhost:517
 | `src/app/layouts/` | Layout khách hàng và quản trị |
 | `src/app/pages/` | Trang tạm, trang 404 và trang lỗi |
 | `src/components/ui/` | Component shadcn/ui |
+| `src/components/brand-logo.jsx` | Logo Lumia dẫn về trang chủ ở cả hai layout |
 | `src/lib/format.js` | Định dạng tiền, ngày và giờ |
 | `src/styles.css` | Tailwind, font và biến giao diện |
 
 Alias `@/` trỏ tới `src/`.
+
+Giao diện dùng chữ chính `#E5E7EB`, thông tin phụ `#9CA3AF` trên nền tối.
+Heading kế thừa Exo 2 đậm; tên phim có thể dùng `font-heading font-bold` hoặc
+`font-heading font-extrabold`. Menu/nội dung dùng Inter. Chữ số kế thừa
+`font-variant-numeric: tabular-nums` để căn đều giờ chiếu, giá vé và số ghế.
 
 ## Tích hợp trang nghiệp vụ
 
@@ -83,14 +91,14 @@ npm.cmd test --workspace=apps/web
 npm.cmd run build --workspace=apps/web
 ```
 
-Hiện có 47 test web, kiểm tra định dạng, khởi động ứng dụng,
-điều hướng, layout, trang 404 và xử lý lỗi.
+Hiện có 48 test web, kiểm tra định dạng, khởi động ứng dụng,
+điều hướng, logo về trang chủ, layout, trang 404 và xử lý lỗi.
 
 Môi trường test giữ AbortController/AbortSignal của Node để tương thích
-với native Request khi dùng Vitest 3 và jsdom trên Node mới.
-Cấu hình này chỉ áp dụng cho test.
+với native Request khi dùng jsdom trên Node mới. Vitest 5 lấy môi trường có sẵn
+qua `vitest/runtime`; cấu hình này chỉ áp dụng cho test.
 
-Lint, test web và build đã chạy thành công trên Node 26.7.0.
+Lint, 48 test web với Vitest 5.1.2 và build đã chạy thành công trên Node 26.7.0.
 Chưa xác minh trên Node 22.
 
 Người thực hiện đã kiểm tra thủ công layout ở kích thước

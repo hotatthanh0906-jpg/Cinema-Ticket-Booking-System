@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  formatVnd,
-  formatDate,
-  formatTime,
-  formatDateTime,
-} from '@/lib/format';
+import { formatVnd, formatDate, formatTime, formatDateTime } from '@/lib/format';
 
 const UTC_TIME = '2026-12-20T12:30:00Z';
 
@@ -60,15 +55,12 @@ describe.each([
   ['formatTime', formatTime],
   ['formatDateTime', formatDateTime],
 ])('%s với dữ liệu không hợp lệ', (_name, format) => {
-  it.each([
-    null,
-    undefined,
-    '',
-    'not-a-date',
-    new Date('invalid'),
-  ])('trả dấu gạch ngang cho %s', (value) => {
-    expect(format(value)).toBe('—');
-  });
+  it.each([null, undefined, '', 'not-a-date', new Date('invalid')])(
+    'trả dấu gạch ngang cho %s',
+    (value) => {
+      expect(format(value)).toBe('—');
+    },
+  );
 });
 
 it('nhận Date và giữ nguyên thời điểm đầu vào', () => {
