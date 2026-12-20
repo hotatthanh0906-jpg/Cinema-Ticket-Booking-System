@@ -21,7 +21,8 @@ browser smoke test; dùng Chromium DevTools Protocol và các module có sẵn c
 - [x] Thiếu tính năng trình duyệt dùng fallback trong tab, giới hạn được ghi ở README.
 - [x] Build production thành công.
 - [x] Lint repository và `git diff --check` sạch.
-- [x] `npm.cmd test`: 188 test pass trên toàn repository (169 web + 19 test nền).
+- [x] Sau khi đồng bộ nền 5.1: 221 test pass với Vitest 5.1.2 trên toàn bộ workspace
+      khi loại test tích hợp PostgreSQL, gồm 169 test web và 52 test ngoài web.
       Các biến môi trường test chỉ được đặt trong process bằng giá trị giả.
 
 Browser smoke thực hiện trong profile tạm với API giả, cùng origin:
@@ -69,14 +70,15 @@ Không cần mở server dev riêng; không dùng profile Edge hiện có của 
 - [ ] Luồng tài khoản thật, quyền và route guard khi các task tương ứng hoàn thành.
 
 Các test hiện tại không thay thế kiểm thử CSDL thật, gửi email hay E2E nghiệp vụ.
-Các workspace backend hiện dùng test nền có mock DB; không chạy migrate/reset DB
-để kiểm tra task FE này.
+Test nền backend có mock DB; test migration PostgreSQL đã được main bổ sung được
+loại khỏi lần chạy cục bộ này. Không chạy migrate/reset DB để kiểm tra task FE.
 
-## Trước commit
+## Trình tự PR
 
-Task 5.2 nằm trên `feature/5.2-api-client`, dựa trên commit khung 5.1. Chưa commit
-hoặc push các thay đổi 5.2. Di chuyển logo ở `src/assets/images/` và file kế hoạch
-của người dùng được giữ nguyên; cần chọn đúng file khi tạo commit của từng task.
+Task 5.2 nằm trên `feature/5.2-api-client`, đã nhận nền 5.1 và Vitest 5.1.2.
+PR 5.1 (#12) đang chờ review nên PR 5.2 tạm dùng đích `feature/5.1-web-shell` để
+review riêng diff API. Đợi #12 merge, chuyển đích PR 5.2 sang `main`, đồng bộ nền
+và xác nhận CI trên commit cuối trước khi merge 5.2.
 
-Sau khi sửa UI 5.1 theo kế hoạch nhánh đã thống nhất, chạy lại lint/test/build cho
-phần thay đổi, đồng bộ các nhánh và tạo PR riêng cho mỗi task.
+CI hiện chỉ tự chạy trên PR đích `main`; chưa có kết quả CI cho PR phụ thuộc này.
+File kế hoạch cá nhân của người dùng ở root được giữ nguyên, không đưa vào commit.

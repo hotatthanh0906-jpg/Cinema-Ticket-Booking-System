@@ -124,9 +124,7 @@ describe('Làm mới access token', () => {
           { status: 401 },
         ),
       )
-      .mockResolvedValueOnce(
-        Response.json({ data: { accessToken: 'test-only-new-token' } }),
-      )
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-new-token' } }))
       .mockResolvedValueOnce(Response.json({ data: { id: 'test-user' } }));
 
     await expect(apiFetch('/users/me')).resolves.toEqual({
@@ -139,10 +137,8 @@ describe('Làm mới access token', () => {
       '/api/v1/users/me',
     ]);
 
-    expect(fetch.mock.calls[0][1].headers.get('Authorization'))
-      .toBe('Bearer test-only-old-token');
-    expect(fetch.mock.calls[2][1].headers.get('Authorization'))
-      .toBe('Bearer test-only-new-token');
+    expect(fetch.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer test-only-old-token');
+    expect(fetch.mock.calls[2][1].headers.get('Authorization')).toBe('Bearer test-only-new-token');
   });
 
   it('dừng và xóa token nếu lần thử lại vẫn bị từ chối', async () => {
@@ -156,9 +152,7 @@ describe('Làm mới access token', () => {
 
     fetch
       .mockResolvedValueOnce(unauthorized())
-      .mockResolvedValueOnce(
-        Response.json({ data: { accessToken: 'test-only-new-token' } }),
-      )
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-new-token' } }))
       .mockResolvedValueOnce(unauthorized());
 
     await expect(apiFetch('/users/me')).rejects.toMatchObject({
@@ -237,9 +231,7 @@ describe('Làm mới access token', () => {
           { status: 401 },
         ),
       )
-      .mockResolvedValueOnce(
-        Response.json({ data: { accessToken: 'test-only-new-token' } }),
-      )
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-new-token' } }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
     await expect(
@@ -261,7 +253,6 @@ describe('Làm mới access token', () => {
     expect(retriedRequest.method).toBe('POST');
     expect(retriedRequest.body).toBe(firstRequest.body);
     expect(JSON.parse(retriedRequest.body)).toEqual(json);
-    expect(retriedRequest.headers.get('Authorization'))
-      .toBe('Bearer test-only-new-token');
+    expect(retriedRequest.headers.get('Authorization')).toBe('Bearer test-only-new-token');
   });
 });

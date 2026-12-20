@@ -4,18 +4,15 @@ import { readAuthSyncState } from '@/lib/auth-sync-state';
 function matchesState(result, state) {
   return Boolean(
     state &&
-      state.refreshId !== null &&
-      result?.sessionId === state.sessionId &&
-      result?.refreshId === state.refreshId,
+    state.refreshId !== null &&
+    result?.sessionId === state.sessionId &&
+    result?.refreshId === state.refreshId,
   );
 }
 
 function isRefreshResult(result) {
   if (result?.ok === true) {
-    return (
-      typeof result.accessToken === 'string' &&
-      result.accessToken.trim() !== ''
-    );
+    return typeof result.accessToken === 'string' && result.accessToken.trim() !== '';
   }
 
   const error = result?.error;
@@ -29,9 +26,7 @@ function isRefreshResult(result) {
     typeof error.message === 'string' &&
     Array.isArray(error.details) &&
     error.details.every(
-      (detail) =>
-        typeof detail?.field === 'string' &&
-        typeof detail?.message === 'string',
+      (detail) => typeof detail?.field === 'string' && typeof detail?.message === 'string',
     ) &&
     (error.requestId === null || typeof error.requestId === 'string')
   );
@@ -127,11 +122,7 @@ export function createRefreshExchange({
     supported: channel.supported,
 
     publishResult(result) {
-      if (
-        closed ||
-        !matchesState(result, currentState()) ||
-        !isRefreshResult(result)
-      ) {
+      if (closed || !matchesState(result, currentState()) || !isRefreshResult(result)) {
         return;
       }
 

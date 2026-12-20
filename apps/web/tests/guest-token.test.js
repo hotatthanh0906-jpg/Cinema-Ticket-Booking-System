@@ -1,16 +1,5 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
-import {
-  getGuestToken,
-  setGuestToken,
-  clearGuestToken,
-} from '@/lib/guest-token';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getGuestToken, setGuestToken, clearGuestToken } from '@/lib/guest-token';
 
 const OTHER_KEY = 'test-only-other-feature';
 
@@ -52,14 +41,7 @@ describe('Lưu guest token trong sessionStorage', () => {
     expect(sessionStorage.getItem(OTHER_KEY)).toBe('keep-me');
   });
 
-  it.each([
-    null,
-    undefined,
-    '',
-    '   ',
-    123,
-    {},
-  ])('từ chối giá trị không hợp lệ: %j', (value) => {
+  it.each([null, undefined, '', '   ', 123, {}])('từ chối giá trị không hợp lệ: %j', (value) => {
     setGuestToken('test-only-guest-a');
 
     expect(() => setGuestToken(value)).toThrow(TypeError);
@@ -80,7 +62,6 @@ describe('Lưu guest token trong sessionStorage', () => {
       throw new DOMException('Storage bị chặn.', 'SecurityError');
     });
 
-    expect(() => setGuestToken('test-only-guest-a'))
-      .toThrow('Storage bị chặn.');
+    expect(() => setGuestToken('test-only-guest-a')).toThrow('Storage bị chặn.');
   });
 });

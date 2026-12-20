@@ -178,11 +178,17 @@ sau khi chạy. Script không thêm thư viện, không đọc `.env`, không k�
 Nếu không tìm được Edge/Chromium, đặt `CHROME_PATH` tới executable của trình duyệt.
 
 Môi trường test giữ AbortController/AbortSignal của Node để tương thích
-với native Request khi dùng Vitest 3 và jsdom trên Node mới.
+với native Request khi dùng jsdom trên Node mới. Vitest 5 lấy môi trường có sẵn
+qua `vitest/runtime`; storage trong test dùng cùng realm với lớp Storage của jsdom.
 Cấu hình này chỉ áp dụng cho test.
 
-Lint, test web, build và 12 tình huống browser smoke đã chạy thành công trên
-Node 26.7.0 / Windows / Edge. Chưa xác minh trên Node 22.
+Lint, format, 169 test web với Vitest 5.1.2, build và 12 tình huống browser smoke
+đã chạy thành công trên Node 26.7.0 / Windows / Edge. Toàn bộ workspace có 221
+test pass khi loại test tích hợp PostgreSQL. Chưa xác minh nhánh 5.2 trên Node 22.
+
+PR 5.2 dùng nhánh đích `feature/5.1-web-shell` trong khi PR 5.1 (#12) chờ review.
+Workflow CI hiện chỉ chạy cho đích `main`, vì vậy cần chuyển PR 5.2 sang `main`
+sau khi #12 merge và xác nhận CI trên commit cuối trước khi merge 5.2.
 
 Browser smoke kiểm tra dark mode, font, logo và tràn ngang ở 360×800, 768×800,
 1280×800 cho cả layout khách hàng và quản trị; ảnh chụp lưu tại `test-results/`

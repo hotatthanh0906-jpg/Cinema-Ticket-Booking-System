@@ -187,9 +187,7 @@ describe('QueryClientProvider trong ứng dụng', () => {
 
     fetch
       .mockResolvedValueOnce(Response.json(movies))
-      .mockResolvedValueOnce(
-        Response.json({ data: { accessToken: 'test-only-refreshed-token' } }),
-      );
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-refreshed-token' } }));
 
     const client = renderQueryPage();
 
@@ -223,10 +221,7 @@ describe('QueryClientProvider trong ứng dụng', () => {
 
         let code = 'UNAUTHENTICATED';
 
-        if (
-          url !== '/api/v1/auth/refresh' &&
-          options.headers.has('Authorization')
-        ) {
+        if (url !== '/api/v1/auth/refresh' && options.headers.has('Authorization')) {
           code = 'TOKEN_EXPIRED';
         }
 

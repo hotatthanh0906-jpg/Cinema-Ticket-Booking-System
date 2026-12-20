@@ -67,9 +67,7 @@ it('khởi động, kiểm tra phiên khách và điều hướng giữa các tr
     }),
   ).not.toBeNull();
 
-  expect(
-    screen.getByRole('navigation', { name: 'Điều hướng chính' }),
-  ).not.toBeNull();
+  expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
 
   expect(screen.queryByRole('alert')).toBeNull();
 
@@ -82,9 +80,7 @@ it('khởi động, kiểm tra phiên khách và điều hướng giữa các tr
       fireEvent.click(screen.getByRole('link', { name: label, exact: true }));
     });
 
-    expect(
-      await screen.findByRole('heading', { level: 1, name: label }),
-    ).not.toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: label })).not.toBeNull();
 
     expect(window.location.pathname).toBe(path);
   }

@@ -17,9 +17,7 @@ export class ApiError extends Error {
 }
 
 function nonEmptyString(value) {
-  return typeof value === 'string' && value.trim() !== ''
-    ? value
-    : null;
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
 export function toApiError(response, payload) {
@@ -27,11 +25,10 @@ export function toApiError(response, payload) {
 
   const details = Array.isArray(error?.details)
     ? error.details
-      .filter((detail) => (
-        typeof detail?.field === 'string'
-        && typeof detail?.message === 'string'
-      ))
-      .map(({ field, message }) => ({ field, message }))
+        .filter(
+          (detail) => typeof detail?.field === 'string' && typeof detail?.message === 'string',
+        )
+        .map(({ field, message }) => ({ field, message }))
     : [];
 
   return new ApiError({
@@ -39,7 +36,7 @@ export function toApiError(response, payload) {
     code: nonEmptyString(error?.code),
     message: nonEmptyString(error?.message) ?? undefined,
     details,
-    requestId: nonEmptyString(error?.requestId)
-      ?? nonEmptyString(response.headers.get('X-Request-Id')),
+    requestId:
+      nonEmptyString(error?.requestId) ?? nonEmptyString(response.headers.get('X-Request-Id')),
   });
 }

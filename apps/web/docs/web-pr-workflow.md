@@ -1,5 +1,12 @@
 # Commit và mở PR cho task 5.1 / 5.2
 
+> Cập nhật ngày 21/12/2026: PR 5.1 #12 đã mở, CI xanh và đang chờ review. Theo yêu
+> cầu tiếp tục công việc, 5.2 được mở dưới dạng PR phụ thuộc, đích
+> `feature/5.1-web-shell`. Phần hướng dẫn tạo 5.2 thẳng vào main dưới đây là lộ
+> trình sau khi #12 merge. Khi đó đổi base sang main và xác nhận CI trên commit
+> cuối; workflow hiện chưa chạy cho đích feature. Xem `task-5.2-checklist.md` để
+> biết kết quả kiểm tra hiện tại (Vitest 5.1.2 và 221 test ngoài tích hợp DB).
+
 ## Kết quả kiểm tra GitHub ngày 20/12/2026
 
 - `origin/main`: `2f2ee34f3f90f8f9251f0c3866607cee5910f117`.

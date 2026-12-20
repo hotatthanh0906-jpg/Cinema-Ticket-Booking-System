@@ -8,9 +8,7 @@ describe('Chuyển response lỗi thành ApiError', () => {
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Dữ liệu không hợp lệ.',
-        details: [
-          { field: 'email', message: 'Email không đúng định dạng.' },
-        ],
+        details: [{ field: 'email', message: 'Email không đúng định dạng.' }],
         requestId: 'test-request-body',
       },
     };
@@ -98,18 +96,14 @@ describe('Chuyển response lỗi thành ApiError', () => {
       },
     });
 
-    expect(error.details).toEqual([
-      { field: 'email', message: 'Email không hợp lệ.' },
-    ]);
+    expect(error.details).toEqual([{ field: 'email', message: 'Email không hợp lệ.' }]);
   });
 
   it('không sửa dữ liệu gốc khi thay đổi details của lỗi', () => {
     const response = new Response(null, { status: 422 });
     const payload = {
       error: {
-        details: [
-          { field: 'email', message: 'Thông báo gốc.' },
-        ],
+        details: [{ field: 'email', message: 'Thông báo gốc.' }],
       },
     };
 

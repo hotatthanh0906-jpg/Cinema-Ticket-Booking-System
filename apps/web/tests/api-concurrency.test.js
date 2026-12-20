@@ -56,19 +56,11 @@ describe('Các request cùng cần refresh', () => {
       return Response.json({ data: { id: 'test-user' } });
     });
 
-    const results = await Promise.all([
-      apiFetch('/users/me'),
-      apiFetch('/users/me'),
-    ]);
+    const results = await Promise.all([apiFetch('/users/me'), apiFetch('/users/me')]);
 
-    expect(results).toEqual([
-      { data: { id: 'test-user' } },
-      { data: { id: 'test-user' } },
-    ]);
+    expect(results).toEqual([{ data: { id: 'test-user' } }, { data: { id: 'test-user' } }]);
 
-    const refreshCalls = fetch.mock.calls.filter(
-      ([url]) => url === '/api/v1/auth/refresh',
-    );
+    const refreshCalls = fetch.mock.calls.filter(([url]) => url === '/api/v1/auth/refresh');
 
     expect(refreshCalls).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(5);
@@ -123,9 +115,7 @@ describe('Các request cùng cần refresh', () => {
 
     expect(getAccessToken()).toBe('test-only-new-token');
 
-    const refreshCalls = fetch.mock.calls.filter(
-      ([url]) => url === '/api/v1/auth/refresh',
-    );
+    const refreshCalls = fetch.mock.calls.filter(([url]) => url === '/api/v1/auth/refresh');
 
     expect(refreshCalls).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(4);

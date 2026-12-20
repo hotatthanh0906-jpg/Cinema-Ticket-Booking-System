@@ -1,16 +1,5 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
-import {
-  getAccessToken,
-  setAccessToken,
-  clearAccessToken,
-} from '@/lib/auth';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAccessToken, setAccessToken, clearAccessToken } from '@/lib/auth';
 
 beforeEach(() => {
   clearAccessToken();
@@ -46,14 +35,7 @@ describe('Lưu access token trong bộ nhớ', () => {
     expect(getAccessToken()).toBeNull();
   });
 
-  it.each([
-    null,
-    undefined,
-    '',
-    '   ',
-    123,
-    {},
-  ])('từ chối giá trị không hợp lệ: %j', (value) => {
+  it.each([null, undefined, '', '   ', 123, {}])('từ chối giá trị không hợp lệ: %j', (value) => {
     setAccessToken('test-only-token-a');
 
     expect(() => setAccessToken(value)).toThrow(TypeError);

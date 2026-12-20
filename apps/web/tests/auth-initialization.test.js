@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeAuth } from '@/lib/api';
-import {
-  getAccessToken,
-  getAuthVersion,
-  setAccessToken,
-  clearAccessToken,
-} from '@/lib/auth';
+import { getAccessToken, getAuthVersion, setAccessToken, clearAccessToken } from '@/lib/auth';
 import { clearGuestToken } from '@/lib/guest-token';
 
 beforeEach(() => {
@@ -81,9 +76,7 @@ describe('Khởi tạo phiên đăng nhập', () => {
   it('báo lỗi mạng và cho phép khởi tạo lại', async () => {
     fetch
       .mockRejectedValueOnce(new TypeError('test-only-network-error'))
-      .mockResolvedValueOnce(
-        Response.json({ data: { accessToken: 'test-only-recovered-token' } }),
-      );
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-recovered-token' } }));
 
     await expect(initializeAuth()).rejects.toMatchObject({
       name: 'ApiError',
@@ -109,9 +102,7 @@ describe('Khởi tạo phiên đăng nhập', () => {
 
     clearAccessToken();
 
-    finishRequest(
-      Response.json({ data: { accessToken: 'test-only-stale-token' } }),
-    );
+    finishRequest(Response.json({ data: { accessToken: 'test-only-stale-token' } }));
 
     await expect(pending).rejects.toMatchObject({
       name: 'AbortError',

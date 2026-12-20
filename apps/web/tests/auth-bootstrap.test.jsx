@@ -1,12 +1,5 @@
 import { createElement, StrictMode } from 'react';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AuthBootstrap from '@/app/auth-bootstrap.jsx';
 import { getAccessToken, clearAccessToken } from '@/lib/auth';
@@ -61,8 +54,7 @@ describe('Khôi phục phiên khi mở ứng dụng', () => {
 
     renderBootstrap();
 
-    expect(screen.getByRole('status').textContent)
-      .toBe('Đang khôi phục phiên…');
+    expect(screen.getByRole('status').textContent).toBe('Đang khôi phục phiên…');
     expect(screen.queryByText('Ứng dụng')).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
 

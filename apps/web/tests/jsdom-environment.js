@@ -1,4 +1,4 @@
-import { builtinEnvironments } from 'vitest/environments';
+import { builtinEnvironments } from 'vitest/runtime';
 
 export default {
   ...builtinEnvironments.jsdom,
@@ -18,7 +18,7 @@ export default {
     testGlobal.AbortController = NativeAbortController;
     testGlobal.AbortSignal = NativeAbortSignal;
 
-    // Vitest 3 can retain Node's native storage alongside jsdom's Storage class.
+    // Keep Node's native storage separate from jsdom's Storage class.
     // Keep both storage objects in the same realm as their browser prototype.
     for (const name of storageNames) {
       Object.defineProperty(testGlobal, name, {

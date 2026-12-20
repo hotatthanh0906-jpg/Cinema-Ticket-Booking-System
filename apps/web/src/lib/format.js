@@ -34,9 +34,7 @@ function toDate(value) {
 }
 
 export function formatVnd(value) {
-  return Number.isSafeInteger(value)
-    ? vndFormatter.format(value)
-    : EMPTY_VALUE;
+  return Number.isSafeInteger(value) ? vndFormatter.format(value) : EMPTY_VALUE;
 }
 
 export function formatDate(value) {
@@ -54,7 +52,5 @@ export function formatTime(value) {
 export function formatDateTime(value) {
   const date = toDate(value);
 
-  return date
-    ? `${dateFormatter.format(date)} ${timeFormatter.format(date)}`
-    : EMPTY_VALUE;
+  return date ? `${dateFormatter.format(date)} ${timeFormatter.format(date)}` : EMPTY_VALUE;
 }
