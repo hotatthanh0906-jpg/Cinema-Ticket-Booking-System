@@ -109,6 +109,8 @@ Hai cụm rạp: **Cinema Quận 1** (TP.HCM) và **Cinema Cầu Giấy** (Hà N
 | Phòng 2 | Giống phòng 1 | 75 | 2D và 3D xen kẽ |
 | Phòng 3 (IMAX) | A–F thường (12 ghế/hàng), G–I VIP (12 ghế/hàng), J ghế đôi (6 ghế) | 114 | IMAX |
 
+`seat_number` (`number` trong API) là cột bắt đầu, tính từ 1. Các hàng mẫu không có lối đi. Ghế thường và VIP chiếm 1 cột, đánh số liên tiếp từ 1 đến 10 hoặc 12. Ghế đôi chiếm 2 cột liên tiếp (`col_span = 2`), nên hàng H của Phòng 1 và 2 có số 1, 3, 5, 7, 9 và hàng J của Phòng 3 có số 1, 3, 5, 7, 9, 11.
+
 ### Phim
 
 8 thể loại: Hành động, Hài, Tình cảm, Kinh dị, Hoạt hình, Khoa học viễn tưởng, Gia đình, Tâm lý. 12 phim với tên hư cấu (tránh dùng tên phim thật, ảnh poster dùng ảnh minh họa tự do hoặc ảnh giữ chỗ):
