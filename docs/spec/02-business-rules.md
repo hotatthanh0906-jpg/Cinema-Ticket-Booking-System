@@ -42,6 +42,8 @@
 - Mỗi lần giữ tối đa **8 ghế** và tối thiểu 1 ghế.
 - **Quy tắc ghế lẻ:** sau khi áp dụng lựa chọn mới, trong cùng một hàng không được xuất hiện khoảng trống đúng 1 ghế trống nằm giữa hai ghế không trống, hoặc giữa lối đi/tường và một ghế không trống, nếu khoảng trống đó do lựa chọn mới tạo ra. “Không trống” gồm đã bán, đang giữ và vừa chọn. Khoảng trống 1 ghế đã có sẵn từ trước thì không tính lỗi. Vi phạm trả 422 `INVALID_SEAT_SELECTION`.
 - Ví dụ trong hàng 10 ghế, ghế 1 đến 2 và 5 đến 10 đã không trống: chọn ghế 3 để lại ghế 4 lẻ nên bị từ chối; chọn ghế 3 và 4 thì hợp lệ.
+- Ngoại lệ: ghế đôi (`colSpan = 2`) bán nguyên cặp nên không bị coi là ghế lẻ. Một ghế đôi còn trống nằm giữa hai ghế không trống, hoặc giữa tường hay lối đi và một ghế không trống, vẫn hợp lệ. Quy tắc ghế lẻ chỉ áp dụng cho khoảng trống đúng 1 ghế đơn (`colSpan = 1`).
+- Ví dụ: hàng H của Phòng 1 có 5 ghế đôi (H1, H3, H5, H7, H9); nếu H1 đã bán, chọn H5 để trống H3 vẫn hợp lệ.
 - Hàm kiểm tra quy tắc là hàm thuần khiết đặt trong `packages/shared` để FE tô cảnh báo ngay và BE kiểm tra lại. BE luôn là nơi quyết định cuối cùng.
 
 ## 5. Giữ ghế

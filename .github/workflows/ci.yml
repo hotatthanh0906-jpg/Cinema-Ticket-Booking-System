@@ -1,0 +1,209 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-test:
+    name: Lint, Format, Build & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Check Prettier formatting
+        run: npm run format:check
+
+      - name: Build front-end (Vite)
+        run: npm run build
+
+      - name: Security audit (high & critical)
+        run: npm audit --audit-level=high
+
+  postgres-smoke:
+    name: PostgreSQL Migrate, Seed, Test & Coverage
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cinema_admin
+          POSTGRES_PASSWORD: ci_admin_password
+          POSTGRES_DB: cinema_core
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cinema_admin -d cinema_core"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DB_SCHEMA: public
+      DB_SSL: 'false'
+      DB_POOL_MAX: '5'
+      STATEMENT_TIMEOUT_MS: '5000'
+      CORE_DB_PASSWORD: ci_core_password
+      PAYMENT_DB_PASSWORD: ci_payment_password
+      DATABASE_URL: postgres://core_app:ci_core_password@127.0.0.1:5432/cinema_core
+      TEST_DATABASE_URL: postgres://core_app:ci_core_password@127.0.0.1:5432/cinema_core_test
+      PAYMENT_DATABASE_URL: postgres://payment_app:ci_payment_password@127.0.0.1:5432/cinema_payment
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure psql client is installed
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+
+      - name: Initialize databases, roles, and extensions
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: cinema_admin
+          PGPASSWORD: ci_admin_password
+          PGDATABASE: cinema_core
+        run: |
+          psql -v ON_ERROR_STOP=1 \
+            -v core_pass="$CORE_DB_PASSWORD" \
+            -v payment_pass="$PAYMENT_DB_PASSWORD" <<'EOSQL'
+          SELECT format('CREATE ROLE core_app LOGIN PASSWORD %L', :'core_pass')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'core_app')\gexec
+
+          SELECT format('CREATE ROLE payment_app LOGIN PASSWORD %L', :'payment_pass')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'payment_app')\gexec
+
+          ALTER ROLE core_app SET statement_timeout = '5s';
+          ALTER ROLE payment_app SET statement_timeout = '5s';
+
+          SELECT 'CREATE DATABASE cinema_payment'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'cinema_payment')\gexec
+
+          SELECT 'CREATE DATABASE cinema_core_test'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'cinema_core_test')\gexec
+
+          REVOKE ALL ON DATABASE cinema_core FROM PUBLIC;
+          GRANT ALL PRIVILEGES ON DATABASE cinema_core TO core_app;
+
+          REVOKE ALL ON DATABASE cinema_core_test FROM PUBLIC;
+          GRANT ALL PRIVILEGES ON DATABASE cinema_core_test TO core_app;
+
+          REVOKE ALL ON DATABASE cinema_payment FROM PUBLIC;
+          GRANT ALL PRIVILEGES ON DATABASE cinema_payment TO payment_app;
+
+          \connect cinema_core
+          CREATE EXTENSION IF NOT EXISTS citext;
+          CREATE EXTENSION IF NOT EXISTS btree_gist;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE, CREATE ON SCHEMA public TO core_app;
+
+          \connect cinema_core_test
+          CREATE EXTENSION IF NOT EXISTS citext;
+          CREATE EXTENSION IF NOT EXISTS btree_gist;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE, CREATE ON SCHEMA public TO core_app;
+
+          \connect cinema_payment
+          CREATE EXTENSION IF NOT EXISTS citext;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE, CREATE ON SCHEMA public TO payment_app;
+          EOSQL
+
+      - name: Run API and Payment migrations
+        run: |
+          npm --workspace=services/api run migrate
+          DATABASE_URL="$PAYMENT_DATABASE_URL" npm --workspace=services/payment run migrate
+
+      - name: Run API seeds (idempotency check)
+        run: |
+          npm --workspace=services/api run seed
+          npm --workspace=services/api run seed
+
+      - name: Reset and re-migrate test database
+        run: npm run db:test:reset
+
+      - name: Run unit and integration tests across all workspaces
+        run: npm test
+
+      - name: Run API test coverage
+        run: npm run test:coverage
+
+      - name: Verify cross-database isolation
+        run: |
+          if PGPASSWORD="$CORE_DB_PASSWORD" psql -h 127.0.0.1 -U core_app -d cinema_payment -c "SELECT 1;" >/dev/null 2>&1; then
+            echo "ERROR: core_app must not be able to connect to cinema_payment"
+            exit 1
+          fi
+          echo "OK: core_app cannot access cinema_payment"
+
+  openapi:
+    name: OpenAPI Generate & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check and validate OpenAPI scripts if configured
+        run: |
+          HAS_GEN=$(node -e "const p=require('./package.json'); console.log(Boolean(p.scripts && p.scripts['openapi:generate']))")
+          HAS_LINT=$(node -e "const p=require('./package.json'); console.log(Boolean(p.scripts && p.scripts['openapi:lint']))")
+
+          if [ "$HAS_GEN" != "true" ] && [ "$HAS_LINT" != "true" ]; then
+            echo "::notice::OpenAPI scripts (openapi:generate / openapi:lint) are not configured yet; skipping check until OpenAPI setup is added."
+            exit 0
+          fi
+
+          if [ "$HAS_GEN" = "true" ]; then
+            npm run openapi:generate
+            git diff --exit-code
+          fi
+
+          if [ "$HAS_LINT" = "true" ]; then
+            npm run openapi:lint
+          fi

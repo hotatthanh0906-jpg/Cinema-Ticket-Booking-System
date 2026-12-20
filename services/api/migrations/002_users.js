@@ -15,16 +15,16 @@ export async function up(knex) {
     table.text('full_name').notNullable();
     table.text('phone');
 
-    table.text('role').defaultTo('customer');
+    table.text('role').notNullable().defaultTo('customer');
     table.uuid('cinema_id').nullable().references('id').inTable('cinemas');
 
-    table.text('status');
-    table.integer('failed_login_count').defaultTo(0);
+    table.text('status').notNullable();
+    table.integer('failed_login_count').notNullable().defaultTo(0);
     table.timestamp('locked_until', { useTz: true });
     table.timestamp('email_verified_at', { useTz: true });
 
-    table.timestamp('created_at', { useTz: true }).defaultTo(knex.fn.now());
-    table.timestamp('updated_at', { useTz: true }).defaultTo(knex.fn.now());
+    table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
+    table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
     table.check(
       '?? IN (?, ?, ?, ?)',
@@ -49,16 +49,16 @@ export async function up(knex) {
   await knex.schema.createTable('user_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
-    table.uuid('user_id').references('id').inTable('users').onDelete('CASCADE');
+    table.uuid('user_id').notNullable().references('id').inTable('users').onDelete('CASCADE');
 
-    table.text('purpose');
+    table.text('purpose').notNullable();
     table.text('token_hash').notNullable().unique();
 
     table.timestamp('expires_at', { useTz: true }).notNullable();
     table.timestamp('used_at', { useTz: true });
 
-    table.timestamp('created_at', { useTz: true }).defaultTo(knex.fn.now());
-    table.timestamp('updated_at', { useTz: true }).defaultTo(knex.fn.now());
+    table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
+    table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
     table.check(
       '?? IN (?, ?)',
@@ -71,7 +71,7 @@ export async function up(knex) {
   await knex.schema.createTable('refresh_tokens', (table) => {
     table.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
 
-    table.uuid('user_id').references('id').inTable('users').onDelete('CASCADE');
+    table.uuid('user_id').notNullable().references('id').inTable('users').onDelete('CASCADE');
     table.uuid('family_id').notNullable();
 
     table.text('token_hash').notNullable().unique();
@@ -82,8 +82,8 @@ export async function up(knex) {
     table.text('created_ip');
     table.text('user_agent');
 
-    table.timestamp('created_at', { useTz: true }).defaultTo(knex.fn.now());
-    table.timestamp('updated_at', { useTz: true }).defaultTo(knex.fn.now());
+    table.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
+    table.timestamp('updated_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
 
     table.index('family_id');
     table.index('user_id');

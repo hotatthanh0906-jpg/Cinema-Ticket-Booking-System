@@ -2,7 +2,7 @@
 
 Hai CSDL PostgreSQL 17: `cinema_core` (dịch vụ lõi) và `cinema_payment` (dịch vụ thanh toán). Notification không có CSDL. Mỗi service chỉ có quyền trên CSDL của chính nó. Trên máy (Docker Compose) là hai database riêng; trên Render gói free chỉ có một database, nên bản cloud dùng một database với hai schema \`core\` và \`payment\` kèm role riêng (mục 7). Schema dưới đây là bản thiết kế chốt cho migration Knex; viết dạng SQL rút gọn để dễ đọc, khi viết migration thì chuyển sang Knex. Người nhận mục 8.2 dùng tab này để vẽ ERD cho báo cáo.
 
-Quy ước: khóa chính `id uuid default gen_random_uuid()`, các cột `created_at`, `updated_at` kiểu `timestamptz default now()` (không ghi lại ở từng bảng cho gọn), enum viết bằng `text` + `CHECK`.
+Quy ước: khóa chính `id uuid default gen_random_uuid()`, các cột `created_at`, `updated_at` kiểu `timestamptz NOT NULL default now()` (không ghi lại ở từng bảng cho gọn), enum viết bằng `text` + `CHECK`.
 
 ## 1. Tiện ích mở rộng (extension)
 
@@ -19,24 +19,32 @@ Tìm không dấu: lưu thêm cột `title_search` (chữ thường, đã bỏ d
 ### Tài khoản
 
 ```sql
-cinemas      (id, name UNIQUE, address, city, phone)
+cinemas      (id, name UNIQUE NOT NULL, address, city, phone)
 
 users        (id, email citext UNIQUE NOT NULL, password_hash NOT NULL, full_name NOT NULL, phone,
-              role text CHECK (role IN ('customer','staff','manager','admin')) DEFAULT 'customer',
+              role text NOT NULL CHECK (role IN ('customer','staff','manager','admin')) DEFAULT 'customer',
               cinema_id REFERENCES cinemas NULL,
-              status text CHECK (status IN ('pending_verification','active','locked')),
-              failed_login_count int DEFAULT 0, locked_until timestamptz, email_verified_at timestamptz,
+              status text NOT NULL CHECK (status IN ('pending_verification','active','locked')),
+              failed_login_count int NOT NULL DEFAULT 0, locked_until timestamptz, email_verified_at timestamptz,
               CHECK ((role IN ('staff','manager')) = (cinema_id IS NOT NULL)))
 
-user_tokens  (id, user_id REFERENCES users ON DELETE CASCADE,
-              purpose text CHECK (purpose IN ('email_verification','password_reset')),
+user_tokens  (id, user_id NOT NULL REFERENCES users ON DELETE CASCADE,
+              purpose text NOT NULL CHECK (purpose IN ('email_verification','password_reset')),
               token_hash UNIQUE NOT NULL, expires_at NOT NULL, used_at)
 
-refresh_tokens (id, user_id REFERENCES users ON DELETE CASCADE, family_id uuid NOT NULL,
+refresh_tokens (id, user_id NOT NULL REFERENCES users ON DELETE CASCADE, family_id uuid NOT NULL,
               token_hash UNIQUE NOT NULL, expires_at NOT NULL, revoked_at, replaced_by uuid,
               created_ip, user_agent)
 -- chỉ mục: refresh_tokens(family_id), refresh_tokens(user_id)
 ```
+
+Trong nhóm tài khoản, các cột bắt buộc được ghi `NOT NULL` rõ như trên. `role`
+mặc định `customer`, `failed_login_count` mặc định 0; khi tạo tài khoản phải truyền
+`status` (đăng ký công khai dùng `pending_verification` theo quy tắc nghiệp vụ).
+`phone`, `cinema_id`, `locked_until`, `email_verified_at`, `used_at`, `revoked_at`,
+`replaced_by`, `created_ip`, `user_agent` cho phép NULL theo từng bảng. Mọi bảng
+vẫn có `created_at`, `updated_at NOT NULL DEFAULT now()` theo quy ước đầu tài liệu.
+Không suy diễn quy ước NULL của nhóm này sang các bảng thuộc mảng khác.
 
 ### Danh mục
 
