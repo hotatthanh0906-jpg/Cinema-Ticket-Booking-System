@@ -15,13 +15,8 @@ concurrency:
 
 jobs:
   quality-and-test:
-    name: Lint, Format, Test, Coverage, Build & Audit
+    name: Lint, Format, Build & Audit
     runs-on: ubuntu-latest
-    env:
-      NODE_ENV: test
-      DATABASE_URL: postgres://ci_user:ci_pass@127.0.0.1:5432/cinema_core_test
-      TEST_DATABASE_URL: postgres://ci_user:ci_pass@127.0.0.1:5432/cinema_core_test
-      PAYMENT_DATABASE_URL: postgres://ci_payment:ci_pass@127.0.0.1:5432/cinema_payment
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,12 +36,6 @@ jobs:
       - name: Check Prettier formatting
         run: npm run format:check
 
-      - name: Run unit tests across all workspaces
-        run: npm test
-
-      - name: Run API test coverage
-        run: npm run test:coverage
-
       - name: Build front-end (Vite)
         run: npm run build
 
@@ -54,7 +43,7 @@ jobs:
         run: npm audit --audit-level=high
 
   postgres-smoke:
-    name: PostgreSQL Migrate, Seed & Isolation Smoke Test
+    name: PostgreSQL Migrate, Seed, Test & Coverage
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -169,6 +158,12 @@ jobs:
 
       - name: Reset and re-migrate test database
         run: npm run db:test:reset
+
+      - name: Run unit and integration tests across all workspaces
+        run: npm test
+
+      - name: Run API test coverage
+        run: npm run test:coverage
 
       - name: Verify cross-database isolation
         run: |
