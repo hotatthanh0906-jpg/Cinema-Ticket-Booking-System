@@ -45,6 +45,10 @@ Heading kế thừa Exo 2 đậm; tên phim có thể dùng `font-heading font-b
 
 ## Token màu dùng chung
 
+Thanh đầu trang khách hàng và quản trị có nút chuyển giao diện sáng/tối tạm thời.
+Lựa chọn giữ nguyên khi điều hướng trong SPA; tải lại trang sẽ trở về nền tối.
+Nút không lưu tùy chọn vào Web Storage hay thay đổi phiên đăng nhập.
+
 `src/styles.css` khai báo giá trị ở `:root` và `.dark`; khối `@theme inline`
 ánh xạ chúng thành class Tailwind. Dùng token theo ngữ nghĩa để SeatMap và các
 trang nghiệp vụ tự nhận màu của theme khi đổi giao diện:
