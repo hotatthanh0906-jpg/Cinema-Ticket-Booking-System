@@ -51,5 +51,8 @@ export default [
         ...globals.browser,
       },
     },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^[A-Z_]' }],
+    },
   },
 ];

@@ -9,6 +9,7 @@ Nền tảng đặt vé xem phim trực tuyến cho chuỗi rạp chiếu phim t
 - `services/payment`: Dịch vụ thanh toán giả lập & HMAC webhook (CSDL riêng `cinema_payment`)
 - `services/notification`: Dịch vụ gửi email xác thực & vé điện tử QR (Nodemailer, qrcode, Mailpit)
 - `packages/shared`: Schema zod 4, hằng số, hàm thuần khiết dùng chung FE/BE
+- [Auth — task 1.2: API, phụ thuộc và trạng thái tích hợp](services/api/src/modules/auth/README.md)
 
 ## Cài đặt và chạy cục bộ
 
@@ -52,3 +53,7 @@ Nền tảng đặt vé xem phim trực tuyến cho chuỗi rạp chiếu phim t
 - Nhánh: `feature/<mã-task>-<mô tả>` hoặc `chore/<mã-task>-<mô tả>`
 - Commit: `<type>(<mã-task>): <mô tả ngắn>`
 - Pull Request: Không đẩy trực tiếp vào `main`; cần ít nhất 1 người review và CI xanh trước khi merge.
+
+## Tài liệu module
+
+- [Khung ứng dụng web: chạy, cấu trúc, tích hợp trang và kiểm thử](apps/web/README.md)
