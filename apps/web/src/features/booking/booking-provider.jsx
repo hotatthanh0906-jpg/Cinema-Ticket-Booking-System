@@ -1,0 +1,281 @@
+/**
+ * Context Provider và hook `useBooking` điều phối luồng đặt vé (Flux: Context + useReducer).
+ *
+ * Hai quyết định thiết kế quan trọng:
+ * 1. KHÔNG tự hủy hold khi đổi lựa chọn ghế: phía server thay thế hold cũ bằng hold mới
+ *    trong cùng transaction; tự hủy trước sẽ tạo khoảng hở cho người khác giành ghế.
+ * 2. KHÔNG tự hủy hold khi Provider unmount: rời trang chọn ghế để sang checkout/thanh toán
+ *    không có nghĩa là người dùng bỏ ghế.
+ */
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from 'react';
+import {
+  bookingReducer,
+  bookingReset,
+  comboQuantitySet,
+  contactChanged,
+  createInitialState,
+  holdExpired,
+  holdFailed,
+  holdReleased,
+  holdRequested,
+  holdSucceeded,
+  seatsSelected,
+  selectHoldRemainingMs,
+  showtimeChanged,
+  stepAdvanced,
+  stepReturned,
+} from './booking-reducer.js';
+
+/**
+ * @typedef {Object} HoldResponse
+ * @property {string} holdId
+ * @property {string[]} seatIds
+ * @property {string} expiresAt
+ * @property {string} [guestToken]
+ */
+
+/**
+ * @typedef {Object} BookingApi
+ * @property {(params: { showtimeId: string | null, seatIds: string[] }) => Promise<HoldResponse>} createHold
+ * @property {(holdId: string) => Promise<unknown>} releaseHold
+ */
+
+/**
+ * @typedef {Object} GuestTokenStore
+ * @property {() => string | null} get
+ * @property {(token: string) => void} set
+ */
+
+const BookingContext = createContext(null);
+
+function releaseHoldBestEffort(bookingApi, holdId) {
+  if (!holdId) {
+    return Promise.resolve();
+  }
+  return Promise.resolve()
+    .then(() => bookingApi.releaseHold(holdId))
+    .catch(() => {
+      // Hủy giữ ghế kiểu cố gắng hết sức; không làm gián đoạn luồng đặt vé.
+    });
+}
+
+/**
+ * Provider quản lý trạng thái đặt vé và điều phối các thao tác giữ/nhả ghế.
+ *
+ * @param {Object} props
+ * @param {string | null} props.showtimeId
+ * @param {BookingApi} props.bookingApi
+ * @param {GuestTokenStore} props.guestTokenStore
+ * @param {() => number} [props.now]
+ * @param {import('react').ReactNode} props.children
+ */
+export function BookingProvider({
+  showtimeId,
+  bookingApi,
+  guestTokenStore,
+  now = Date.now,
+  children,
+}) {
+  const [state, rawDispatch] = useReducer(bookingReducer, null, () =>
+    createInitialState(showtimeId, guestTokenStore.get()),
+  );
+
+  const stateRef = useRef(state);
+  const bookingApiRef = useRef(bookingApi);
+  const guestTokenStoreRef = useRef(guestTokenStore);
+  const nowRef = useRef(now);
+  const requestIdRef = useRef(0);
+  const serverOffsetMsRef = useRef(0);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    bookingApiRef.current = bookingApi;
+  }, [bookingApi]);
+
+  useEffect(() => {
+    guestTokenStoreRef.current = guestTokenStore;
+  }, [guestTokenStore]);
+
+  useEffect(() => {
+    nowRef.current = now;
+  }, [now]);
+
+  const dispatch = useCallback((action) => {
+    // Cập nhật ref ngay để các lời gọi liên tiếp trong cùng tick thấy state mới nhất.
+    stateRef.current = bookingReducer(stateRef.current, action);
+    rawDispatch(action);
+  }, []);
+
+  useEffect(() => {
+    dispatch(showtimeChanged(showtimeId));
+  }, [showtimeId, dispatch]);
+
+  const selectSeats = useCallback(
+    (ids) => {
+      dispatch(seatsSelected(ids));
+    },
+    [dispatch],
+  );
+
+  const syncServerTime = useCallback((serverTimeIso) => {
+    if (typeof serverTimeIso !== 'string') {
+      return;
+    }
+    const serverMs = Date.parse(serverTimeIso);
+    if (!Number.isFinite(serverMs)) {
+      return;
+    }
+    serverOffsetMsRef.current = serverMs - nowRef.current();
+  }, []);
+
+  const getHoldRemainingMs = useCallback(() => {
+    return selectHoldRemainingMs(stateRef.current, nowRef.current());
+  }, []);
+
+  const requestHold = useCallback(async () => {
+    const current = stateRef.current;
+    if (current.selectedSeatIds.length === 0 || current.hold.status === 'requesting') {
+      return { ok: false };
+    }
+
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    const seatIds = [...current.selectedSeatIds];
+
+    dispatch(holdRequested({ requestId }));
+
+    try {
+      const result = await bookingApiRef.current.createHold({
+        showtimeId: current.showtimeId,
+        seatIds,
+      });
+
+      if (typeof result?.guestToken === 'string' && result.guestToken.length > 0) {
+        guestTokenStoreRef.current.set(result.guestToken);
+      }
+
+      const successAction = holdSucceeded({
+        requestId,
+        holdId: result.holdId,
+        seatIds: result.seatIds,
+        expiresAt: result.expiresAt,
+        serverOffsetMs: serverOffsetMsRef.current,
+        guestToken: result.guestToken,
+      });
+
+      const nextState = bookingReducer(stateRef.current, successAction);
+      if (nextState === stateRef.current) {
+        await releaseHoldBestEffort(bookingApiRef.current, result.holdId);
+        return { ok: false, stale: true };
+      }
+
+      dispatch(successAction);
+      return { ok: true };
+    } catch (error) {
+      const code =
+        typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'HOLD_FAILED';
+      const message =
+        typeof error?.message === 'string' && error.message.length > 0
+          ? error.message
+          : 'Không thể giữ ghế, vui lòng thử lại';
+      dispatch(holdFailed({ requestId, code, message }));
+      return { ok: false };
+    }
+  }, [dispatch]);
+
+  const releaseHold = useCallback(async () => {
+    const current = stateRef.current;
+    if (current.hold.status === 'active' && current.hold.holdId) {
+      await releaseHoldBestEffort(bookingApiRef.current, current.hold.holdId);
+      dispatch(holdReleased());
+      return;
+    }
+    dispatch(holdReleased());
+  }, [dispatch]);
+
+  const setComboQuantity = useCallback(
+    (comboId, quantity) => {
+      dispatch(comboQuantitySet({ comboId, quantity }));
+    },
+    [dispatch],
+  );
+
+  const updateContact = useCallback(
+    (partial) => {
+      dispatch(contactChanged(partial));
+    },
+    [dispatch],
+  );
+
+  const nextStep = useCallback(() => {
+    dispatch(stepAdvanced({ nowMs: nowRef.current() }));
+  }, [dispatch]);
+
+  const previousStep = useCallback(() => {
+    dispatch(stepReturned());
+  }, [dispatch]);
+
+  const expireHold = useCallback(() => {
+    dispatch(holdExpired());
+  }, [dispatch]);
+
+  const reset = useCallback(() => {
+    dispatch(bookingReset());
+  }, [dispatch]);
+
+  const value = useMemo(
+    () => ({
+      state,
+      selectSeats,
+      requestHold,
+      releaseHold,
+      setComboQuantity,
+      updateContact,
+      nextStep,
+      previousStep,
+      expireHold,
+      reset,
+      syncServerTime,
+      getHoldRemainingMs,
+    }),
+    [
+      state,
+      selectSeats,
+      requestHold,
+      releaseHold,
+      setComboQuantity,
+      updateContact,
+      nextStep,
+      previousStep,
+      expireHold,
+      reset,
+      syncServerTime,
+      getHoldRemainingMs,
+    ],
+  );
+
+  return <BookingContext.Provider value={value}>{children}</BookingContext.Provider>;
+}
+
+/**
+ * Lấy trạng thái và các hàm điều phối đặt vé từ `BookingProvider`.
+ */
+export function useBooking() {
+  const context = useContext(BookingContext);
+  if (!context) {
+    throw new Error('useBooking phải được dùng bên trong BookingProvider');
+  }
+  return context;
+}
