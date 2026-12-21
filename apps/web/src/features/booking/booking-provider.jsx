@@ -57,15 +57,27 @@ import {
 
 const BookingContext = createContext(null);
 
+function areSameSeatSets(a, b) {
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  if (setA.size !== b.length) return false;
+  for (const id of b) {
+    if (!setA.has(id)) return false;
+  }
+  return true;
+}
+
 function releaseHoldBestEffort(bookingApi, holdId) {
   if (!holdId) {
     return Promise.resolve();
   }
-  return Promise.resolve()
-    .then(() => bookingApi.releaseHold(holdId))
-    .catch(() => {
+  try {
+    return Promise.resolve(bookingApi.releaseHold(holdId)).catch(() => {
       // Hủy giữ ghế kiểu cố gắng hết sức; không làm gián đoạn luồng đặt vé.
     });
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 /**
@@ -89,16 +101,13 @@ export function BookingProvider({
     createInitialState(showtimeId, guestTokenStore.get()),
   );
 
+  // Mọi thay đổi state đều đi qua hàm `dispatch` bọc ngoài nên `stateRef.current` luôn đúng.
   const stateRef = useRef(state);
   const bookingApiRef = useRef(bookingApi);
   const guestTokenStoreRef = useRef(guestTokenStore);
   const nowRef = useRef(now);
   const requestIdRef = useRef(0);
   const serverOffsetMsRef = useRef(0);
-
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   useEffect(() => {
     bookingApiRef.current = bookingApi;
@@ -150,6 +159,15 @@ export function BookingProvider({
       return { ok: false };
     }
 
+    // Tái sử dụng hold còn hạn cho cùng tập ghế để tránh gia hạn bộ đếm và gọi API thừa.
+    if (
+      current.hold.status === 'active' &&
+      areSameSeatSets(current.hold.seatIds, current.selectedSeatIds) &&
+      selectHoldRemainingMs(current, nowRef.current()) > 0
+    ) {
+      return { ok: true, reused: true };
+    }
+
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     const seatIds = [...current.selectedSeatIds];
@@ -197,12 +215,11 @@ export function BookingProvider({
 
   const releaseHold = useCallback(async () => {
     const current = stateRef.current;
-    if (current.hold.status === 'active' && current.hold.holdId) {
-      await releaseHoldBestEffort(bookingApiRef.current, current.hold.holdId);
-      dispatch(holdReleased());
-      return;
-    }
+    const holdIdToRelease = current.hold.status === 'active' ? current.hold.holdId : null;
     dispatch(holdReleased());
+    if (holdIdToRelease) {
+      await releaseHoldBestEffort(bookingApiRef.current, holdIdToRelease);
+    }
   }, [dispatch]);
 
   const setComboQuantity = useCallback(

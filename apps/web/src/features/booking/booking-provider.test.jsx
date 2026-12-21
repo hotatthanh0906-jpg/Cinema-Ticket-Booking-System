@@ -407,4 +407,166 @@ describe('BookingProvider & useBooking', () => {
     expect(result.current.syncServerTime).toBe(initial.syncServerTime);
     expect(result.current.getHoldRemainingMs).toBe(initial.getHoldRemainingMs);
   });
+
+  it('15. releaseHold sets state to idle immediately while releaseHold API is still pending', async () => {
+    const deferred = createDeferred();
+    const { result, bookingApi } = renderBooking();
+    bookingApi.createHold.mockResolvedValueOnce({
+      holdId: 'hold-1',
+      seatIds: ['A1'],
+      expiresAt: '2026-12-20T12:10:00Z',
+    });
+    bookingApi.releaseHold.mockReturnValueOnce(deferred.promise);
+
+    act(() => {
+      result.current.selectSeats(['A1']);
+    });
+    await act(async () => {
+      await result.current.requestHold();
+    });
+    expect(result.current.state.hold.status).toBe('active');
+
+    let releasePromise;
+    act(() => {
+      releasePromise = result.current.releaseHold();
+    });
+
+    expect(result.current.state.hold.status).toBe('idle');
+    expect(result.current.state.step).toBe('seats');
+    expect(bookingApi.releaseHold).toHaveBeenCalledTimes(1);
+    expect(bookingApi.releaseHold).toHaveBeenCalledWith('hold-1');
+
+    await act(async () => {
+      deferred.resolve(undefined);
+      await releasePromise;
+    });
+  });
+
+  it('16. finishing a pending releaseHold does not overwrite a new active hold', async () => {
+    const releaseDeferred = createDeferred();
+    const { result, bookingApi } = renderBooking();
+    bookingApi.createHold
+      .mockResolvedValueOnce({
+        holdId: 'hold-old',
+        seatIds: ['A1'],
+        expiresAt: '2026-12-20T12:10:00Z',
+      })
+      .mockResolvedValueOnce({
+        holdId: 'hold-new',
+        seatIds: ['B2'],
+        expiresAt: '2026-12-20T12:12:00Z',
+      });
+    bookingApi.releaseHold.mockReturnValueOnce(releaseDeferred.promise);
+
+    act(() => {
+      result.current.selectSeats(['A1']);
+    });
+    await act(async () => {
+      await result.current.requestHold();
+    });
+
+    let releasePromise;
+    act(() => {
+      releasePromise = result.current.releaseHold();
+    });
+
+    act(() => {
+      result.current.selectSeats(['B2']);
+    });
+    await act(async () => {
+      await result.current.requestHold();
+    });
+    expect(result.current.state.hold.status).toBe('active');
+    expect(result.current.state.hold.holdId).toBe('hold-new');
+
+    await act(async () => {
+      releaseDeferred.resolve(undefined);
+      await releasePromise;
+    });
+
+    expect(result.current.state.hold.status).toBe('active');
+    expect(result.current.state.hold.holdId).toBe('hold-new');
+    expect(result.current.state.hold.seatIds).toEqual(['B2']);
+  });
+
+  it('17. requestHold reuses an active unexpired hold for the same seat set without calling API', async () => {
+    const { result, bookingApi } = renderBooking();
+    bookingApi.createHold.mockResolvedValueOnce({
+      holdId: 'hold-1',
+      seatIds: ['A1', 'A2'],
+      expiresAt: '2026-12-20T12:10:00Z',
+    });
+
+    act(() => {
+      result.current.selectSeats(['A1', 'A2']);
+    });
+    await act(async () => {
+      await result.current.requestHold();
+    });
+
+    act(() => {
+      result.current.selectSeats(['A2', 'A1']);
+    });
+
+    let secondOutcome;
+    await act(async () => {
+      secondOutcome = await result.current.requestHold();
+    });
+
+    expect(secondOutcome).toEqual({ ok: true, reused: true });
+    expect(bookingApi.createHold).toHaveBeenCalledTimes(1);
+    expect(result.current.state.hold.holdId).toBe('hold-1');
+  });
+
+  it('18. requestHold calls createHold again when active hold is expired or seats changed', async () => {
+    let currentTime = Date.parse('2026-12-20T12:00:00Z');
+    const now = () => currentTime;
+    const { result, bookingApi } = renderBooking({ now });
+
+    bookingApi.createHold
+      .mockResolvedValueOnce({
+        holdId: 'hold-1',
+        seatIds: ['A1'],
+        expiresAt: '2026-12-20T12:10:00Z',
+      })
+      .mockResolvedValueOnce({
+        holdId: 'hold-2',
+        seatIds: ['A1'],
+        expiresAt: '2026-12-20T12:20:00Z',
+      })
+      .mockResolvedValueOnce({
+        holdId: 'hold-3',
+        seatIds: ['A2'],
+        expiresAt: '2026-12-20T12:25:00Z',
+      });
+
+    act(() => {
+      result.current.selectSeats(['A1']);
+    });
+    await act(async () => {
+      await result.current.requestHold();
+    });
+
+    // Advance clock past expiration for the same seat set.
+    currentTime = Date.parse('2026-12-20T12:10:00Z');
+    let expiredOutcome;
+    await act(async () => {
+      expiredOutcome = await result.current.requestHold();
+    });
+    expect(expiredOutcome).toEqual({ ok: true });
+    expect(bookingApi.createHold).toHaveBeenCalledTimes(2);
+    expect(result.current.state.hold.holdId).toBe('hold-2');
+
+    // Change seat set while hold-2 is still active and unexpired.
+    act(() => {
+      result.current.selectSeats(['A2']);
+    });
+    let changedOutcome;
+    await act(async () => {
+      changedOutcome = await result.current.requestHold();
+    });
+    expect(changedOutcome).toEqual({ ok: true });
+    expect(bookingApi.createHold).toHaveBeenCalledTimes(3);
+    expect(result.current.state.hold.holdId).toBe('hold-3');
+  });
 });
