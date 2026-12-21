@@ -247,6 +247,7 @@ export function bookingReducer(state, action) {
           ...state.hold,
           status: 'requesting',
           requestId,
+          seatIds: [...state.selectedSeatIds],
         },
         holdError: null,
       };

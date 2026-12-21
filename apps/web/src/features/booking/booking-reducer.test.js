@@ -52,20 +52,12 @@ function makeActiveHoldState(overrides = {}) {
   });
 }
 
-function makeRequestingHoldState(overrides = {}) {
-  return deepFreeze({
-    ...createInitialState('st-1'),
-    selectedSeatIds: ['A1', 'A2'],
-    hold: {
-      status: 'requesting',
-      requestId: 'req-1',
-      holdId: null,
-      seatIds: ['A1', 'A2'],
-      expiresAt: null,
-      serverOffsetMs: 0,
-    },
-    ...overrides,
-  });
+function run(initialState, ...actions) {
+  return actions.reduce((state, action) => bookingReducer(deepFreeze(state), action), initialState);
+}
+
+function makeRequestingHoldState({ seatIds = ['A1', 'A2'], requestId = 'req-1' } = {}) {
+  return run(createInitialState('st-1'), seatsSelected(seatIds), holdRequested({ requestId }));
 }
 
 describe('bookingReducer và selectors', () => {
@@ -124,17 +116,7 @@ describe('bookingReducer và selectors', () => {
   });
 
   it('5. đổi tập ghế khi hold đang requesting đưa hold về idle và xóa requestId', () => {
-    const state = makeRequestingHoldState({
-      selectedSeatIds: ['A1'],
-      hold: {
-        status: 'requesting',
-        requestId: 'req-old',
-        holdId: null,
-        seatIds: ['A1'],
-        expiresAt: null,
-        serverOffsetMs: 0,
-      },
-    });
+    const state = makeRequestingHoldState({ seatIds: ['A1'], requestId: 'req-old' });
     const next = bookingReducer(state, seatsSelected(['A1', 'A2']));
 
     expect(next.hold.status).toBe('idle');
@@ -238,7 +220,7 @@ describe('bookingReducer và selectors', () => {
   });
 
   it('11. holdFailed đúng requestId đưa hold về idle, step về seats, ghi lỗi và giữ selectedSeatIds', () => {
-    const state = makeRequestingHoldState({ step: 'seats' });
+    const state = makeRequestingHoldState();
     const next = bookingReducer(
       state,
       holdFailed({
@@ -256,16 +238,7 @@ describe('bookingReducer và selectors', () => {
   });
 
   it('12. holdFailed với requestId cũ bị bỏ qua (cùng tham chiếu) và yêu cầu mới vẫn thành công', () => {
-    const state = makeRequestingHoldState({
-      hold: {
-        status: 'requesting',
-        requestId: 'req-new',
-        holdId: null,
-        seatIds: ['A1', 'A2'],
-        expiresAt: null,
-        serverOffsetMs: 0,
-      },
-    });
+    const state = makeRequestingHoldState({ requestId: 'req-new' });
 
     const afterStaleFail = bookingReducer(
       state,
@@ -516,5 +489,89 @@ describe('bookingReducer và selectors', () => {
     const idle = createInitialState('st-1');
     expect(selectHoldRemainingMs(idle, FIVE_MIN_BEFORE_MS)).toBe(0);
     expect(selectIsHoldExpired(idle, FIVE_MIN_BEFORE_MS)).toBe(false);
+  });
+
+  it('24. (a) chuỗi action thật: chọn lại đúng tập ghế cùng thứ tự khi đang requesting không làm rớt hold', () => {
+    const requesting = run(
+      createInitialState('st-1'),
+      seatsSelected(['A1', 'A2']),
+      holdRequested({ requestId: 1 }),
+      seatsSelected(['A1', 'A2']),
+    );
+    expect(requesting.hold.status).toBe('requesting');
+    expect(requesting.hold.requestId).toBe(1);
+
+    const active = bookingReducer(
+      requesting,
+      holdSucceeded({ requestId: 1, holdId: 'h1', seatIds: ['A1', 'A2'], expiresAt: EXPIRES_AT }),
+    );
+    expect(active.hold.status).toBe('active');
+    expect(active.hold.holdId).toBe('h1');
+  });
+
+  it('25. (b) chuỗi action thật: chọn lại đúng tập ghế khác thứ tự khi đang requesting không làm rớt hold', () => {
+    const requesting = run(
+      createInitialState('st-1'),
+      seatsSelected(['A1', 'A2']),
+      holdRequested({ requestId: 1 }),
+      seatsSelected(['A2', 'A1']),
+    );
+    expect(requesting.hold.status).toBe('requesting');
+    expect(requesting.hold.requestId).toBe(1);
+
+    const active = bookingReducer(
+      requesting,
+      holdSucceeded({ requestId: 1, holdId: 'h1', seatIds: ['A1', 'A2'], expiresAt: EXPIRES_AT }),
+    );
+    expect(active.hold.status).toBe('active');
+    expect(active.hold.holdId).toBe('h1');
+  });
+
+  it('26. (c) sau holdRequested, đổi sang tập ghế khác làm hold về idle và bỏ qua holdSucceeded cũ', () => {
+    const afterChange = run(
+      createInitialState('st-1'),
+      seatsSelected(['A1', 'A2']),
+      holdRequested({ requestId: 1 }),
+      seatsSelected(['A1', 'A3']),
+    );
+    expect(afterChange.hold.status).toBe('idle');
+    expect(afterChange.hold.requestId).toBeNull();
+
+    const afterStaleSuccess = bookingReducer(
+      afterChange,
+      holdSucceeded({
+        requestId: 1,
+        holdId: 'h-old',
+        seatIds: ['A1', 'A2'],
+        expiresAt: EXPIRES_AT,
+      }),
+    );
+    expect(afterStaleSuccess).toBe(afterChange);
+  });
+
+  it('27. (d) holdRequested lưu bản sao hold.seatIds (bằng nội dung nhưng khác tham chiếu)', () => {
+    const afterSelect = run(createInitialState('st-1'), seatsSelected(['A1', 'A2']));
+    const requesting = bookingReducer(deepFreeze(afterSelect), holdRequested({ requestId: 7 }));
+
+    expect(requesting.hold.seatIds).toEqual(requesting.selectedSeatIds);
+    expect(requesting.hold.seatIds).not.toBe(requesting.selectedSeatIds);
+  });
+
+  it('28. (e) re-hold từ trạng thái active: đổi sang tập ghế mới, gửi hold mới và chọn lại tập mới vẫn giữ hold', () => {
+    const active = run(
+      createInitialState('st-1'),
+      seatsSelected(['A1', 'A2']),
+      holdRequested({ requestId: 1 }),
+      holdSucceeded({ requestId: 1, holdId: 'h1', seatIds: ['A1', 'A2'], expiresAt: EXPIRES_AT }),
+    );
+    expect(active.hold.status).toBe('active');
+
+    const dropped = bookingReducer(active, seatsSelected(['B1', 'B2']));
+    expect(dropped.hold.status).toBe('idle');
+
+    const reHold = run(dropped, holdRequested({ requestId: 2 }), seatsSelected(['B2', 'B1']));
+    expect(reHold.hold.status).toBe('requesting');
+    expect(reHold.hold.requestId).toBe(2);
+    expect(reHold.hold.seatIds).toEqual(['B1', 'B2']);
   });
 });
