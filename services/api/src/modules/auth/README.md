@@ -1,6 +1,8 @@
 # Auth — task 1.2
 
-Task 1.2 đang thực hiện. Đã có schema dùng chung, middleware, controller, router, service và test với các phụ thuộc giả. Chưa xác nhận module chạy với PostgreSQL, email và phiên refresh thật.
+Task 1.2 có schema dùng chung, middleware, controller, router, service và repository.
+Repository đã có test PostgreSQL thật, bao gồm transaction và request đồng thời.
+Email, phiên refresh, cookie và entrypoint auth đầy đủ vẫn chờ các task tích hợp.
 
 ## Endpoint đã có luồng xử lý
 
@@ -34,11 +36,14 @@ HTTP kiểm tra response và việc không tạo phiên/cookie ở các trườn
 
 ## Repository và tích hợp CSDL
 
-`auth.repository.js` đã triển khai các thao tác trong bảng dưới đây, nhưng chưa được kiểm chứng bằng PostgreSQL thật. Các test nghiệp vụ hiện tại vẫn dùng repository giả.
+`auth.repository.js` được kiểm chứng bằng PostgreSQL thật trong
+`tests/integration/auth-repository.test.js`, với cấu hình Knex và bộ đổi tên
+camelCase/snake_case dùng chung. Test HTTP hiện tại vẫn dùng repository giả;
+test repository chạy SQL thật và các ca xác thực email chạy cả service thật.
 
 Repository nhận Knex đã cấu hình qua tham số. Task 0.2 của mảng 4 cung cấp kết nối, `DB_SCHEMA`/`searchPath`, bộ đổi tên camelCase và snake_case, migration runner và CSDL test. Task 1.2 triển khai các thao tác trên bảng tài khoản, không tự sửa các file hạ tầng đó.
 
-| Hàm | Hành vi đã triển khai (chờ kiểm thử CSDL thật) |
+| Hàm | Hành vi đã triển khai và kiểm thử CSDL thật |
 | --- | --- |
 | `findUserByEmail(email)` | Trả tài khoản ở dạng camelCase hoặc `undefined`. Dữ liệu nội bộ có `passwordHash` để đối chiếu mật khẩu. |
 | `createUserWithVerificationToken({ user, verificationToken })` | Lưu tài khoản và token trong cùng transaction, trả tài khoản; xử lý email trùng thành 409 `EMAIL_TAKEN`, kể cả khi có request đồng thời. |
@@ -74,14 +79,44 @@ export Knex trong `@cinema/shared`, dùng Vitest 5.1.2. Kết quả kiểm tra c
 nằm trong mô tả PR #8 trên commit cuối; không dùng số test của nền Vitest cũ để
 suy ra CI mới đã pass. Test HTTP auth vẫn dùng các phụ thuộc giả như mô tả trên.
 
-Main đã có test migration `001_cinemas` trên PostgreSQL. Migration `002_users`
-và test của nó nằm ở PR #7 đang chờ review; nhánh auth chưa đưa migration đó vào.
-Kiểm chứng SQL của repository auth cần nền đủ `001` và `002` sau khi PR #7 merge.
+PR #7 đã merge; nhánh auth đồng bộ cả `001_cinemas` và `002_users` từ main.
+Test repository chỉ nhận `TEST_DATABASE_URL` trỏ tới `cinema_core_test`, tạo
+schema `auth_repo_test_<uuid>` riêng, chạy hai migration và dùng nhiều connection
+để kiểm tra tranh chấp thật. Sau test, chỉ schema do file test tạo được dọn.
+
+Các ca SQL kiểm tra: lưu user/token theo camelCase, email citext, hai đăng ký
+đồng thời chỉ tạo một tài khoản, rollback user khi lưu token lỗi, commit/rollback
+callback, yêu cầu transaction và khóa dòng `FOR UPDATE`, hai xác thực đồng thời
+chỉ dùng token một lần, token hết hạn/đã dùng/sai purpose, chủ token không khớp,
+rollback việc dùng token khi UPDATE user lỗi, không mở khóa tài khoản và giữ hiệu
+lực token cũ khi gửi lại email. Không đổi schema ứng dụng để hỗ trợ test.
+
+## Node.js, bcrypt và Docker/Render
+
+- Workflow CI chính dùng `actions/setup-node` với `node-version: 22` cho lint,
+  test và coverage. Máy phát triển có thể dùng phiên bản khác; kết quả đó không
+  thay thế kiểm tra Node.js 22.
+- `services/api/Dockerfile` dùng `node:22-alpine` và `npm ci --omit=dev`.
+  Đây là Dockerfile của API trong Compose và runtime Docker của Render theo
+  `docs/spec/05-env-and-seed.md`; không dùng runtime Node native của Render.
+- Workflow riêng `.github/workflows/auth-docker-smoke.yml` build Dockerfile thật,
+  rồi chạy `scripts/check-bcrypt-runtime.mjs` trong image production. Script
+  kiểm tra Node major 22, Linux, bcrypt cost 12, mật khẩu đúng/sai và giới hạn
+  byte; chỉ in phiên bản/kết quả, không in mật khẩu hay hash.
+- Kiểm tra Docker local đã pass với Node `v22.24.0`, Linux x64, bcrypt `6.0.0`.
+  Kiểm chứng image không thay thế deploy và kiểm tra biến môi trường trên Render.
+
+Chạy lại từ thư mục gốc (không gọi entrypoint migrate/seed của container):
+
+```powershell
+docker build --file services/api/Dockerfile --tag cinema-api-auth-smoke .
+docker run --rm --entrypoint node cinema-api-auth-smoke scripts/check-bcrypt-runtime.mjs
+```
 
 ## Điều kiện còn lại trước khi báo hoàn thành
 
-- [ ] Hoàn thiện repository và tích hợp Knex/PostgreSQL cùng migration `001_cinemas`, `002_users` trong CSDL test riêng.
-- [ ] Test DB thật cho rollback khi lưu user/token lỗi, email trùng khi đồng thời, token chỉ dùng một lần và giữ nguyên trạng thái tài khoản đang khóa.
+- [x] Hoàn thiện repository và kiểm chứng Knex/PostgreSQL cùng migration `001_cinemas`, `002_users` trong CSDL test riêng.
+- [x] Test DB thật cho rollback khi lưu user/token lỗi, email trùng khi đồng thời, token chỉ dùng một lần và giữ nguyên trạng thái tài khoản đang khóa.
 - [ ] Ghép module vào entrypoint API với cấu hình được kiểm chứng lúc khởi động, request-id, HTTP logger, body parser và middleware lỗi.
 - [ ] Tích hợp Notification client và kiểm tra email trong Mailpit.
 - [ ] Tích hợp tạo phiên/đặt cookie thật của task 1.3 và chính sách lần sai/khóa thật của task 1.4.

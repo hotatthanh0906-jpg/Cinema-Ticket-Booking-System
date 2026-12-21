@@ -62,6 +62,10 @@ giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh t
   thì đi tiếp với `req.user` chưa được gán; nếu có token thì vẫn xác thực đầy đủ,
   token sai/hết hạn trả 401. Tên export/chữ ký của chế độ này cần chốt với mảng 3
   trong PR task 1.5 trước khi dùng; hiện chưa có implementation hay stub chạy thật.
+- Mảng 3 xây dựng service đặt vé độc lập middleware, nhận `actor` là user hoặc
+  guest do lớp controller chuẩn hóa. Khi task 1.5 sẵn sàng, controller sẽ chuyển
+  ngữ cảnh đã xác thực sang `actor`; cấu trúc/chữ ký `actor` cụ thể do PR của
+  mảng 3 chốt, PR task 1.2 không định nghĩa thêm hợp đồng này.
 
 ## Dùng chung (packages/shared)
 
