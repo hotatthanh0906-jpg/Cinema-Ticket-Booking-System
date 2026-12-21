@@ -10,7 +10,7 @@ browser smoke test; dùng Chromium DevTools Protocol và các module có sẵn c
 
 ## Kiểm tra tự động
 
-- [x] Unit/component: 169 test web, 20 file.
+- [x] Unit/component: 170 test web, 21 file, bao gồm smoke test jest-dom từ PR #9.
 - [x] HTTP giữ envelope, lỗi chuẩn hóa, token/header và body JSON.
 - [x] Gộp refresh trong tab và giữa các bộ điều phối; request chỉ tự thử lại một lần.
 - [x] Đăng nhập/đăng xuất/đổi mật khẩu/đặt lại mật khẩu tuần tự với refresh.
@@ -21,9 +21,11 @@ browser smoke test; dùng Chromium DevTools Protocol và các module có sẵn c
 - [x] Thiếu tính năng trình duyệt dùng fallback trong tab, giới hạn được ghi ở README.
 - [x] Build production thành công.
 - [x] Lint repository và `git diff --check` sạch.
-- [x] Sau khi đồng bộ nền 5.1: 221 test pass với Vitest 5.1.2 trên toàn bộ workspace
-      khi loại test tích hợp PostgreSQL, gồm 169 test web và 52 test ngoài web.
-      Các biến môi trường test chỉ được đặt trong process bằng giá trị giả.
+- [x] Sau khi PR #12 merge và đồng bộ main: 542 test pass với Vitest 5.1.2 trên
+      toàn bộ workspace, gồm 170 test web và 372 test ngoài web. Có chạy các test
+      PostgreSQL migration/repository trong database test riêng bằng cluster tạm;
+      không loại test tích hợp DB. Các biến môi trường test chỉ được đặt trong
+      process bằng giá trị giả. Coverage dòng API đạt 98,36% cục bộ.
 
 Browser smoke thực hiện trong profile tạm với API giả, cùng origin:
 
@@ -64,21 +66,23 @@ Không cần mở server dev riêng; không dùng profile Edge hiện có của 
 
 ## Phần kiểm chứng còn chờ tích hợp
 
-- [ ] Node 22 của môi trường nhóm và cấu hình Docker Compose thực tế.
+- [ ] Cấu hình Docker Compose thực tế cho toàn bộ luồng tài khoản.
 - [ ] Cookie qua proxy cùng origin trong Docker/triển khai.
 - [ ] Backend task 1.3/1.4: rotation, refresh reuse, logout, đổi/quên mật khẩu.
 - [ ] Luồng tài khoản thật, quyền và route guard khi các task tương ứng hoàn thành.
 
-Các test hiện tại không thay thế kiểm thử CSDL thật, gửi email hay E2E nghiệp vụ.
-Test nền backend có mock DB; test migration PostgreSQL đã được main bổ sung được
-loại khỏi lần chạy cục bộ này. Không chạy migrate/reset DB để kiểm tra task FE.
+Test FE dùng API giả, không thay thế kiểm thử tài khoản thật, gửi email hay E2E
+nghiệp vụ. Các test PostgreSQL từ main đã chạy trong lần kiểm tra toàn workspace
+nhưng không chứng minh luồng FE đã tích hợp backend. Không reset dữ liệu dev hay
+cloud để kiểm tra task FE.
 
 ## Trình tự PR
 
-Task 5.2 nằm trên `feature/5.2-api-client`, đã nhận nền 5.1 và Vitest 5.1.2.
-PR 5.1 (#12) đang chờ review nên PR 5.2 tạm dùng đích `feature/5.1-web-shell` để
-review riêng diff API. Đợi #12 merge, chuyển đích PR 5.2 sang `main`, đồng bộ nền
-và xác nhận CI trên commit cuối trước khi merge 5.2.
+Task 5.2 nằm trên `feature/5.2-api-client`, đã đồng bộ main sau khi PR 5.1 (#12)
+merge. PR #13 dùng đích `main`; chỉ review phần lớp API và quản lý phiên của 5.2.
+Giữ một khối `test` trong Vite, môi trường jsdom tùy chỉnh, jest-dom/cleanup và
+tài liệu token màu từ 5.1; dependency Geist không dùng đã được bỏ.
 
-CI hiện chỉ tự chạy trên PR đích `main`; chưa có kết quả CI cho PR phụ thuộc này.
+CI dùng Node.js 22 và PostgreSQL 17. Kết quả trên commit cuối, bao gồm job Docker,
+được ghi trong mô tả PR #13 trước khi merge; browser smoke chạy cục bộ trên Edge.
 File kế hoạch cá nhân của người dùng ở root được giữ nguyên, không đưa vào commit.

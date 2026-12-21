@@ -5,6 +5,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Theme tokens map to Tailwind utilities (bg-primary, text-foreground, etc.).
+   See apps/web/README.md for the token pairs shared with SeatMap and other pages. */
 @theme inline {
   --font-heading: 'Exo 2', sans-serif;
   --font-sans: 'Inter', sans-serif;

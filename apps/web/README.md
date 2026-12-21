@@ -50,6 +50,30 @@ Các heading tự dùng Exo 2 đậm; tên phim không dùng thẻ heading có t
 Inter. `font-variant-numeric: tabular-nums` được kế thừa từ body để căn đều chữ số
 ở giờ chiếu, giá vé, số ghế; không đổi múi giờ hay cách format dữ liệu.
 
+## Token màu dùng chung
+
+`src/styles.css` khai báo giá trị ở `:root` và `.dark`; khối `@theme inline`
+ánh xạ chúng thành class Tailwind. Dùng token theo ngữ nghĩa để SeatMap và các
+trang nghiệp vụ tự nhận màu của theme khi đổi giao diện:
+
+| Mục đích | Biến CSS | Class Tailwind |
+| --- | --- | --- |
+| Nền trang và chữ chính | `--background`, `--foreground` | `bg-background text-foreground` |
+| Bề mặt thẻ/nội dung | `--card`, `--card-foreground` | `bg-card text-card-foreground` |
+| Thành phần chính/đang chọn | `--primary`, `--primary-foreground` | `bg-primary text-primary-foreground` |
+| Thành phần phụ | `--secondary`, `--secondary-foreground` | `bg-secondary text-secondary-foreground` |
+| Nền dịu, nội dung giảm nhấn mạnh | `--muted`, `--muted-foreground` | `bg-muted text-muted-foreground` |
+| Hover hoặc tương tác bổ sung | `--accent`, `--accent-foreground` | `bg-accent text-accent-foreground` |
+| Thông báo lỗi | `--destructive` | `text-destructive border-destructive` |
+| Viền, ô nhập, focus | `--border`, `--input`, `--ring` | `border-border`, `border-input`, `focus-visible:ring-ring` |
+
+Ví dụ phần tử đang chọn dùng `bg-primary text-primary-foreground`, thông tin
+phụ dùng `text-muted-foreground`; giữ màu nền và chữ theo đúng cặp trong bảng.
+Với CSS thuần, dùng `background-color: var(--primary)` và
+`color: var(--primary-foreground)` tương ứng. Mảng 3 ánh xạ các trạng thái ghế
+`available`, `held`, `heldByMe`, `sold` sang cách hiển thị của SeatMap trong PR
+component; token chung ở đây là điểm dùng lại cho cả theme sáng và tối.
+
 ## Tích hợp trang nghiệp vụ
 
 Các đường dẫn trong đặc tả đã được đăng ký và hiện hiển thị trang tạm.
@@ -171,24 +195,29 @@ npm.cmd run build --workspace=apps/web
 npm.cmd run test:browser --workspace=apps/web
 ```
 
-Hiện có 169 test web trong 20 file, kiểm tra format, router, bootstrap, HTTP,
-refresh, hủy request, timeout, cache và đồng bộ phiên. Browser smoke test mở các
-tab Edge/Chromium thật bằng profile tạm, dựng Vite và API giả riêng, rồi dọn chúng
-sau khi chạy. Script không thêm thư viện, không đọc `.env`, không kết nối CSDL.
-Nếu không tìm được Edge/Chromium, đặt `CHROME_PATH` tới executable của trình duyệt.
+Test web kiểm tra định dạng, router, bootstrap, HTTP, refresh, hủy request,
+timeout, cache, đồng bộ phiên và smoke test component từ PR #9. Setup chung import
+`@testing-library/jest-dom/vitest` để dùng `toBeInTheDocument`, `toHaveTextContent`
+và chạy `cleanup()` sau mỗi test.
+
+Browser smoke test mở các tab Edge/Chromium thật bằng profile tạm, dựng Vite và
+API giả riêng, rồi dọn chúng sau khi chạy. Script không thêm thư viện, không đọc
+`.env`, không kết nối CSDL. Nếu không tìm được Edge/Chromium, đặt `CHROME_PATH`
+tới executable của trình duyệt.
 
 Môi trường test giữ AbortController/AbortSignal của Node để tương thích
 với native Request khi dùng jsdom trên Node mới. Vitest 5 lấy môi trường có sẵn
 qua `vitest/runtime`; storage trong test dùng cùng realm với lớp Storage của jsdom.
 Cấu hình này chỉ áp dụng cho test.
 
-Lint, format, 169 test web với Vitest 5.1.2, build và 12 tình huống browser smoke
-đã chạy thành công trên Node 26.7.0 / Windows / Edge. Toàn bộ workspace có 221
-test pass khi loại test tích hợp PostgreSQL. Chưa xác minh nhánh 5.2 trên Node 22.
+CLI cục bộ chạy Node `v26.7.0`. Workflow CI dùng Node 22 qua `actions/setup-node`;
+Node `v22.24.0` đã được xác nhận ở nền 5.1. Kết quả lint, test với Vitest 5.1.2,
+build, browser smoke và CI theo từng commit của lớp API được ghi trong PR #13
+và [checklist bàn giao](docs/task-5.2-checklist.md).
 
-PR 5.2 dùng nhánh đích `feature/5.1-web-shell` trong khi PR 5.1 (#12) chờ review.
-Workflow CI hiện chỉ chạy cho đích `main`, vì vậy cần chuyển PR 5.2 sang `main`
-sau khi #12 merge và xác nhận CI trên commit cuối trước khi merge 5.2.
+PR 5.1 (#12) đã merge. Nhánh 5.2 đã đồng bộ `main`, giữ cấu hình test có một
+khối `test`, môi trường jsdom tùy chỉnh và matcher jest-dom. PR #13 dùng đích
+`main` để CI kiểm tra toàn bộ workspace trước khi merge.
 
 Browser smoke kiểm tra dark mode, font, logo và tràn ngang ở 360×800, 768×800,
 1280×800 cho cả layout khách hàng và quản trị; ảnh chụp lưu tại `test-results/`

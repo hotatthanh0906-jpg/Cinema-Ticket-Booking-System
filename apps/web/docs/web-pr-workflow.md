@@ -1,11 +1,11 @@
 # Commit và mở PR cho task 5.1 / 5.2
 
-> Cập nhật ngày 21/12/2026: PR 5.1 #12 đã mở, CI xanh và đang chờ review. Theo yêu
-> cầu tiếp tục công việc, 5.2 được mở dưới dạng PR phụ thuộc, đích
-> `feature/5.1-web-shell`. Phần hướng dẫn tạo 5.2 thẳng vào main dưới đây là lộ
-> trình sau khi #12 merge. Khi đó đổi base sang main và xác nhận CI trên commit
-> cuối; workflow hiện chưa chạy cho đích feature. Xem `task-5.2-checklist.md` để
-> biết kết quả kiểm tra hiện tại (Vitest 5.1.2 và 221 test ngoài tích hợp DB).
+> Cập nhật ngày 21/12/2026: PR 5.1 #12 đã merge. Nhánh 5.2 đã đồng bộ main,
+> PR #13 dùng đích `main` để chạy CI Node.js 22/PostgreSQL 17 và kiểm tra Docker.
+> Cục bộ đã có 170 test web, 542 test toàn workspace và 12 tình huống browser
+> smoke pass; xem `task-5.2-checklist.md` và mô tả PR #13 để biết kết quả theo SHA.
+> PR #13 đã tồn tại, chỉ cập nhật commit/base; không chạy lại lệnh tạo PR.
+> Các bước 1–5 và snapshot bên dưới lưu lại quy trình tạo hai PR trước đây.
 
 ## Kết quả kiểm tra GitHub ngày 20/12/2026
 
@@ -199,8 +199,10 @@ Giữ PR 5.1 riêng, chờ thành viên khác review và merge theo quy trình n
 
 ## 6. Đồng bộ 5.2 sau khi PR 5.1 đã merge
 
-Đợi PR 5.1 merge rồi mới tạo PR 5.2 vào main. Cách này giữ diff đúng một task và
-để workflow CI vốn chỉ chạy trên PR đích main được kích hoạt ngay khi mở PR.
+PR #12 đã merge và PR #13 đã mở. Đồng bộ main vào nhánh 5.2, chuyển base của
+PR #13 sang `main`, rồi push commit mới để workflow CI kiểm tra đúng phần 5.2.
+Các lệnh tạo PR ở phần sau chỉ dành cho trường hợp chưa có PR, không chạy lại
+cho PR #13 hiện tại.
 
 ```powershell
 git switch feature/5.2-api-client

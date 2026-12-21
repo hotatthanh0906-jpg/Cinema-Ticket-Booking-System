@@ -21,8 +21,12 @@
 
 ## 2. Tài khoản và phiên đăng nhập
 
-- Email không phân biệt hoa thường và là duy nhất. Mật khẩu từ 8 ký tự trở lên, có cả chữ và số, băm bằng bcrypt (cost 12).
+- Email không phân biệt hoa thường và là duy nhất. Mật khẩu khi tạo mới từ 8 ký tự trở lên, có cả chữ và số, tối đa 72 byte UTF-8, băm bằng bcrypt (cost 12).
+- Khi đăng nhập, mật khẩu phải là chuỗi không rỗng và tối đa 72 byte UTF-8. Mật khẩu được giữ nguyên nội dung; không cắt ngắn, trim hoặc đổi hoa/thường.
+- Số điện thoại khi đăng ký là tùy chọn; nếu cung cấp thì nhận dạng `0…` hoặc `+84…` và chuẩn hóa sang `+84…`. Quy tắc chi tiết và xử lý giá trị trống xem `03-api-contract.md`, mục 2.
 - Đăng ký xong tài khoản ở trạng thái `pending_verification`; chỉ đăng nhập được sau khi xác thực email. Token xác thực email có hạn 24 giờ, token đặt lại mật khẩu có hạn 1 giờ, dùng một lần, lưu dạng băm.
+- Xác thực email thành công cập nhật thời điểm dùng token và thời điểm xác thực email trong cùng transaction, chỉ chuyển `pending_verification` sang `active`; không mở khóa tài khoản đang `locked`. Quy tắc lỗi và xử lý token hết hạn, đã dùng xem `03-api-contract.md`, mục 2, phần Xác thực email.
+- Gửi lại email xác thực chỉ dành cho tài khoản `pending_verification` chưa xác thực; mỗi lần tạo token mới hạn 24 giờ và giữ nguyên hiệu lực token cũ còn hạn, chưa dùng. Các nhánh nghiệp vụ với email hợp lệ đều trả 204, không tiết lộ tài khoản có tồn tại hay không; lỗi gửi email không làm hỏng giao dịch lưu token. Chi tiết xem `03-api-contract.md`, mục 2, phần Gửi lại email xác thực.
 - Sai mật khẩu 5 lần liên tiếp thì khóa 15 phút (`ACCOUNT_LOCKED`). Phản hồi khi sai email hay sai mật khẩu giống hệt nhau (`INVALID_CREDENTIALS`).
 - Access token sống 15 phút. Refresh token sống 7 ngày, xoay vòng mỗi lần dùng; đổi mật khẩu, đặt lại mật khẩu, đăng xuất và khóa tài khoản đều thu hồi refresh token.
 - Staff và manager do admin tạo, gắn với một cụm rạp.
