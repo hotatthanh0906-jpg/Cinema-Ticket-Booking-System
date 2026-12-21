@@ -24,6 +24,7 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 });
 
 export function parseEnv(rawEnv = process.env) {
@@ -32,6 +33,7 @@ export function parseEnv(rawEnv = process.env) {
     PORT: rawEnv.PORT || rawEnv.API_PORT || '3001',
     DB_SSL: rawEnv.DB_SSL || 'false',
     SEED_ON_START: rawEnv.SEED_ON_START || 'false',
+    TRUST_PROXY: rawEnv.TRUST_PROXY ?? (rawEnv.NODE_ENV === 'production' ? '2' : '0'),
     DATABASE_URL:
       rawEnv.NODE_ENV === 'test'
         ? rawEnv.TEST_DATABASE_URL || rawEnv.DATABASE_URL

@@ -2,13 +2,20 @@ import crypto from 'node:crypto';
 import express from 'express';
 import pino from 'pino';
 import pinoHttp from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
 import { checkDbHealth } from './db.js';
+import { openApiDocument } from './docs/openapi.js';
 
 export function createApp({
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
   dbCheck = checkDbHealth,
+  trustProxy = Number.parseInt(
+    process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '2' : '0'),
+    10,
+  ),
 } = {}) {
   const app = express();
+  app.set('trust proxy', Number.isNaN(trustProxy) ? 0 : trustProxy);
 
   app.use((req, res, next) => {
     const incomingId = req.header('X-Request-Id');
@@ -51,6 +58,12 @@ export function createApp({
       });
     }
   });
+
+  app.get('/openapi.json', (_req, res) => {
+    res.status(200).json(openApiDocument);
+  });
+
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
   return app;
 }
