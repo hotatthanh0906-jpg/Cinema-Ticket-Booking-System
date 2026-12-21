@@ -52,3 +52,15 @@ Nền tảng đặt vé xem phim trực tuyến cho chuỗi rạp chiếu phim t
 - Nhánh: `feature/<mã-task>-<mô tả>` hoặc `chore/<mã-task>-<mô tả>`
 - Commit: `<type>(<mã-task>): <mô tả ngắn>`
 - Pull Request: Không đẩy trực tiếp vào `main`; cần ít nhất 1 người review và CI xanh trước khi merge.
+
+## Triển khai Cloud (Vercel + Render gói Free)
+
+- **SPA (Vercel):** `apps/web/vercel.json` chuyển tiếp `/api/*` và `/share/*` sang Core API trên Render để cookie refresh token `SameSite=Strict` hoạt động cùng origin (`VITE_API_BASE_URL=/api/v1`).
+- **PostgreSQL (Render Free):** 1 database dùng chung với 2 schema `core` và `payment`, khởi tạo 1 lần bằng [infra/postgres/render-init.sql](infra/postgres/render-init.sql).
+  - Ngày hết hạn Render Postgres (30 ngày): `<cập nhật ngày tạo và ngày hết hạn khi dựng DB chính thức>`
+- **3 Web Service Docker (Render):** `api`, `payment`, `notification` (đọc `PORT` do Render cấp, health check `/health`, tự chạy `migrate` khi khởi động).
+- **URL bản triển khai (cập nhật sau khi deploy):**
+  - SPA: `https://<ten-spa>.vercel.app`
+  - Core API Swagger UI: `https://<ten-api>.onrender.com/docs`
+  - Health checks: `https://<ten-api>.onrender.com/health`, `https://<ten-payment>.onrender.com/health`, `https://<ten-notification>.onrender.com/health`
+- **Làm nóng trước khi demo:** Service gói Free tự ngủ sau 15 phút không có request; mở 3 URL `/health` trên trước khi demo khoảng 1 phút để cả 3 service thức dậy. Không dùng cron ping giữ thức định kỳ để tránh hết hạn mức 750 giờ/tháng.
