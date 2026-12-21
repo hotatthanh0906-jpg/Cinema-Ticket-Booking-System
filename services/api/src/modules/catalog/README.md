@@ -31,11 +31,13 @@ Seed chỉ tạo sơ đồ cho phòng mẫu chưa có ghế. Theo [quy ước đ
 
 Khi chạy lại, seed giữ nguyên ID, trạng thái phòng và sơ đồ đã có, kể cả sơ đồ chưa đầy đủ. Phòng đã dùng cách đánh số ghế đôi cũ (H1, H2, H3…) sẽ không tự đổi số. Cần kiểm tra các phòng này trước khi hiển thị trên SeatMap vì các ghế có thể chồng lên nhau.
 
-Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo.
+Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo. Khi chạy lại, `price_rules` chỉ bổ sung các quy tắc còn thiếu và giữ nguyên mức giá đã chỉnh cho cả giá mặc định lẫn giá riêng của cụm rạp.
+
+Mỗi combo mẫu mới dùng một UUID v4 cố định nên khi chạy lại, seed bỏ qua nếu trùng `id` hoặc đã có bản ghi trùng tên — không sửa, xóa hay nhân bản combo dù quản trị viên đổi tên, tắt trạng thái hay chỉnh giá, mô tả, ảnh. Nếu có một hoặc nhiều bản ghi trùng tên combo mẫu, seed giữ nguyên tất cả và không báo lỗi. Hạn chế với dữ liệu cũ: combo mẫu tạo từ bản seed trước dùng UUID ngẫu nhiên chỉ được nhận diện theo tên, nên nếu đổi tên một combo cũ như vậy rồi chạy lại seed thì combo mẫu tương ứng sẽ được chèn lại với UUID cố định mới.
 
 Seed dùng [cấu hình Knex chung](../../../knexfile.js). PostgreSQL lưu tên cột dạng `snake_case`. Trong JavaScript, Knex trả về `roomId`, `startsAt`, `endsAt` và `blockedUntil`. Khi chạy lại, seed dùng `roomId` và `startsAt` để nhận diện suất đã có.
 
-Nếu nhiều bản ghi cùng khớp tên một phim hoặc combo mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
+Nếu nhiều bản ghi cùng khớp tên một phim mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
 
 ### Lịch chiếu mẫu
 
