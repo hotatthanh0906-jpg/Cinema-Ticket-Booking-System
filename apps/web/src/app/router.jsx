@@ -1,0 +1,89 @@
+import CustomerLayout from './layouts/customer-layout.jsx';
+import AdminLayout from './layouts/admin-layout.jsx';
+import RouteErrorPage from './pages/route-error-page.jsx';
+
+const CUSTOMER_PAGES = [
+  { path: 'movies', title: 'Phim' },
+  { path: 'movies/:movieId', title: 'Chi tiết phim' },
+  { path: 'showtimes/:showtimeId/seats', title: 'Chọn ghế' },
+  { path: 'checkout', title: 'Bắp nước và thông tin liên hệ' },
+  { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
+  { path: 'lookup', title: 'Tra cứu vé' },
+  { path: 'login', title: 'Đăng nhập' },
+  { path: 'register', title: 'Đăng ký' },
+  { path: 'verify-email', title: 'Xác thực email' },
+  { path: 'forgot-password', title: 'Quên mật khẩu' },
+  { path: 'reset-password', title: 'Đặt lại mật khẩu' },
+  { path: 'me', title: 'Hồ sơ cá nhân' },
+  { path: 'me/bookings', title: 'Lịch sử đặt vé' },
+];
+
+const ADMIN_PAGES = [
+  { path: 'cinemas', title: 'Cụm rạp' },
+  { path: 'cinemas/:cinemaId/rooms', title: 'Phòng và sơ đồ ghế' },
+  { path: 'movies', title: 'Phim' },
+  { path: 'pricing', title: 'Giá vé và combo' },
+  { path: 'showtimes', title: 'Suất chiếu' },
+  { path: 'bookings', title: 'Đặt chỗ' },
+  { path: 'users', title: 'Người dùng' },
+  { path: 'check-in', title: 'Soát vé' },
+];
+
+function RouteLoading() {
+  return (
+    <main className="flex min-h-dvh items-center justify-center px-6">
+      <p role="status" className="text-muted-foreground">
+        Đang tải trang…
+      </p>
+    </main>
+  );
+}
+
+export const routes = [
+  {
+    id: 'customer',
+    path: '/',
+    Component: CustomerLayout,
+    ErrorBoundary: RouteErrorPage,
+    HydrateFallback: RouteLoading,
+    children: [
+      {
+        index: true,
+        handle: { title: 'Phim đang chiếu' },
+        lazy: () => import('./pages/placeholder-page.jsx'),
+      },
+      ...CUSTOMER_PAGES.map(({ path, title }) => ({
+        path,
+        handle: { title },
+        lazy: () => import('./pages/placeholder-page.jsx'),
+      })),
+      {
+        path: '*',
+        lazy: () => import('./pages/not-found-page.jsx'),
+      },
+    ],
+  },
+  {
+    id: 'admin',
+    path: '/admin',
+    Component: AdminLayout,
+    ErrorBoundary: RouteErrorPage,
+    HydrateFallback: RouteLoading,
+    children: [
+      {
+        index: true,
+        handle: { title: 'Tổng quan' },
+        lazy: () => import('./pages/placeholder-page.jsx'),
+      },
+      ...ADMIN_PAGES.map(({ path, title }) => ({
+        path,
+        handle: { title },
+        lazy: () => import('./pages/placeholder-page.jsx'),
+      })),
+      {
+        path: '*',
+        lazy: () => import('./pages/not-found-page.jsx'),
+      },
+    ],
+  },
+];
