@@ -43,6 +43,30 @@ Heading kế thừa Exo 2 đậm; tên phim có thể dùng `font-heading font-b
 `font-heading font-extrabold`. Menu/nội dung dùng Inter. Chữ số kế thừa
 `font-variant-numeric: tabular-nums` để căn đều giờ chiếu, giá vé và số ghế.
 
+## Token màu dùng chung
+
+`src/styles.css` khai báo giá trị ở `:root` và `.dark`; khối `@theme inline`
+ánh xạ chúng thành class Tailwind. Dùng token theo ngữ nghĩa để SeatMap và các
+trang nghiệp vụ tự nhận màu của theme khi đổi giao diện:
+
+| Mục đích | Biến CSS | Class Tailwind |
+| --- | --- | --- |
+| Nền trang và chữ chính | `--background`, `--foreground` | `bg-background text-foreground` |
+| Bề mặt thẻ/nội dung | `--card`, `--card-foreground` | `bg-card text-card-foreground` |
+| Thành phần chính/đang chọn | `--primary`, `--primary-foreground` | `bg-primary text-primary-foreground` |
+| Thành phần phụ | `--secondary`, `--secondary-foreground` | `bg-secondary text-secondary-foreground` |
+| Nền dịu, nội dung giảm nhấn mạnh | `--muted`, `--muted-foreground` | `bg-muted text-muted-foreground` |
+| Hover hoặc tương tác bổ sung | `--accent`, `--accent-foreground` | `bg-accent text-accent-foreground` |
+| Thông báo lỗi | `--destructive` | `text-destructive border-destructive` |
+| Viền, ô nhập, focus | `--border`, `--input`, `--ring` | `border-border`, `border-input`, `focus-visible:ring-ring` |
+
+Ví dụ phần tử đang chọn dùng `bg-primary text-primary-foreground`, thông tin
+phụ dùng `text-muted-foreground`; giữ màu nền và chữ theo đúng cặp trong bảng.
+Với CSS thuần, dùng `background-color: var(--primary)` và
+`color: var(--primary-foreground)` tương ứng. Mảng 3 ánh xạ các trạng thái ghế
+`available`, `held`, `heldByMe`, `sold` sang cách hiển thị của SeatMap trong PR
+component; token chung ở đây là điểm dùng lại cho cả theme sáng và tối.
+
 ## Tích hợp trang nghiệp vụ
 
 Các đường dẫn trong đặc tả đã được đăng ký và hiện hiển thị trang tạm.
@@ -91,15 +115,18 @@ npm.cmd test --workspace=apps/web
 npm.cmd run build --workspace=apps/web
 ```
 
-Hiện có 48 test web, kiểm tra định dạng, khởi động ứng dụng,
-điều hướng, logo về trang chủ, layout, trang 404 và xử lý lỗi.
+Test web kiểm tra định dạng, khởi động ứng dụng, điều hướng, logo về trang chủ,
+layout, trang 404, xử lý lỗi và smoke test component từ PR #9. Setup chung import
+`@testing-library/jest-dom/vitest` để dùng `toBeInTheDocument`, `toHaveTextContent`
+và chạy `cleanup()` sau mỗi test.
 
 Môi trường test giữ AbortController/AbortSignal của Node để tương thích
 với native Request khi dùng jsdom trên Node mới. Vitest 5 lấy môi trường có sẵn
 qua `vitest/runtime`; cấu hình này chỉ áp dụng cho test.
 
-Lint, 48 test web với Vitest 5.1.2 và build đã chạy thành công trên Node 26.7.0.
-Chưa xác minh trên Node 22.
+CLI cục bộ chạy Node `v26.7.0`. Workflow CI dùng Node 22 qua `actions/setup-node`;
+log CI của PR #12 đã xác nhận Node `v22.24.0`. Kết quả lint, test với Vitest 5.1.2
+và build theo từng commit được ghi trong mô tả PR #12.
 
 Người thực hiện đã kiểm tra thủ công layout ở kích thước
 360×800, 768×1024, 1280×800 và thao tác bàn phím.
