@@ -3,11 +3,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://<ten-api-render>.onrender.com/api/:path*"
+      "destination": "https://cinema-api-8hz9.onrender.com/api/:path*"
     },
     {
       "source": "/share/:path*",
-      "destination": "https://<ten-api-render>.onrender.com/share/:path*"
+      "destination": "https://cinema-api-8hz9.onrender.com/share/:path*"
     },
     {
       "source": "/(.*)",
