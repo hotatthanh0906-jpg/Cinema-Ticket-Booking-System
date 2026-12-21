@@ -116,12 +116,13 @@ it.each(requiredColumns)(
   },
 );
 
-it('requires an explicit account status when inserting', async () => {
+it('defaults an omitted account status to pending_verification', async () => {
   const data = userData();
   delete data.status;
-  await expect(trx('users').insert(data)).rejects.toMatchObject({
-    code: '23502',
-    column: 'status',
+  const [user] = await trx('users').insert(data).returning('*');
+  expect(user).toMatchObject({
+    status: 'pending_verification',
+    email_verified_at: null,
   });
 });
 

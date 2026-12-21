@@ -19,7 +19,9 @@ Dịch vụ lõi quản lý tài khoản, danh mục phim/rạp/suất chiếu, 
 `002_users` tạo `users`, `user_tokens`, `refresh_tokens` sau `001_cinemas`.
 Các cột vai trò/trạng thái, bộ đếm đăng nhập, chủ sở hữu token, purpose và thời điểm
 tạo/cập nhật đều bắt buộc. `role` mặc định `customer`, bộ đếm mặc định 0;
-`status` phải được truyền rõ khi insert. Chi tiết NULL nằm trong
+`status` mặc định `pending_verification` khi insert bỏ trường này. Truyền
+`status = NULL` vẫn bị từ chối. Service đăng ký vẫn gán rõ `pending_verification`,
+không dựa riêng vào default ở DB. Chi tiết NULL nằm trong
 `docs/spec/04-database.md`, phần tài khoản.
 
 `tests/integration/users-migration.test.js` dùng PostgreSQL thật qua

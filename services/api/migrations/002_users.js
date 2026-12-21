@@ -18,7 +18,7 @@ export async function up(knex) {
     table.text('role').notNullable().defaultTo('customer');
     table.uuid('cinema_id').nullable().references('id').inTable('cinemas');
 
-    table.text('status').notNullable();
+    table.text('status').notNullable().defaultTo('pending_verification');
     table.integer('failed_login_count').notNullable().defaultTo(0);
     table.timestamp('locked_until', { useTz: true });
     table.timestamp('email_verified_at', { useTz: true });

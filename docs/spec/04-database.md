@@ -24,7 +24,7 @@ cinemas      (id, name UNIQUE NOT NULL, address, city, phone)
 users        (id, email citext UNIQUE NOT NULL, password_hash NOT NULL, full_name NOT NULL, phone,
               role text NOT NULL CHECK (role IN ('customer','staff','manager','admin')) DEFAULT 'customer',
               cinema_id REFERENCES cinemas NULL,
-              status text NOT NULL CHECK (status IN ('pending_verification','active','locked')),
+              status text NOT NULL CHECK (status IN ('pending_verification','active','locked')) DEFAULT 'pending_verification',
               failed_login_count int NOT NULL DEFAULT 0, locked_until timestamptz, email_verified_at timestamptz,
               CHECK ((role IN ('staff','manager')) = (cinema_id IS NOT NULL)))
 
@@ -39,8 +39,10 @@ refresh_tokens (id, user_id NOT NULL REFERENCES users ON DELETE CASCADE, family_
 ```
 
 Trong nhóm tài khoản, các cột bắt buộc được ghi `NOT NULL` rõ như trên. `role`
-mặc định `customer`, `failed_login_count` mặc định 0; khi tạo tài khoản phải truyền
-`status` (đăng ký công khai dùng `pending_verification` theo quy tắc nghiệp vụ).
+mặc định `customer`, `failed_login_count` mặc định 0, `status` mặc định
+`pending_verification` khi insert bỏ trường này. Truyền `status = NULL` vẫn bị
+từ chối bởi `NOT NULL`. Service đăng ký công khai vẫn gán rõ `pending_verification`
+theo quy tắc nghiệp vụ; default ở DB là lớp bảo vệ bổ sung, không tự xác thực email.
 `phone`, `cinema_id`, `locked_until`, `email_verified_at`, `used_at`, `revoked_at`,
 `replaced_by`, `created_ip`, `user_agent` cho phép NULL theo từng bảng. Mọi bảng
 vẫn có `created_at`, `updated_at NOT NULL DEFAULT now()` theo quy ước đầu tài liệu.
