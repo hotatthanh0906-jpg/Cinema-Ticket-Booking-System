@@ -2,6 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, toApiError } from '@/lib/api-error';
 
 describe('Chuyển response lỗi thành ApiError', () => {
+  it.each([
+    [409, 'SEAT_UNAVAILABLE'],
+    [422, 'INVALID_SEAT_SELECTION'],
+  ])('giữ seatId trong details của lỗi ghế %s %s', (status, code) => {
+    const detail = { field: 'seatIds', message: 'Ghế A1 không hợp lệ.', seatId: 'test-seat-a1' };
+    const payload = { error: { code, message: 'Không thể chọn ghế.', details: [detail] } };
+    const error = toApiError(new Response(null, { status }), payload);
+    expect(error.details).toEqual([detail]);
+    expect(error.details[0]).not.toBe(detail);
+    error.details[0].seatId = 'test-seat-a2';
+    expect(detail.seatId).toBe('test-seat-a1');
+  });
+
+  it.each([undefined, null, 123, {}, ['test-seat-a1']])(
+    'bỏ seatId sai kiểu và không sao chép các trường ngoài hợp đồng: %j',
+    (seatId) => {
+      const error = toApiError(new Response(null, { status: 422 }), {
+        error: { details: [{ field: 'seatIds', message: 'Không hợp lệ.', seatId, extra: true }] },
+      });
+      expect(error.details).toEqual([{ field: 'seatIds', message: 'Không hợp lệ.' }]);
+    },
+  );
+
   it('giữ đúng status và lỗi từng trường của response 422', () => {
     const response = new Response(null, { status: 422 });
     const payload = {

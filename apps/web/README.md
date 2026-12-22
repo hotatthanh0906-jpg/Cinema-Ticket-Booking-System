@@ -116,6 +116,8 @@ await apiFetch('/auth/register', {
 - Luôn dùng `credentials: 'include'`, không theo redirect. Mỗi lần HTTP có hạn
   chờ 15 giây, tính cả thời gian đọc body. Việc chờ khóa cookie cũng có hạn 15 giây.
 - Lỗi server là `ApiError` với `status`, `code`, `message`, `details`, `requestId`.
+  Mỗi phần tử `details` giữ `field`, `message` và `seatId` nếu là chuỗi để giao
+  diện đánh dấu ghế lỗi ở response 409/422; các trường lạ hoặc sai kiểu bị loại.
   Lỗi mạng/timeout có `status: 0`, `code: null`; không tự đặt mã lỗi server mới.
 - `AbortError` báo request bị hủy hoặc phiên đã thay đổi; bỏ qua kết quả này,
   không hiển thị thông báo lỗi nghiệp vụ cho người dùng.
@@ -155,6 +157,19 @@ Truyền `signal` từ Query hoặc `AbortController` để hủy request. Hủy
   cho phép thử lại. Response của phiên cũ không được ghi đè phiên mới.
 - Access token không lưu vào Web Storage. Guest token dùng khóa `cinema.guestToken`
   trong `sessionStorage`; nơi giữ ghế nhận token từ server và gọi `setGuestToken`.
+
+Lớp API giữ nguyên envelope: lớp nghiệp vụ như `bookingApi` của mảng 3 bóc
+`.data` (và giữ `.meta` khi cần phân trang), thay vì thêm tiền tố hoặc bóc thêm
+lần nữa ở `apiFetch`. Response 204 trả `null`.
+
+Guest token tồn tại trong phiên tab, độc lập access token: đăng nhập, đăng xuất
+và refresh không tự xóa token khách, để giữ danh tính của các hold/đặt chỗ guest.
+`clearGuestToken()` dành cho luồng chủ động kết thúc hoặc thay danh tính guest;
+không gọi ngay sau khi tạo booking vì các thao tác guest tiếp theo vẫn cần token.
+Hiện client có thể gửi cả `Authorization` và `X-Guest-Token`. Theo điểm phối hợp
+với mảng 3, server ưu tiên actor user khi Bearer được xác thực; header guest không
+chuyển quyền sở hữu booking guest sang user. Đây là yêu cầu tích hợp phía server,
+không phải cơ chế phân quyền ở FE hay luồng tự chuyển booking khi đăng nhập.
 
 Giữa các tab cùng origin, Web Locks tuần tự hóa refresh và các thao tác thay đổi
 cookie; BroadcastChannel chia sẻ kết quả refresh. `localStorage` chỉ lưu hai UUID

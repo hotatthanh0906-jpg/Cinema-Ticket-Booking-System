@@ -28,7 +28,11 @@ export function toApiError(response, payload) {
         .filter(
           (detail) => typeof detail?.field === 'string' && typeof detail?.message === 'string',
         )
-        .map(({ field, message }) => ({ field, message }))
+        .map(({ field, message, seatId }) => ({
+          field,
+          message,
+          ...(typeof seatId === 'string' ? { seatId } : {}),
+        }))
     : [];
 
   return new ApiError({

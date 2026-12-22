@@ -10,7 +10,8 @@ browser smoke test; dùng Chromium DevTools Protocol và các module có sẵn c
 
 ## Kiểm tra tự động
 
-- [x] Unit/component: 170 test web, 21 file, bao gồm smoke test jest-dom từ PR #9.
+- [x] Unit/component: 248 test web, 24 file trên nền main hiện tại, gồm các test
+      giữ `seatId` trong lỗi 409/422, lọc sai kiểu và vòng đời guest qua login/logout.
 - [x] HTTP giữ envelope, lỗi chuẩn hóa, token/header và body JSON.
 - [x] Gộp refresh trong tab và giữa các bộ điều phối; request chỉ tự thử lại một lần.
 - [x] Đăng nhập/đăng xuất/đổi mật khẩu/đặt lại mật khẩu tuần tự với refresh.
@@ -21,11 +22,11 @@ browser smoke test; dùng Chromium DevTools Protocol và các module có sẵn c
 - [x] Thiếu tính năng trình duyệt dùng fallback trong tab, giới hạn được ghi ở README.
 - [x] Build production thành công.
 - [x] Lint repository và `git diff --check` sạch.
-- [x] Sau khi PR #12 merge và đồng bộ main: 542 test pass với Vitest 5.1.2 trên
-      toàn bộ workspace, gồm 170 test web và 372 test ngoài web. Có chạy các test
+- [x] Sau khi đồng bộ main và sửa review PR #13: 761 test pass với Vitest 5.1.2
+      trên toàn bộ workspace, gồm 248 test web và 513 test ngoài web. Có chạy các test
       PostgreSQL migration/repository trong database test riêng bằng cluster tạm;
       không loại test tích hợp DB. Các biến môi trường test chỉ được đặt trong
-      process bằng giá trị giả. Coverage dòng API đạt 98,36% cục bộ.
+      process bằng giá trị giả. Coverage dòng API đạt 98,37% cục bộ.
 
 Browser smoke thực hiện trong profile tạm với API giả, cùng origin:
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api';
 import { setAccessToken, clearAccessToken } from '@/lib/auth';
-import { setGuestToken, clearGuestToken } from '@/lib/guest-token';
+import { getGuestToken, setGuestToken, clearGuestToken } from '@/lib/guest-token';
 
 beforeEach(() => {
   clearAccessToken();
@@ -16,6 +16,62 @@ afterEach(() => {
 });
 
 describe('apiFetch: gọi HTTP và đọc response', () => {
+  it.each([
+    [409, 'SEAT_UNAVAILABLE'],
+    [422, 'INVALID_SEAT_SELECTION'],
+  ])('đưa seatId tới nơi gọi khi API giữ ghế trả %s %s', async (status, code) => {
+    const details = [
+      { field: 'seatIds', seatId: 'test-seat-a1', message: 'Không thể chọn ghế A1.' },
+    ];
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        {
+          error: {
+            code,
+            message: 'Lựa chọn ghế không hợp lệ.',
+            details,
+            requestId: 'test-seat-request',
+          },
+        },
+        { status },
+      ),
+    );
+    await expect(
+      apiFetch('/showtimes/test-showtime/holds', {
+        method: 'POST',
+        json: { seatIds: ['test-seat-a1'] },
+      }),
+    ).rejects.toMatchObject({ status, code, details, requestId: 'test-seat-request' });
+  });
+
+  it('giữ danh tính guest qua đăng nhập và đăng xuất, tách khỏi access token', async () => {
+    setGuestToken('test-only-guest');
+    fetch.mockResolvedValueOnce(Response.json({ data: { accessToken: 'test-only-customer' } }));
+    await apiFetch('/auth/login', {
+      method: 'POST',
+      json: {
+        email: 'test@example.test',
+        password: 'TestOnly123',
+      },
+    });
+    expect(getGuestToken()).toBe('test-only-guest');
+
+    fetch.mockResolvedValueOnce(Response.json({ data: { id: 'test-only-profile' } }));
+    await apiFetch('/users/me');
+    const authenticatedHeaders = fetch.mock.calls.at(-1)[1].headers;
+    expect(authenticatedHeaders.get('Authorization')).toBe('Bearer test-only-customer');
+    expect(authenticatedHeaders.get('X-Guest-Token')).toBe('test-only-guest');
+
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await apiFetch('/auth/logout', { method: 'POST' });
+    expect(getGuestToken()).toBe('test-only-guest');
+    fetch.mockResolvedValueOnce(Response.json({ data: [] }));
+    await apiFetch('/movies');
+    const guestHeaders = fetch.mock.calls.at(-1)[1].headers;
+    expect(guestHeaders.has('Authorization')).toBe(false);
+    expect(guestHeaders.get('X-Guest-Token')).toBe('test-only-guest');
+  });
+
   it('gọi đúng URL tương đối và giữ dữ liệu phân trang', async () => {
     const payload = {
       data: [{ id: 'test-movie', title: 'Phim thử nghiệm' }],

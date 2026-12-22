@@ -2,7 +2,7 @@
 
 > Cập nhật ngày 21/12/2026: PR 5.1 #12 đã merge. Nhánh 5.2 đã đồng bộ main,
 > PR #13 dùng đích `main` để chạy CI Node.js 22/PostgreSQL 17 và kiểm tra Docker.
-> Cục bộ đã có 170 test web, 542 test toàn workspace và 12 tình huống browser
+> Cục bộ đã có 248 test web, 761 test toàn workspace và 12 tình huống browser
 > smoke pass; xem `task-5.2-checklist.md` và mô tả PR #13 để biết kết quả theo SHA.
 > PR #13 đã tồn tại, chỉ cập nhật commit/base; không chạy lại lệnh tạo PR.
 > Các bước 1–5 và snapshot bên dưới lưu lại quy trình tạo hai PR trước đây.
