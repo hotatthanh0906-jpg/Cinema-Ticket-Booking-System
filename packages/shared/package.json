@@ -6,13 +6,16 @@
   "exports": {
     ".": "./src/index.js",
     "./knex-mappers": "./src/knex-mappers.js",
-    "./knex-config": "./src/knex-config.js"
+    "./knex-config": "./src/knex-config.js",
+    "./auth": "./src/auth.js",
+    "./seat-rules": "./src/seat-rules.js",
+    "./totals": "./src/totals.js"
   },
   "scripts": {
     "lint": "eslint .",
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^4.0.0"
+    "zod": "^4.6.7"
   }
 }

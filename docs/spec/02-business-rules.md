@@ -21,8 +21,12 @@
 
 ## 2. Tài khoản và phiên đăng nhập
 
-- Email không phân biệt hoa thường và là duy nhất. Mật khẩu từ 8 ký tự trở lên, có cả chữ và số, băm bằng bcrypt (cost 12).
+- Email không phân biệt hoa thường và là duy nhất. Mật khẩu khi tạo mới từ 8 ký tự trở lên, có cả chữ và số, tối đa 72 byte UTF-8, băm bằng bcrypt (cost 12).
+- Khi đăng nhập, mật khẩu phải là chuỗi không rỗng và tối đa 72 byte UTF-8. Mật khẩu được giữ nguyên nội dung; không cắt ngắn, trim hoặc đổi hoa/thường.
+- Số điện thoại khi đăng ký là tùy chọn; nếu cung cấp thì nhận dạng `0…` hoặc `+84…` và chuẩn hóa sang `+84…`. Quy tắc chi tiết và xử lý giá trị trống xem `03-api-contract.md`, mục 2.
 - Đăng ký xong tài khoản ở trạng thái `pending_verification`; chỉ đăng nhập được sau khi xác thực email. Token xác thực email có hạn 24 giờ, token đặt lại mật khẩu có hạn 1 giờ, dùng một lần, lưu dạng băm.
+- Xác thực email thành công cập nhật thời điểm dùng token và thời điểm xác thực email trong cùng transaction, chỉ chuyển `pending_verification` sang `active`; không mở khóa tài khoản đang `locked`. Quy tắc lỗi và xử lý token hết hạn, đã dùng xem `03-api-contract.md`, mục 2, phần Xác thực email.
+- Gửi lại email xác thực chỉ dành cho tài khoản `pending_verification` chưa xác thực; mỗi lần tạo token mới hạn 24 giờ và giữ nguyên hiệu lực token cũ còn hạn, chưa dùng. Các nhánh nghiệp vụ với email hợp lệ đều trả 204, không tiết lộ tài khoản có tồn tại hay không; lỗi gửi email không làm hỏng giao dịch lưu token. Chi tiết xem `03-api-contract.md`, mục 2, phần Gửi lại email xác thực.
 - Sai mật khẩu 5 lần liên tiếp thì khóa 15 phút (`ACCOUNT_LOCKED`). Phản hồi khi sai email hay sai mật khẩu giống hệt nhau (`INVALID_CREDENTIALS`).
 - Access token sống 15 phút. Refresh token sống 7 ngày, xoay vòng mỗi lần dùng; đổi mật khẩu, đặt lại mật khẩu, đăng xuất và khóa tài khoản đều thu hồi refresh token.
 - Staff và manager do admin tạo, gắn với một cụm rạp.
@@ -42,6 +46,8 @@
 - Mỗi lần giữ tối đa **8 ghế** và tối thiểu 1 ghế.
 - **Quy tắc ghế lẻ:** sau khi áp dụng lựa chọn mới, trong cùng một hàng không được xuất hiện khoảng trống đúng 1 ghế trống nằm giữa hai ghế không trống, hoặc giữa lối đi/tường và một ghế không trống, nếu khoảng trống đó do lựa chọn mới tạo ra. “Không trống” gồm đã bán, đang giữ và vừa chọn. Khoảng trống 1 ghế đã có sẵn từ trước thì không tính lỗi. Vi phạm trả 422 `INVALID_SEAT_SELECTION`.
 - Ví dụ trong hàng 10 ghế, ghế 1 đến 2 và 5 đến 10 đã không trống: chọn ghế 3 để lại ghế 4 lẻ nên bị từ chối; chọn ghế 3 và 4 thì hợp lệ.
+- Ngoại lệ: ghế đôi (`colSpan = 2`) bán nguyên cặp nên không bị coi là ghế lẻ. Một ghế đôi còn trống nằm giữa hai ghế không trống, hoặc giữa tường hay lối đi và một ghế không trống, vẫn hợp lệ. Quy tắc ghế lẻ chỉ áp dụng cho khoảng trống đúng 1 ghế đơn (`colSpan = 1`).
+- Ví dụ: hàng H của Phòng 1 có 5 ghế đôi (H1, H3, H5, H7, H9); nếu H1 đã bán, chọn H5 để trống H3 vẫn hợp lệ.
 - Hàm kiểm tra quy tắc là hàm thuần khiết đặt trong `packages/shared` để FE tô cảnh báo ngay và BE kiểm tra lại. BE luôn là nơi quyết định cuối cùng.
 
 ## 5. Giữ ghế

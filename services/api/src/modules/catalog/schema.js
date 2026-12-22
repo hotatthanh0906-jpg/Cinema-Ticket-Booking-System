@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { genreIdSchema } from '../../../../../packages/shared/src/catalog/genre.schema.js';
 import { movieStatusSchema } from '../../../../../packages/shared/src/catalog/movie.schema.js';
+import { showtimeStatusSchema } from '../../../../../packages/shared/src/catalog/showtime.schema.js';
 
 export {
   createGenreSchema,
@@ -12,6 +13,16 @@ export {
   updateMovieSchema,
   movieSchema,
 } from '../../../../../packages/shared/src/catalog/movie.schema.js';
+export {
+  createShowtimeSchema,
+  updateShowtimeSchema,
+  showtimeStatusPatchSchema,
+  showtimeSchema,
+  showtimeDetailSchema,
+  showtimeFormatSchema,
+  languageModeSchema,
+  showtimeStatusSchema,
+} from '../../../../../packages/shared/src/catalog/showtime.schema.js';
 
 export {
   createCinemaSchema,
@@ -75,6 +86,19 @@ export const movieListQuerySchema = z.strictObject(
     sort: z
       .enum(['releaseDate:asc', 'releaseDate:desc', 'title:asc', 'title:desc'], {
         error: 'Chỉ sắp xếp theo ngày khởi chiếu hoặc tên phim với chiều asc hoặc desc.',
+      })
+      .optional(),
+  },
+  { error: 'Tham số truy vấn không hợp lệ.' },
+);
+
+export const showtimeListQuerySchema = z.strictObject(
+  {
+    ...pagination,
+    status: showtimeStatusSchema.optional(),
+    sort: z
+      .enum(['startsAt:asc', 'startsAt:desc'], {
+        error: 'Chỉ sắp xếp theo thời gian bắt đầu với chiều asc hoặc desc.',
       })
       .optional(),
   },

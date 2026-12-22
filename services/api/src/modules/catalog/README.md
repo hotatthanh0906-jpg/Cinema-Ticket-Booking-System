@@ -31,11 +31,13 @@ Seed chỉ tạo sơ đồ cho phòng mẫu chưa có ghế. Theo [quy ước đ
 
 Khi chạy lại, seed giữ nguyên ID, trạng thái phòng và sơ đồ đã có, kể cả sơ đồ chưa đầy đủ. Phòng đã dùng cách đánh số ghế đôi cũ (H1, H2, H3…) sẽ không tự đổi số. Cần kiểm tra các phòng này trước khi hiển thị trên SeatMap vì các ghế có thể chồng lên nhau.
 
-Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo.
+Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo. Khi chạy lại, `price_rules` chỉ bổ sung các quy tắc còn thiếu và giữ nguyên mức giá đã chỉnh cho cả giá mặc định lẫn giá riêng của cụm rạp.
+
+Mỗi combo mẫu mới dùng một UUID v4 cố định nên khi chạy lại, seed bỏ qua nếu trùng `id` hoặc đã có bản ghi trùng tên — không sửa, xóa hay nhân bản combo dù quản trị viên đổi tên, tắt trạng thái hay chỉnh giá, mô tả, ảnh. Nếu có một hoặc nhiều bản ghi trùng tên combo mẫu, seed giữ nguyên tất cả và không báo lỗi. Hạn chế với dữ liệu cũ: combo mẫu tạo từ bản seed trước dùng UUID ngẫu nhiên chỉ được nhận diện theo tên, nên nếu đổi tên một combo cũ như vậy rồi chạy lại seed thì combo mẫu tương ứng sẽ được chèn lại với UUID cố định mới.
 
 Seed dùng [cấu hình Knex chung](../../../knexfile.js). PostgreSQL lưu tên cột dạng `snake_case`. Trong JavaScript, Knex trả về `roomId`, `startsAt`, `endsAt` và `blockedUntil`. Khi chạy lại, seed dùng `roomId` và `startsAt` để nhận diện suất đã có.
 
-Nếu nhiều bản ghi cùng khớp tên một phim hoặc combo mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
+Nếu nhiều bản ghi cùng khớp tên một phim mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
 
 ### Lịch chiếu mẫu
 
@@ -231,3 +233,35 @@ Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL ri�
 ```sh
 npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
 ```
+
+## Suất chiếu (task 2.4)
+
+Lớp nghiệp vụ nằm ở [`showtime.service.js`](./showtime.service.js) và lớp truy vấn nằm ở [`showtime.repository.js`](./showtime.repository.js). Các đường dẫn HTTP đã được khai báo trong [`routes.js`](./routes.js) dưới tiền tố `/api/v1` và mô tả OpenAPI nằm ở [`showtime.openapi.js`](./showtime.openapi.js) qua hàm `registerShowtimePaths(registry)`. Router của Catalog vẫn cần Core gắn vào ứng dụng tại `/api/v1` cùng các middleware dùng chung.
+
+- **Đường dẫn.** Module cung cấp `GET /showtimes`, `GET /showtimes/:id`, `POST /showtimes`, `PATCH /showtimes/:id`, `PATCH /showtimes/:id/status` và `DELETE /showtimes/:id`. Hiện tại `GET /showtimes` chỉ hỗ trợ các tham số `status`, `page`, `pageSize` và `sort` với giá trị `startsAt:asc` hoặc `startsAt:desc`. Các bộ lọc nâng cao sẽ được bổ sung ở task 2.6.
+- **Trường trả về.** Danh sách trả `id`, `movieId`, `roomId`, `cinemaId`, `startsAt`, `endsAt`, `format`, `languageMode` và `status`. Chi tiết trả thêm `movie`, `cinema`, `room` và `minPrice` (số nguyên VND, hoặc `null` nếu chưa đủ giá và suất chưa mở bán). API không trả `blockedUntil` hay `createdBy`.
+- **Trạng thái hiệu lực.** [`effectiveStatus`](./showtime-status.js) tính `started` và `completed` theo giờ khi đọc, nên danh sách lọc theo trạng thái này trước khi phân trang. Job chỉ đồng bộ lại cột `status`.
+- **Phân quyền.** Guest và customer chỉ thấy suất hiệu lực `on_sale`. Staff cũng chỉ thấy suất `on_sale` nhưng giới hạn trong rạp mình. Manager và admin thấy mọi trạng thái và có thể lọc theo `status`. Manager chỉ ghi trong rạp mình, còn admin ghi được ở mọi rạp. Các yêu cầu `GET` cho phép không đăng nhập (actor `null`). Phạm vi thiếu hoặc lệch `cinemaId` trả 403. Suất hoặc phòng ngoài phạm vi, kể cả phòng đích khi tạo hoặc sửa, trả 404.
+- **Ghi.** Suất mới tạo luôn ở trạng thái `draft`, và chỉ được sửa hoặc xóa khi còn `draft`. Giao dịch khóa phòng, rồi suất, rồi phim theo cùng thứ tự với `PUT /rooms/:id/seats`. Trùng giờ trả `409 SHOWTIME_OVERLAP`, kể cả khi ràng buộc `showtimes_no_room_overlap` bắt được.
+- **Đổi trạng thái.** Mở bán cần suất `draft`, còn ở tương lai và đủ giá. Hủy chỉ áp dụng cho `draft` hoặc `on_sale` còn hiệu lực. Tạm thời hệ thống chặn hủy suất đã có vé chưa hủy (`status` khác `cancelled`, kể cả `NULL`) bằng `409 INVALID_STATE` và chưa xử lý hoàn tiền hay sửa đặt chỗ. Nếu chưa có bảng `tickets` (chưa chạy `004_booking`) thì coi như chưa có vé.
+- **Booking.** [`getShowtimeForSale(showtimeId)`](./showtime.service.js) trả thông tin cơ bản kèm `room: { id, name }`, đồng thời ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không còn `on_sale`. Test có thể truyền `{ repository, AppError }` làm tham số thứ hai.
+
+### Job đồng bộ trạng thái
+
+[`startShowtimeJob(db, logger)`](./showtime-job.js) không tự chạy khi import. Sau khi Core đã kết nối CSDL, gọi hàm này một lần ở điểm khởi động server, giữ hàm `stop` được trả về và gọi khi tắt server. Job chạy ngay rồi lặp lại mỗi 60 giây, bỏ qua lượt chồng nhau, ghi log lỗi và thử lại ở lượt sau.
+
+### Kiểm thử suất chiếu
+
+Chạy toàn bộ unit test và test tích hợp của task 2.4 từ `services/api` sau khi cài các gói của workspace bằng lệnh sau.
+
+```sh
+npm exec -- vitest run tests/unit/showtime tests/integration/showtime.test.js
+```
+
+Test tích hợp cần CSDL `cinema_core_test` đã migrate tới `003_catalog`, cùng `NODE_ENV=test`, `TEST_DATABASE_URL` và `DB_SCHEMA` như các mục trên. Các test suất chiếu mới không bắt buộc phải chạy `004_booking` vì chúng tự tạo bảng `tickets` tạm trong giao dịch test. Tuy nhiên, bộ test phòng đầy đủ vẫn yêu cầu `004_booking`.
+
+### Làm rõ ba quy tắc suất chiếu
+
+- **Hủy suất đang mở bán.** Sau khi kiểm tra vé, service kiểm tra lại trạng thái hiệu lực bằng đồng hồ hiện tại. Câu lệnh cập nhật còn có điều kiện `draft` hoặc (`on_sale` và `starts_at > clock_timestamp()`), vì `now()` trong giao dịch giữ nguyên giá trị lúc bắt đầu. Không có dòng nào được cập nhật thì trả `409 INVALID_STATE`. Suất `draft` đã quá giờ vẫn hủy được.
+- **`minPrice`.** Giá thấp nhất chỉ tính theo các loại ghế thật sự có trong phòng, ví dụ phòng chỉ có ghế VIP thì lấy giá VIP. Phòng chưa có ghế dùng giá thấp nhất trong toàn bộ bảng giá. Khi mở bán, service vẫn kiểm tra đủ giá cho cả ba loại ghế và chỉ tra giá một lần. Danh sách loại ghế chỉ dùng nội bộ, không có trong phản hồi.
+- **Giới hạn năm.** `startsAt` quy đổi sang UTC phải thuộc năm 0001 đến 9999. Service cũng từ chối suất có `endsAt` sang năm 10000 bằng `422 VALIDATION_ERROR` ở trường `startsAt`, trước khi kiểm tra trùng giờ hoặc ghi dữ liệu. Thời gian dọn phòng qua năm mới không bị coi là lỗi.
