@@ -14,7 +14,7 @@
   --seat-screen-text: var(--muted-foreground, #334155);
 
   --seat-available-bg: var(--card, #f8fafc);
-  --seat-available-border: var(--border, #94a3b8);
+  --seat-available-border: var(--muted-foreground, #94a3b8);
   --seat-available-text: var(--foreground, #0f172a);
   --seat-available-hover-bg: var(--accent, #e2e8f0);
 
@@ -23,7 +23,7 @@
   --seat-selected-text: var(--primary-foreground, #ffffff);
 
   --seat-held-bg: var(--muted, #fef3c7);
-  --seat-held-border: var(--border, #d97706);
+  --seat-held-border: var(--muted-foreground, #d97706);
   --seat-held-text: var(--muted-foreground, #92400e);
 
   --seat-held-by-me-bg: var(--card, #dbeafe);

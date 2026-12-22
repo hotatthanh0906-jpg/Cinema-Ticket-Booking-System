@@ -71,4 +71,9 @@ describe('seat-map.css theme tokens guard', () => {
       }
     }
   });
+
+  it('5. uses --muted-foreground for available and held seat borders', () => {
+    expect(css).toMatch(/--seat-available-border\s*:\s*var\(--muted-foreground\s*,/);
+    expect(css).toMatch(/--seat-held-border\s*:\s*var\(--muted-foreground\s*,/);
+  });
 });
