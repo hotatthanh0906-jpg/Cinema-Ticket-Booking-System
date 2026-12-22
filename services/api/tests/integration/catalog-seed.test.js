@@ -384,7 +384,13 @@ describe('demo showtimes', () => {
       .insert({ cinemaId: cinema.id, name: 'Phòng 1' })
       .returning('id');
     const [movie] = await trx('movies')
-      .insert({ title: 'Phim khác', titleSearch: 'phim khac' })
+      .insert({
+        title: 'Phim khác',
+        titleSearch: 'phim khac',
+        durationMinutes: 90,
+        ageRating: 'P',
+        status: 'now_showing',
+      })
       .returning('id');
     const [manual] = await trx('showtimes')
       .insert({
@@ -441,6 +447,9 @@ it('updates matching movie titles while preserving preexisting combos and unrela
     .insert({
       title: 'Tiệm Bánh Của Mây',
       titleSearch: 'old',
+      durationMinutes: 80,
+      ageRating: 'T13',
+      status: 'coming_soon',
       synopsis: 'Giữ nguyên mô tả',
     })
     .returning('id');
@@ -462,8 +471,8 @@ it('leaves both films untouched when a demo title is ambiguous', async () => {
   const title = 'Tiệm Bánh Của Mây';
   const titleSearch = normalizeSearch(title);
   await trx('movies').insert([
-    { title, titleSearch, durationMinutes: 90 },
-    { title, titleSearch, durationMinutes: 120 },
+    { title, titleSearch, durationMinutes: 90, ageRating: 'P', status: 'now_showing' },
+    { title, titleSearch, durationMinutes: 120, ageRating: 'T13', status: 'now_showing' },
   ]);
   const before = await trx('movies').orderBy('id');
   await expect(seed(trx)).rejects.toThrow('Ambiguous seed data in movies');
