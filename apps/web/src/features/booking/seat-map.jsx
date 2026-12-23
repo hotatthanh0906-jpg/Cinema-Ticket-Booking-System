@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { MAX_SEATS_PER_BOOKING, validateSelection } from '@cinema/shared/seat-rules';
+import { formatVnd } from '@/lib/format.js';
 import './seat-map.css';
 
 const TYPE_LABELS = {
@@ -17,16 +18,6 @@ const STATUS_LABELS = {
 };
 
 const UNAVAILABLE_STATUSES = new Set(['held', 'sold']);
-
-const vndFormatter = new Intl.NumberFormat('vi-VN', {
-  style: 'currency',
-  currency: 'VND',
-});
-
-// TODO: Thay thế bằng lib/format.js (formatVnd) của mảng 1 khi có trên main.
-function formatVnd(amount) {
-  return vndFormatter.format(amount);
-}
 
 function getSeatAriaLabel(seat, displayStatus) {
   const typeLabel = TYPE_LABELS[seat.type] ?? seat.type;

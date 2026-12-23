@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { Button } from '@/components/ui/button';
 import BrandLogo from '@/components/brand-logo';
+import ThemeToggle from '@/components/theme-toggle';
 
 const ADMIN_NAVIGATION = [
   { to: '/admin', label: 'Tổng quan', end: true },
@@ -30,9 +31,12 @@ export default function AdminLayout() {
             <span className="text-sm font-medium text-muted-foreground">Quản trị</span>
           </div>
 
-          <Button asChild variant="outline">
-            <Link to="/">Về trang khách hàng</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ThemeToggle />
+            <Button asChild variant="outline">
+              <Link to="/">Về trang khách hàng</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
