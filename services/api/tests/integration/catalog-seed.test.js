@@ -384,7 +384,13 @@ describe('demo showtimes', () => {
       .insert({ cinemaId: cinema.id, name: 'Phòng 1' })
       .returning('id');
     const [movie] = await trx('movies')
-      .insert({ title: 'Phim khác', titleSearch: 'phim khac' })
+      .insert({
+        title: 'Phim khác',
+        titleSearch: 'phim khac',
+        durationMinutes: 90,
+        ageRating: 'P',
+        status: 'now_showing',
+      })
       .returning('id');
     const [manual] = await trx('showtimes')
       .insert({
@@ -436,11 +442,14 @@ it('retains IDs, links and screening times on repeat runs with the shared Knex m
   expect(await snapshot()).toEqual(first);
 });
 
-it('updates matching natural keys and preserves unrelated data', async () => {
+it('updates matching movie titles while preserving preexisting combos and unrelated data', async () => {
   const [movie] = await trx('movies')
     .insert({
       title: 'Tiệm Bánh Của Mây',
       titleSearch: 'old',
+      durationMinutes: 80,
+      ageRating: 'T13',
+      status: 'coming_soon',
       synopsis: 'Giữ nguyên mô tả',
     })
     .returning('id');
@@ -452,16 +461,18 @@ it('updates matching natural keys and preserves unrelated data', async () => {
     durationMinutes: 91,
     synopsis: 'Giữ nguyên mô tả',
   });
-  expect((await trx('combos').where(combo).first()).price).toBe(55000);
+  expect((await trx('combos').where(combo).first()).price).toBe(100);
+  expect(await trx('combos').where({ name: 'Bắp lớn' })).toHaveLength(1);
   expect((await trx('combos').where({ name: 'Combo riêng' }).first()).price).toBe(45000);
+  expect(await trx('combos')).toHaveLength(5);
 });
 
 it('leaves both films untouched when a demo title is ambiguous', async () => {
   const title = 'Tiệm Bánh Của Mây';
   const titleSearch = normalizeSearch(title);
   await trx('movies').insert([
-    { title, titleSearch, durationMinutes: 90 },
-    { title, titleSearch, durationMinutes: 120 },
+    { title, titleSearch, durationMinutes: 90, ageRating: 'P', status: 'now_showing' },
+    { title, titleSearch, durationMinutes: 120, ageRating: 'T13', status: 'now_showing' },
   ]);
   const before = await trx('movies').orderBy('id');
   await expect(seed(trx)).rejects.toThrow('Ambiguous seed data in movies');
@@ -469,14 +480,146 @@ it('leaves both films untouched when a demo title is ambiguous', async () => {
   expect(await trx('cinemas')).toHaveLength(0);
 });
 
-it('rolls back the whole seed instead of overwriting ambiguous matches', async () => {
-  await trx('combos').insert([
-    { name: 'Bắp lớn', price: 100 },
-    { name: 'Bắp lớn', price: 200 },
-  ]);
-  await expect(seed(trx)).rejects.toThrow('Ambiguous seed data in combos');
-  for (const table of TABLES.filter((name) => name !== 'combos')) {
-    expect(await trx(table)).toHaveLength(0);
+it('preserves duplicate legacy combo names and unrelated entries without throwing', async () => {
+  const preexisting = await trx('combos')
+    .insert([
+      { name: 'Bắp lớn', price: 100 },
+      { name: 'Bắp lớn', price: 200 },
+      { name: 'Combo riêng', price: 45000 },
+    ])
+    .returning('*');
+  await seed(trx);
+  expect(await trx('cinemas')).toHaveLength(2);
+  expect(await trx('movies')).toHaveLength(12);
+  expect(await trx('price_rules')).toHaveLength(19);
+  expect(await trx('combos')).toHaveLength(6);
+  expect(await trx('combos').where({ name: 'Bắp lớn' }).orderBy('price')).toEqual(
+    preexisting.slice(0, 2),
+  );
+  expect(await trx('combos').where({ name: 'Combo riêng' }).first()).toEqual(preexisting[2]);
+});
+
+it('assigns fixed v4 UUIDs to fresh demo combos and keeps exact IDs on repeat runs', async () => {
+  const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  await seed(trx);
+  const first = await trx('combos').orderBy('name');
+  expect(first).toHaveLength(4);
+  expect(new Set(first.map((combo) => combo.id)).size).toBe(4);
+  for (const combo of first) {
+    expect(combo.id).toMatch(uuidV4);
   }
-  expect(await trx('combos').orderBy('price').pluck('price')).toEqual([100, 200]);
+  await seed(trx);
+  expect(await trx('combos').orderBy('name')).toEqual(first);
+});
+
+it('preserves admin edits to demo combos including rename, disable, price, description and imageUrl', async () => {
+  await seed(trx);
+  const combo1 = await trx('combos').where({ name: 'Combo 1 người' }).first('id');
+  const drink = await trx('combos').where({ name: 'Nước ngọt' }).first('id');
+  await trx('combos').where({ id: combo1.id }).update({
+    name: 'Combo Solo Mới',
+    description: '1 bắp phô mai, 1 nước suối',
+    price: 89000,
+    imageUrl: 'https://example.com/combo-solo.jpg',
+    isActive: false,
+  });
+  await trx('combos').where({ id: drink.id }).update({
+    description: '1 nước khoáng',
+    price: 40000,
+    imageUrl: 'https://example.com/water.jpg',
+    isActive: false,
+  });
+  const edited = await trx('combos').orderBy('id');
+  await seed(trx);
+  await seed(trx);
+  expect(await trx('combos').orderBy('id')).toEqual(edited);
+  expect(await trx('combos').where({ name: 'Combo 1 người' })).toHaveLength(0);
+});
+
+it('preserves custom default and local price rules on repeat runs', async () => {
+  await seed(trx);
+  const cauGiay = await trx('cinemas').where({ name: 'Cinema Cầu Giấy' }).first('id');
+  const quan1 = await trx('cinemas').where({ name: 'Cinema Quận 1' }).first('id');
+  await trx('price_rules')
+    .whereNull('cinema_id')
+    .where({ format: '2D', seatType: 'standard', dayType: 'weekday' })
+    .update({ price: 85000 });
+  await trx('price_rules')
+    .where({ cinemaId: cauGiay.id, format: '2D', seatType: 'standard', dayType: 'weekday' })
+    .update({ price: 72000 });
+  await trx('price_rules').insert({
+    cinemaId: quan1.id,
+    format: 'IMAX',
+    seatType: 'vip',
+    dayType: 'weekend',
+    price: 170000,
+  });
+
+  await seed(trx);
+  expect(await trx('price_rules')).toHaveLength(20);
+  expect(
+    (
+      await trx('price_rules')
+        .whereNull('cinema_id')
+        .where({ format: '2D', seatType: 'standard', dayType: 'weekday' })
+        .first('price')
+    ).price,
+  ).toBe(85000);
+  expect(
+    (
+      await trx('price_rules')
+        .where({ cinemaId: cauGiay.id, format: '2D', seatType: 'standard', dayType: 'weekday' })
+        .first('price')
+    ).price,
+  ).toBe(72000);
+  expect(
+    (
+      await trx('price_rules')
+        .where({ cinemaId: quan1.id, format: 'IMAX', seatType: 'vip', dayType: 'weekend' })
+        .first('price')
+    ).price,
+  ).toBe(170000);
+});
+
+it('restores missing default and local price rules while preserving edited ones', async () => {
+  await seed(trx);
+  const cauGiay = await trx('cinemas').where({ name: 'Cinema Cầu Giấy' }).first('id');
+  await trx('price_rules')
+    .whereNull('cinema_id')
+    .where({ format: '2D', seatType: 'vip', dayType: 'weekday' })
+    .update({ price: 105000 });
+  await trx('price_rules')
+    .whereNull('cinema_id')
+    .where({ format: 'IMAX', seatType: 'couple', dayType: 'weekend' })
+    .delete();
+  await trx('price_rules')
+    .where({ cinemaId: cauGiay.id, format: '2D', seatType: 'standard', dayType: 'weekday' })
+    .delete();
+  expect(await trx('price_rules')).toHaveLength(17);
+
+  await seed(trx);
+  expect(await trx('price_rules')).toHaveLength(19);
+  expect(
+    (
+      await trx('price_rules')
+        .whereNull('cinema_id')
+        .where({ format: 'IMAX', seatType: 'couple', dayType: 'weekend' })
+        .first('price')
+    ).price,
+  ).toBe(300000);
+  expect(
+    (
+      await trx('price_rules')
+        .where({ cinemaId: cauGiay.id, format: '2D', seatType: 'standard', dayType: 'weekday' })
+        .first('price')
+    ).price,
+  ).toBe(75000);
+  expect(
+    (
+      await trx('price_rules')
+        .whereNull('cinema_id')
+        .where({ format: '2D', seatType: 'vip', dayType: 'weekday' })
+        .first('price')
+    ).price,
+  ).toBe(105000);
 });

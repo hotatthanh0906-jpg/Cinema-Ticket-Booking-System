@@ -37,7 +37,13 @@ async function insertGenre() {
 
 async function linkMovie(genreId) {
   const [movie] = await trx('movies')
-    .insert({ title: 'Phim mẫu', title_search: 'phim mau' })
+    .insert({
+      title: 'Phim mẫu',
+      title_search: 'phim mau',
+      duration_minutes: 120,
+      age_rating: 'P',
+      status: 'now_showing',
+    })
     .returning('id');
   await trx('movie_genres').insert({ movie_id: movie.id, genre_id: genreId });
   return movie.id;
