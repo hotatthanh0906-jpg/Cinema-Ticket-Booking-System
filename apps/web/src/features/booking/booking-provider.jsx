@@ -6,6 +6,10 @@
  *    trong cùng transaction; tự hủy trước sẽ tạo khoảng hở cho người khác giành ghế.
  * 2. KHÔNG tự hủy hold khi Provider unmount: rời trang chọn ghế để sang checkout/thanh toán
  *    không có nghĩa là người dùng bỏ ghế.
+ *
+ * Prop `showtimeId` là tùy chọn để có thể mount Provider ở cấp luồng đặt vé (dùng chung
+ * giữa nhiều route). Khi `showtimeId` là `undefined`/`null`, Provider không tự reset state;
+ * các trang gọi `setShowtime(showtimeId)` khi cần gán hoặc đổi suất chiếu.
  */
 
 import {
@@ -84,21 +88,21 @@ function releaseHoldBestEffort(bookingApi, holdId) {
  * Provider quản lý trạng thái đặt vé và điều phối các thao tác giữ/nhả ghế.
  *
  * @param {Object} props
- * @param {string | null} props.showtimeId
+ * @param {string | null} [props.showtimeId] Suất chiếu tùy chọn; nếu bỏ qua, trang gọi `setShowtime`.
  * @param {BookingApi} props.bookingApi
  * @param {GuestTokenStore} props.guestTokenStore
  * @param {() => number} [props.now]
  * @param {import('react').ReactNode} props.children
  */
 export function BookingProvider({
-  showtimeId,
+  showtimeId = null,
   bookingApi,
   guestTokenStore,
   now = Date.now,
   children,
 }) {
   const [state, rawDispatch] = useReducer(bookingReducer, null, () =>
-    createInitialState(showtimeId, guestTokenStore.get()),
+    createInitialState(showtimeId ?? null, guestTokenStore.get()),
   );
 
   // Mọi thay đổi state đều đi qua hàm `dispatch` bọc ngoài nên `stateRef.current` luôn đúng.
@@ -128,8 +132,19 @@ export function BookingProvider({
   }, []);
 
   useEffect(() => {
+    // Không dispatch khi prop vắng mặt để tránh reset state khi sang route không có showtimeId.
+    if (typeof showtimeId !== 'string') {
+      return;
+    }
     dispatch(showtimeChanged(showtimeId));
   }, [showtimeId, dispatch]);
+
+  const setShowtime = useCallback(
+    (nextShowtimeId) => {
+      dispatch(showtimeChanged(nextShowtimeId));
+    },
+    [dispatch],
+  );
 
   const selectSeats = useCallback(
     (ids) => {
@@ -255,6 +270,7 @@ export function BookingProvider({
   const value = useMemo(
     () => ({
       state,
+      setShowtime,
       selectSeats,
       requestHold,
       releaseHold,
@@ -269,6 +285,7 @@ export function BookingProvider({
     }),
     [
       state,
+      setShowtime,
       selectSeats,
       requestHold,
       releaseHold,
