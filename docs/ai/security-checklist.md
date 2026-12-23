@@ -38,7 +38,7 @@ res.cookie('refresh_token', token, {
 
 - Xoay vòng: mỗi lần `/auth/refresh`, đánh dấu token cũ là đã dùng (`revoked_at`, `replaced_by`) và cấp token mới cùng `family_id`.
 - Phát hiện dùng lại: nếu nhận token đã bị thu hồi, thu hồi mọi token cùng `family_id` rồi trả 401 `REFRESH_REUSED`.
-- Thu hồi toàn bộ refresh token của người dùng khi đăng xuất, đổi mật khẩu, đặt lại mật khẩu, khóa tài khoản.
+- Logout thu hồi họ refresh token hiện tại; đổi mật khẩu, đặt lại mật khẩu và khóa tài khoản thu hồi toàn bộ refresh token của người dùng (theo API contract).
 - Kiểm thử: dùng lại refresh token cũ thì 401 và phiên mới nhất của cùng họ cũng bị đăng xuất.
 
 ## 3. Phân quyền và IDOR (mọi mảng)

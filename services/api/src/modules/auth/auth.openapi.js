@@ -8,6 +8,9 @@ import {
   verifyEmailBodySchema,
   resendVerificationBodySchema,
   authErrorResponseSchema,
+  forgotPasswordBodySchema,
+  resetPasswordBodySchema,
+  changePasswordBodySchema,
 } from '@cinema/shared/auth';
 
 function jsonContent(schema) {
@@ -33,6 +36,11 @@ export function registerAuthPaths(registry) {
     type: 'apiKey',
     in: 'cookie',
     name: 'refresh_token',
+  });
+  registry.registerComponent('securitySchemes', 'BearerAuth', {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'JWT',
   });
   function registerPost({ path, operationId, summary, body, responses, headers, security = [] }) {
     registry.registerPath({
@@ -168,6 +176,91 @@ export function registerAuthPaths(registry) {
       403: errorResponse(
         'ORIGIN_NOT_ALLOWED: Origin thiếu, null hoặc không được phép; ACCOUNT_LOCKED: Tài khoản khóa; EMAIL_NOT_VERIFIED: Tài khoản chưa active/xác thực.',
       ),
+    },
+  });
+
+  registerPost({
+    path: 'forgot-password',
+    operationId: 'authForgotPassword',
+    summary: 'Yêu cầu đặt lại mật khẩu',
+    body: forgotPasswordBodySchema,
+    responses: {
+      204: {
+        description:
+          'Không có body; không tiết lộ tài khoản tồn tại. Không gửi email cho tài khoản khóa quản trị.',
+      },
+    },
+  });
+  registerPost({
+    path: 'reset-password',
+    operationId: 'authResetPassword',
+    summary: 'Đặt lại mật khẩu',
+    body: resetPasswordBodySchema,
+    responses: {
+      204: {
+        description:
+          'Không có body; đổi mật khẩu, xóa khóa tạm, vô hiệu hóa reset token và thu hồi mọi phiên refresh.',
+        headers: {
+          'Set-Cookie': {
+            schema: { type: 'string' },
+            description: 'Xóa refresh_token với Path=/api/v1/auth và cờ cookie của task 1.3.',
+          },
+        },
+      },
+      401: errorResponse(
+        'INVALID_TOKEN: Không tồn tại/sai purpose/đã dùng; TOKEN_EXPIRED: Chưa dùng nhưng hết hạn.',
+      ),
+      403: errorResponse('ACCOUNT_LOCKED: Khóa quản trị không được đặt lại mật khẩu.'),
+    },
+  });
+  registerPost({
+    path: 'change-password',
+    operationId: 'authChangePassword',
+    summary: 'Đổi mật khẩu tài khoản đang đăng nhập',
+    body: changePasswordBodySchema,
+    security: [{ BearerAuth: [] }],
+    responses: {
+      204: {
+        description:
+          'Không có body; đổi mật khẩu, xóa khóa tạm và cookie, vô hiệu hóa reset token và thu hồi mọi phiên refresh.',
+        headers: {
+          'Set-Cookie': {
+            schema: { type: 'string' },
+            description: 'Xóa refresh_token với Path=/api/v1/auth và cờ cookie của task 1.3.',
+          },
+        },
+      },
+      401: errorResponse(
+        'UNAUTHENTICATED: Thiếu danh tính; INVALID_TOKEN/TOKEN_EXPIRED: Bearer không hợp lệ; INVALID_CREDENTIALS: Sai mật khẩu hiện tại.',
+      ),
+      403: errorResponse(
+        'ACCOUNT_LOCKED: Khóa quản trị; EMAIL_NOT_VERIFIED: Chưa active hoặc xác thực.',
+      ),
+    },
+  });
+  registerPost({
+    path: 'logout',
+    operationId: 'authLogout',
+    summary: 'Đăng xuất họ phiên hiện tại',
+    security: [{ RefreshCookie: [] }, {}],
+    headers: z.object({
+      Origin: z
+        .string()
+        .min(1)
+        .describe('Origin phải nằm trong ALLOWED_ORIGINS; thiếu/null bị từ chối.'),
+    }),
+    responses: {
+      204: {
+        description:
+          'Không có body; thu hồi họ token hiện tại và xóa cookie. Thiếu cookie hoặc token không tồn tại vẫn thành công.',
+        headers: {
+          'Set-Cookie': {
+            schema: { type: 'string' },
+            description: 'Xóa refresh_token với Path=/api/v1/auth và cờ cookie của task 1.3.',
+          },
+        },
+      },
+      403: errorResponse('ORIGIN_NOT_ALLOWED: Origin thiếu, null hoặc không được phép.'),
     },
   });
 }

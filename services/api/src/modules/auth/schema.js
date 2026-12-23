@@ -4,6 +4,9 @@ import {
   registerBodySchema,
   verifyEmailBodySchema,
   resendVerificationBodySchema,
+  forgotPasswordBodySchema,
+  resetPasswordBodySchema,
+  changePasswordBodySchema,
 } from '@cinema/shared/auth';
 
 function createRequestSchema(bodySchema) {
@@ -27,3 +30,8 @@ export const refreshSchema = createRequestSchema(z.unknown().optional());
 
 // Cookie errors use authentication codes (401), rather than body validation (422).
 export const refreshTokenValueSchema = z.string().min(1);
+
+export const forgotPasswordSchema = createRequestSchema(forgotPasswordBodySchema);
+export const resetPasswordSchema = createRequestSchema(resetPasswordBodySchema);
+export const changePasswordSchema = createRequestSchema(changePasswordBodySchema);
+export const logoutSchema = createRequestSchema(z.unknown().optional());
