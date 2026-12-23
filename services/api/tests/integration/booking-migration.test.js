@@ -640,15 +640,21 @@ describe('004_booking migration', () => {
       price: 95000,
     });
 
-    await expect(
-      insert('booking_seats', {
-        bookingId: booking.id,
-        seatId: fixture.seatA1.id,
-        seatLabel: 'A1',
-        seatType: 'standard',
-        price: 95000,
-      }),
-    ).rejects.toMatchObject({ code: '23505' });
+    await expectPgError(
+      (sp) =>
+        insert(
+          'booking_seats',
+          {
+            bookingId: booking.id,
+            seatId: fixture.seatA1.id,
+            seatLabel: 'A1',
+            seatType: 'standard',
+            price: 95000,
+          },
+          sp,
+        ),
+      '23505',
+    );
   });
 
   it('13. supports guest booking with null user_id and citext contact_email', async () => {
