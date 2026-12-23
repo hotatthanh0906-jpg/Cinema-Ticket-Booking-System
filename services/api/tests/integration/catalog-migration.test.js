@@ -155,6 +155,31 @@ describe('rooms and seats', () => {
     await trx('rooms').where({ id }).del();
     expect(await trx('seats').where({ roomId: id })).toHaveLength(0);
   });
+
+  it.each([
+    ['cinema_id', { cinemaId: null }],
+    ['status', { status: null }],
+  ])('rejects null room %s', async (column, fields) => {
+    await expect(
+      insert('rooms', { cinemaId: (await cinema()).id, name: 'Phòng 1', ...fields }),
+    ).rejects.toMatchObject({ code: '23502', column });
+  });
+
+  it.each([
+    ['room_id', { roomId: null }],
+    ['type', { type: null }],
+    ['col_span', { colSpan: null }],
+  ])('rejects null seat %s', async (column, fields) => {
+    await expect(
+      insert('seats', {
+        roomId: (await room()).id,
+        rowLabel: 'A',
+        seatNumber: 1,
+        type: 'standard',
+        ...fields,
+      }),
+    ).rejects.toMatchObject({ code: '23502', column });
+  });
 });
 
 describe('movies and genres', () => {
@@ -171,6 +196,21 @@ describe('movies and genres', () => {
     const name = `Thể loại ${randomUUID()}`;
     await insert('genres', { name });
     await expect(insert('genres', { name })).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it.each([
+    ['duration_minutes', { durationMinutes: null }],
+    ['age_rating', { ageRating: null }],
+    ['status', { status: null }],
+  ])('rejects null movie %s', async (column, fields) => {
+    await expect(movie(fields)).rejects.toMatchObject({ code: '23502', column });
+  });
+
+  it('rejects null genre name', async () => {
+    await expect(insert('genres', { name: null })).rejects.toMatchObject({
+      code: '23502',
+      column: 'name',
+    });
   });
 
   it('prevents duplicate links and only removes the link when a movie is deleted', async () => {
@@ -253,6 +293,19 @@ describe('showtimes', () => {
       });
     },
   );
+
+  it.each([
+    ['movie_id', { movieId: null }],
+    ['room_id', { roomId: null }],
+    ['format', { format: null }],
+    ['language_mode', { languageMode: null }],
+    ['status', { status: null }],
+  ])('rejects null showtime %s', async (column, fields) => {
+    await expect(insert('showtimes', { ...show, ...fields })).rejects.toMatchObject({
+      code: '23502',
+      column,
+    });
+  });
 });
 
 describe('price rules and combos', () => {
@@ -302,6 +355,27 @@ describe('price rules and combos', () => {
     expect(combo.isActive).toBe(true);
     await expect(insert('combos', { name: 'Bắp', price: -1 })).rejects.toMatchObject({
       code: '23514',
+    });
+  });
+
+  it.each([
+    ['format', { format: null }],
+    ['seat_type', { seatType: null }],
+    ['day_type', { dayType: null }],
+    ['price', { price: null }],
+  ])('rejects null price rule %s', async (column, fields) => {
+    await expect(
+      insert('price_rules', { ...rule, cinemaId: (await cinema()).id, ...fields }),
+    ).rejects.toMatchObject({ code: '23502', column });
+  });
+
+  it.each([
+    ['price', { price: null }],
+    ['is_active', { isActive: null }],
+  ])('rejects null combo %s', async (column, fields) => {
+    await expect(insert('combos', { name: 'Bắp', price: 50000, ...fields })).rejects.toMatchObject({
+      code: '23502',
+      column,
     });
   });
 });

@@ -81,30 +81,33 @@ const PRICES = {
   IMAX: { standard: [120000, 135000], vip: [140000, 155000], couple: [270000, 300000] },
 };
 
+// Fixed v4-form UUIDs let reruns recognize demo combos even after an admin renames them.
 const COMBOS = [
-  { name: 'Combo 1 người', description: '1 bắp, 1 nước', price: 79000 },
-  { name: 'Combo 2 người', description: '1 bắp lớn, 2 nước', price: 129000 },
-  { name: 'Bắp lớn', description: '1 bắp lớn', price: 55000 },
-  { name: 'Nước ngọt', description: '1 nước ngọt', price: 35000 },
+  {
+    id: '7c4e9b21-3a6d-4f80-9c12-6b5a4d3e2f01',
+    name: 'Combo 1 người',
+    description: '1 bắp, 1 nước',
+    price: 79000,
+  },
+  {
+    id: '7c4e9b21-3a6d-4f80-9c12-6b5a4d3e2f02',
+    name: 'Combo 2 người',
+    description: '1 bắp lớn, 2 nước',
+    price: 129000,
+  },
+  {
+    id: '7c4e9b21-3a6d-4f80-9c12-6b5a4d3e2f03',
+    name: 'Bắp lớn',
+    description: '1 bắp lớn',
+    price: 55000,
+  },
+  {
+    id: '7c4e9b21-3a6d-4f80-9c12-6b5a4d3e2f04',
+    name: 'Nước ngọt',
+    description: '1 nước ngọt',
+    price: 35000,
+  },
 ];
-
-// Neither movies.title nor combos.name has a UNIQUE constraint. Match by name
-// before upserting by primary key, preserving references from other tables.
-async function upsertByName(trx, table, key, rows, columns) {
-  const existing = await trx(table)
-    .select('id', key)
-    .whereIn(
-      key,
-      rows.map((row) => row[key]),
-    );
-  const ids = new Map(existing.map((row) => [row[key], row.id]));
-  if (ids.size !== existing.length) {
-    throw new Error(`Ambiguous seed data in ${table}: multiple rows match the same ${key}`);
-  }
-
-  const values = rows.map((row) => ({ ...row, id: ids.get(row[key]) ?? trx.fn.uuid() }));
-  return trx(table).insert(values).onConflict('id').merge(columns).returning(['id', key]);
-}
 
 async function seedMovies(trx) {
   const names = [...new Set(MOVIES.flatMap((movie) => movie.genres))];
@@ -123,12 +126,25 @@ async function seedMovies(trx) {
     status,
     posterUrl: `https://placehold.co/400x600/172033/ffffff?text=${encodeURIComponent(title)}`,
   }));
-  const movies = await upsertByName(trx, 'movies', 'title', rows, [
-    'title_search',
-    'duration_minutes',
-    'age_rating',
-    'status',
-  ]);
+  // movies.title has no UNIQUE constraint. Match by title before upserting by
+  // primary key so references from other tables stay intact.
+  const existing = await trx('movies')
+    .select('id', 'title')
+    .whereIn(
+      'title',
+      rows.map((row) => row.title),
+    );
+  const existingIds = new Map(existing.map((row) => [row.title, row.id]));
+  if (existingIds.size !== existing.length) {
+    throw new Error('Ambiguous seed data in movies: multiple rows match the same title');
+  }
+
+  const values = rows.map((row) => ({ ...row, id: existingIds.get(row.title) ?? trx.fn.uuid() }));
+  const movies = await trx('movies')
+    .insert(values)
+    .onConflict('id')
+    .merge(['title_search', 'duration_minutes', 'age_rating', 'status'])
+    .returning(['id', 'title']);
   const movieIds = new Map(movies.map(({ title, id }) => [title, id]));
   const links = MOVIES.flatMap((movie) =>
     movie.genres.map((name) => ({
@@ -141,6 +157,23 @@ async function seedMovies(trx) {
     id: movieIds.get(movie.title),
     duration: movie.duration,
   }));
+}
+
+async function seedCombos(trx) {
+  // Skip any demo combo whose name already exists (including legacy random-ID
+  // or duplicate rows), and ignore fixed-ID conflicts to preserve renamed rows.
+  const existingNames = new Set(
+    await trx('combos')
+      .whereIn(
+        'name',
+        COMBOS.map((combo) => combo.name),
+      )
+      .pluck('name'),
+  );
+  const missing = COMBOS.filter((combo) => !existingNames.has(combo.name));
+  if (missing.length) {
+    await trx('combos').insert(missing).onConflict('id').ignore();
+  }
 }
 
 const SHOW_TIMES = ['10:00', '13:30', '16:45', '20:00'];
@@ -262,7 +295,7 @@ async function seedPrices(trx) {
   await trx('price_rules')
     .insert(rules)
     .onConflict(['cinema_id', 'format', 'seat_type', 'day_type'])
-    .merge(['price']);
+    .ignore();
 }
 
 export async function seed(knex) {
@@ -273,6 +306,6 @@ export async function seed(knex) {
     const movies = await seedMovies(trx);
     await seedPrices(trx);
     await seedShowtimes(trx, rooms, movies);
-    await upsertByName(trx, 'combos', 'name', COMBOS, ['description', 'price']);
+    await seedCombos(trx);
   });
 }
