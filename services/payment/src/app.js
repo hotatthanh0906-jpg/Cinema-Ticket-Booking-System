@@ -9,12 +9,14 @@ import { createPaymentController } from './modules/payments/controller.js';
 import { createPaymentRepository } from './modules/payments/repository.js';
 import { createPaymentRoutes } from './modules/payments/routes.js';
 import { createPaymentService } from './modules/payments/service.js';
+import { createWebhookDispatcher } from './modules/webhooks/webhook-dispatcher.js';
 import { AppError } from './utils/app-error.js';
 
 export function createApp({
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
   dbCheck = checkDbHealth,
   paymentService,
+  webhookDispatcher,
 } = {}) {
   const app = express();
 
@@ -63,8 +65,31 @@ export function createApp({
     }
   });
 
+  const resolvedDispatcher =
+    webhookDispatcher ||
+    createWebhookDispatcher({
+      logger,
+      secret: process.env.WEBHOOK_HMAC_SECRET || '',
+      coreWebhookUrl:
+        process.env.CORE_WEBHOOK_URL || 'http://localhost:3001/internal/webhooks/payment',
+    });
+
   const resolvedPaymentService =
-    paymentService || createPaymentService({ repository: createPaymentRepository() });
+    paymentService ||
+    createPaymentService({
+      repository: createPaymentRepository(),
+      onOutboxCreated: (event) => {
+        if (!process.env.WEBHOOK_HMAC_SECRET) {
+          return;
+        }
+        void resolvedDispatcher.deliverEvent(event).catch((err) => {
+          logger?.error(
+            { err: err?.message, eventId: event.eventId },
+            'Async webhook dispatch error',
+          );
+        });
+      },
+    });
   const paymentController = createPaymentController(resolvedPaymentService);
 
   app.use('/v1/payments', createPaymentRoutes(paymentController));
