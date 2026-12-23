@@ -1,14 +1,25 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import helmet from 'helmet';
 import pino from 'pino';
 import pinoHttp from 'pino-http';
 import { checkDbHealth } from './db.js';
+import { errorHandler } from './middlewares/error-handler.js';
+import { createPaymentController } from './modules/payments/controller.js';
+import { createPaymentRepository } from './modules/payments/repository.js';
+import { createPaymentRoutes } from './modules/payments/routes.js';
+import { createPaymentService } from './modules/payments/service.js';
+import { AppError } from './utils/app-error.js';
 
 export function createApp({
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
   dbCheck = checkDbHealth,
+  paymentService,
 } = {}) {
   const app = express();
+
+  app.use(helmet());
+  app.use(express.json({ limit: '100kb' }));
 
   app.use((req, res, next) => {
     const incomingId = req.header('X-Request-Id');
@@ -51,6 +62,18 @@ export function createApp({
       });
     }
   });
+
+  const resolvedPaymentService =
+    paymentService || createPaymentService({ repository: createPaymentRepository() });
+  const paymentController = createPaymentController(resolvedPaymentService);
+
+  app.use('/v1/payments', createPaymentRoutes(paymentController));
+
+  app.use((_req, _res, next) => {
+    next(new AppError('NOT_FOUND', 404, 'Không tìm thấy tài nguyên'));
+  });
+
+  app.use(errorHandler);
 
   return app;
 }
