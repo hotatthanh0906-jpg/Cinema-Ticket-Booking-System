@@ -12,6 +12,16 @@ export {
   updateMovieSchema,
   movieSchema,
 } from '../../../../../packages/shared/src/catalog/movie.schema.js';
+export {
+  createPriceRuleSchema,
+  updatePriceRuleSchema,
+  priceRuleSchema,
+} from '../../../../../packages/shared/src/catalog/price-rule.schema.js';
+export {
+  createComboSchema,
+  updateComboSchema,
+  comboSchema,
+} from '../../../../../packages/shared/src/catalog/combo.schema.js';
 
 export {
   createCinemaSchema,
@@ -57,6 +67,8 @@ function listQuery(columns) {
 
 export const cinemaListQuerySchema = listQuery(['name', 'city']);
 export const roomListQuerySchema = listQuery(['name', 'status']);
+export const priceRuleListQuerySchema = listQuery(['price', 'format', 'seatType', 'dayType']);
+export const comboListQuerySchema = listQuery(['name', 'price']);
 
 export const genreListQuerySchema = z.strictObject(pagination, {
   error: 'Tham số truy vấn không hợp lệ.',
