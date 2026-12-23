@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { Button } from '@/components/ui/button';
 import BrandLogo from '@/components/brand-logo';
+import ThemeToggle from '@/components/theme-toggle';
 
 const NAVIGATION = [
   { to: '/movies', label: 'Phim' },
@@ -32,6 +33,7 @@ export default function CustomerLayout() {
               </NavLink>
             ))}
 
+            <ThemeToggle />
             <Button asChild variant="outline">
               <Link to="/login">Đăng nhập</Link>
             </Button>
