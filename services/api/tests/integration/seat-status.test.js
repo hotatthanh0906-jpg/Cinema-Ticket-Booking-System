@@ -122,13 +122,15 @@ async function createBaseFixture({ roomName = 'Phòng 1', seatDefs } = {}) {
 
   const showtimeForSale = {
     id: showtime.id,
+    movieId: movie.id,
     roomId: room.id,
-    roomName: room.name,
     cinemaId: cinema.id,
     startsAt,
     endsAt,
     format: '2D',
+    languageMode: 'subtitled',
     status: 'on_sale',
+    room: { id: room.id, name: room.name },
   };
 
   return { cinema, room, seats, movie, showtime, showtimeForSale, user1, user2, booking };
@@ -504,5 +506,34 @@ describe('seat-status.service', () => {
     } finally {
       trx.off('query', onQuery);
     }
+  });
+
+  it('19. sets response roomName from showtime.room.name', async () => {
+    await setupIsolatedDb();
+    const fixture = await createBaseFixture({ roomName: 'Phòng 2' });
+    const { service } = makeService(fixture, {
+      getShowtimeForSale: vi.fn().mockResolvedValue({
+        ...fixture.showtimeForSale,
+        room: { id: fixture.room.id, name: 'Phòng IMAX Đặc Biệt' },
+      }),
+    });
+
+    const res = await service.getSeatStatus({ showtimeId: fixture.showtime.id, actor: null });
+    expect(res.data.roomName).toBe('Phòng IMAX Đặc Biệt');
+  });
+
+  it('20. throws a clear error when showtime.room.name is missing', async () => {
+    await setupIsolatedDb();
+    const fixture = await createBaseFixture();
+    const { service } = makeService(fixture, {
+      getShowtimeForSale: vi.fn().mockResolvedValue({
+        ...fixture.showtimeForSale,
+        room: { id: fixture.room.id },
+      }),
+    });
+
+    await expect(
+      service.getSeatStatus({ showtimeId: fixture.showtime.id, actor: null }),
+    ).rejects.toThrow(/showtime\.room\.name/);
   });
 });

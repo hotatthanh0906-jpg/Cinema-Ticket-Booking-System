@@ -39,9 +39,14 @@ export function createSeatStatusService({
 
   /**
    * Trả dữ liệu sơ đồ ghế và trạng thái từng ghế theo đúng hợp đồng `GET /showtimes/:id/seats`.
+   * Mong đợi `getShowtimeForSale` trả `{ id, movieId, roomId, cinemaId, startsAt, endsAt, format, languageMode, status, room: { id, name } }`.
    */
   async function getSeatStatus({ showtimeId, actor = null }) {
     const showtime = await getShowtimeForSale(showtimeId);
+    const roomName = showtime?.room?.name;
+    if (typeof roomName !== 'string' || roomName.length === 0) {
+      throw new Error('Thiếu showtime.room.name hợp lệ từ getShowtimeForSale');
+    }
     const currentTime = now();
 
     const [priceMap, roomSeats, activeTickets, activeHolds] = await Promise.all([
@@ -97,7 +102,7 @@ export function createSeatStatusService({
     return {
       data: {
         showtimeId,
-        roomName: showtime.roomName,
+        roomName,
         rows,
         seats,
       },
