@@ -115,19 +115,43 @@ giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh t
 
 ### Trạng thái bàn giao middleware — task 1.5
 
-- Dự kiến hoàn thành và bàn giao middleware của task 1.5 vào khoảng thứ Hai
-  tuần sau (28/12/2026). PR task 1.2 chưa triển khai các middleware này.
-- Chữ ký đã có trong bảng: `authenticate(req, res, next)` là middleware Express,
-  gán `req.user` sau khi xác thực; `authorize(...roles)` trả middleware kiểm tra
-  vai trò. `scopeToCinema(req, res, next)` gán phạm vi rạp như bảng trên.
-- Luồng guest cần chế độ xác thực không bắt buộc: đề xuất không có Authorization
-  thì đi tiếp với `req.user` chưa được gán; nếu có token thì vẫn xác thực đầy đủ,
-  token sai/hết hạn trả 401. Tên export/chữ ký của chế độ này cần chốt với mảng 3
-  trong PR task 1.5 trước khi dùng; hiện chưa có implementation hay stub chạy thật.
-- Mảng 3 xây dựng service đặt vé độc lập middleware, nhận `actor` là user hoặc
-  guest do lớp controller chuẩn hóa. Khi task 1.5 sẵn sàng, controller sẽ chuyển
-  ngữ cảnh đã xác thực sang `actor`; cấu trúc/chữ ký `actor` cụ thể do PR của
-  mảng 3 chốt, PR task 1.2 không định nghĩa thêm hợp đồng này.
+- `middlewares/authenticate.js` xuất hai factory:
+  `createAuthenticate({ jwtConfig, repository, allowTemporaryLock = false, now? })`
+  và `createOptionalAuthenticate(options)`. Cả hai trả middleware Express
+  `(req, res, next)`; `repository.findUserForAuth(userId)` do
+  `createAuthorizationRepository(db)` cung cấp, chỉ đọc sáu trường xác thực.
+- Middleware verify JWT, đọc user hiện tại, gán đúng `{ id, role, cinemaId }`;
+  không có user/claims cũ trả 401, khóa/chưa xác thực trả 403, lỗi DB giữ 500.
+  `optionalAuthenticate` chỉ guest khi Authorization hoàn toàn vắng; luôn xóa
+  user/scope cũ và không fallback từ header có nhưng rỗng/sai/hết hạn.
+- `allowTemporaryLock: true` chỉ dùng cho `change-password` của 1.4, không bỏ qua
+  khóa quản trị hay email chưa xác thực. Tham số này là cấu hình server, không
+  đọc từ body/query. Test 1.4 đã thay adapter bằng middleware này; test riêng
+  middleware gán req.user sai vẫn được giữ để kiểm tra guard của router.
+- `authorize(...roles)` xuất trực tiếp từ `middlewares/authorize.js`. Danh sách
+  rỗng/role lạ throw khi tạo route; thiếu user trả 401, sai vai trò trả 403.
+  Cùng file có `allowGuestOrCustomer(req, res, next)`: dùng sau optional auth
+  trên route G,C; staff/manager/admin không được dùng guest header để đi qua.
+- `scopeToCinema(req, res, next)` xuất từ `middlewares/scope-to-cinema.js`:
+  staff/manager bắt buộc cinemaId UUID, admin scope null tường minh, customer
+  bị 403. Scope chỉ từ danh tính đã xác thực, không từ request.
+- `utils/resource-access.js` xuất `assertCinemaScope(scope, targetCinemaId)`
+  (target ngoài scope trả 404) và `applyCinemaScope(query, scope, column)`.
+  Cột là hằng do repository sở hữu, không lấy từ client; scope undefined/sai
+  là lỗi cấu hình, không đồng nghĩa admin. Dùng cho SELECT/UPDATE/DELETE và kiểm
+  tra cinemaId tường minh trước khi chạy cả truy vấn danh sách lẫn chi tiết.
+- `assertResourceOwner(req, resource)` dành cho hold/payment và chủ đơn:
+  resource có `userId`, `guestTokenHash` như DB. Chỉ customer đúng userId hoặc
+  guest có token khớp hash được đi qua; không có ngoại lệ admin. Mọi lỗi quyền
+  sở hữu cùng trả 404; helper không phải DTO, không serialize hash ra response.
+- `assertBookingReadAccess(req, booking)` chỉ dành cho đọc chi tiết booking:
+  thêm admin và manager đúng scope; staff trả 403. Nhánh manager/admin phải chạy
+  scopeToCinema trước (gắn có điều kiện trên route hỗn hợp guest/customer/quản trị).
+  `booking.cinemaId` do repository join showtime/room, không lấy từ client.
+- Mảng 3 tiếp tục sở hữu cấu trúc `actor` trong service booking. Middleware
+  không gán actor mới hay thay cấu trúc này. Chủ các mảng 2/3/4 cần gắn bộ
+  middleware/helper trên vào router/repository của mình; test bàn giao không
+  thay thế kiểm chứng endpoint thực tế sau tích hợp.
 
 ## Dùng chung (packages/shared)
 

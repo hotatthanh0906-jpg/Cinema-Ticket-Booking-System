@@ -6,8 +6,9 @@ import { requestId } from '../../src/middlewares/request-id.js';
 import { errorHandler } from '../../src/middlewares/error-handler.js';
 import { createRefreshCookie } from '../../src/utils/refresh-cookie.js';
 import { AppError } from '../../src/utils/app-error.js';
-import { signAccessToken, verifyAccessToken } from '../../src/utils/access-token.js';
-import { JWT_CONFIG, ORIGIN } from '../helpers/refresh-fixture.js';
+import { signAccessToken } from '../../src/utils/access-token.js';
+import { createAuthenticate } from '../../src/middlewares/authenticate.js';
+import { JWT_CONFIG, ORIGIN, NOW } from '../helpers/refresh-fixture.js';
 
 const USER = { id: '11111111-1111-4111-8111-111111111111', role: 'customer', cinemaId: null };
 let bearer;
@@ -15,15 +16,8 @@ beforeAll(async () => {
   bearer = await signAccessToken(USER, JWT_CONFIG);
 });
 
-async function testAuthenticate(req, _res, next) {
-  const header = req.get('Authorization');
-  if (!header?.startsWith('Bearer '))
-    throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập');
-  req.user = await verifyAccessToken(header.slice(7), JWT_CONFIG);
-  next();
-}
 function fixture({
-  authenticate = testAuthenticate,
+  authenticate,
   missingAuthenticate = false,
   missingClearCookie = false,
   jsonParser = true,
@@ -35,6 +29,17 @@ function fixture({
     logout: vi.fn(),
   };
   const cookies = createRefreshCookie({ cookieSecure: true });
+  const authorizationRepository = {
+    findUserForAuth: vi
+      .fn()
+      .mockResolvedValue({ ...USER, status: 'active', lockedUntil: null, emailVerifiedAt: NOW }),
+  };
+  const realAuthenticate = createAuthenticate({
+    jwtConfig: JWT_CONFIG,
+    repository: authorizationRepository,
+    allowTemporaryLock: true,
+    now: () => NOW,
+  });
   const app = express();
   app.use(requestId);
   if (jsonParser) app.use(express.json({ limit: '100kb' }));
@@ -46,11 +51,11 @@ function fixture({
       ...cookies,
       clearRefreshCookie: missingClearCookie ? undefined : cookies.clearRefreshCookie,
       allowedOrigins: [ORIGIN],
-      authenticate: missingAuthenticate ? undefined : authenticate,
+      authenticate: missingAuthenticate ? undefined : (authenticate ?? realAuthenticate),
     }),
   );
   app.use(errorHandler);
-  return { app, passwordService };
+  return { app, passwordService, authorizationRepository };
 }
 describe('task 1.4 HTTP routes', () => {
   it('forgot nhận email chuẩn hóa, trả 204 và không có token trong body/cookie', async () => {

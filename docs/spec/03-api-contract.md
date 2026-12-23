@@ -10,6 +10,46 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 - **Refresh token**: cookie `refresh_token`, `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, sống 7 ngày, xoay vòng mỗi lần dùng. Dùng lại token cũ thì trả 401 `REFRESH_REUSED` và thu hồi cả họ token. Khi tải lại trang, FE gọi `POST /auth/refresh` để lấy access token mới. FE gọi các endpoint `/auth/*` với `credentials: 'include'`.
 - **Danh tính khách vãng lai**: lần giữ ghế đầu tiên Core trả `guestToken` (chuỗi ngẫu nhiên). FE lưu trong `sessionStorage` và gửi lại ở header `X-Guest-Token` cho các lời gọi tiếp theo (giữ ghế, đặt chỗ, thanh toán, xem đặt chỗ). Server chỉ lưu bản băm của token này.
 
+### Middleware xác thực và phân quyền (task 1.5)
+
+- `authenticate` nhận Authorization dạng Bearer; thiếu header trả 401
+  `UNAUTHENTICATED`. Header có nhưng rỗng/sai scheme/thiếu token hoặc sai token
+  trả 401 `INVALID_TOKEN`; token hết hạn trả 401 `TOKEN_EXPIRED`.
+  `optionalAuthenticate` chỉ cho guest khi header hoàn toàn vắng mặt, xóa
+  `req.user` và phạm vi rạp cũ; header lỗi không được fallback sang guest.
+- JWT được verify bằng helper task 1.2. Sau đó đọc đúng các trường tài khoản
+  cần thiết từ DB; user không tồn tại trả 401 `INVALID_TOKEN`. Khóa quản trị
+  hoặc khóa tạm còn hạn trả 403 `ACCOUNT_LOCKED`; chưa active/xác thực trả 403
+  `EMAIL_NOT_VERIFIED`. Role/cinemaId khác claims trả 401 `INVALID_TOKEN` để
+  client refresh. UUID được đối chiếu theo giá trị, không phân biệt hoa thường.
+  Lỗi đọc DB truyền đến middleware lỗi dưới dạng 500, không đổi thành 401.
+- Factory xác thực có tùy chọn nội bộ `allowTemporaryLock: true` chỉ dành cho
+  route khôi phục bằng `change-password` của task 1.4. Nó không bỏ qua khóa
+  quản trị, xác thực email hay chữ ký JWT. Các route khác dùng mặc định false.
+- `req.user` chỉ có `{ id, role, cinemaId }`, không lấy quyền từ body/query hoặc
+  cookie refresh. `authorize(...roles)` yêu cầu user hợp lệ; thiếu trả 401,
+  sai role trả 403 `FORBIDDEN`. Danh sách rỗng/role ngoài bốn role tài khoản là
+  lỗi cấu hình lúc khởi tạo route. Route G,C dùng helper riêng chỉ cho guest
+  đã qua optional auth hoặc customer, chặn staff/manager/admin bằng 403.
+- `scopeToCinema` chỉ dùng cho staff/manager/admin: staff/manager bắt buộc có
+  cinemaId UUID hợp lệ, gán `req.cinemaScope` theo danh tính; admin gán null.
+  Customer trả 403; thiếu/sai danh tính trả 401. Không lấy scope từ request.
+  Repository phải áp scope vào cả SELECT/UPDATE/DELETE. Thiếu scope là lỗi
+  cấu hình, không được hiểu là admin. CinemaId tường minh ngoài phạm vi trả
+  404 `NOT_FOUND` cho cả danh sách và chi tiết, không bỏ qua bộ lọc hoặc trả dữ
+  liệu rạp khác. Validate query/params trước khi sử dụng giá trị này.
+- Helper quyền sở hữu chỉ cho customer khớp userId có giá trị hoặc guest khớp
+  guestTokenHash có giá trị. Guest token phải là chuỗi không chỉ gồm khoảng
+  trắng, giữ nguyên nội dung khi băm. Hash so sánh bằng timingSafeEqual trên
+  buffer hợp lệ cùng độ dài. Tài nguyên gắn userId không được mở bằng guest
+  header; khi có user đã xác thực không fallback sang guest. Sai chủ, thiếu
+  token hoặc tài nguyên không tồn tại đều cùng 404 `NOT_FOUND`.
+- Helper đọc booking cho phép thêm admin hoặc manager đúng phạm vi rạp theo
+  contract; staff trả 403. Nhánh quản trị này không áp dụng cho payment/hold;
+  helper quyền sở hữu mặc định không có ngoại lệ admin. cinemaId của booking
+  phải do repository suy ra qua showtime/room, không lấy từ client. Helper chỉ
+  kiểm tra truy cập; response vẫn phải dùng DTO để không trả guestTokenHash.
+
 ## 2. Core API: tài khoản và người dùng (mảng 1)
 
 | Endpoint | Quyền | Mô tả |

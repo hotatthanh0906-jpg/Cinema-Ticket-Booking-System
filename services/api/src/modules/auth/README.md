@@ -1,10 +1,11 @@
-# Auth — task 1.2, 1.3 và 1.4
+# Auth — task 1.2–1.5
 
 Task 1.2 có schema dùng chung, middleware, controller, router, service và repository.
 Repository đã có test PostgreSQL thật, bao gồm transaction và request đồng thời.
 Task 1.3 cung cấp phiên refresh, cookie và endpoint refresh tại router auth.
-Task 1.4 cung cấp mật khẩu, logout và hook khóa đăng nhập thật. Notification
-client, middleware authenticate task 1.5 và entrypoint auth đầy đủ vẫn chờ tích hợp.
+Task 1.4 cung cấp mật khẩu, logout và hook khóa đăng nhập thật. Task 1.5 cung cấp
+middleware xác thực, phân quyền, scope và helper quyền sở hữu; test mật khẩu đã
+dùng middleware thật. Notification client và entrypoint auth đầy đủ còn chờ tích hợp.
 
 ## Endpoint đã có luồng xử lý
 
@@ -211,12 +212,13 @@ Unit/HTTP test mới: `login-attempts.service.test.js`, `password.service.test.j
 `auth-password.test.js`. `password-repository.test.js` dùng PostgreSQL thật trong
 schema `password_repo_test_<uuid>` của `cinema_core_test`, có rollback và các ca
 đồng thời, token cùng/khác nhau và toàn bộ HTTP khóa → quên/reset → đăng nhập →
-đổi mật khẩu → logout. Trong HTTP test, chỉ gửi mail và middleware xác thực dùng
-adapter test; hook đăng nhập, dịch vụ, repository, bcrypt và cookie là thật.
+đổi mật khẩu → logout. Sau task 1.5, luồng HTTP + DB này dùng cả middleware xác
+thực thật; chỉ callback gửi email còn dùng bản giả. Hook đăng nhập, dịch vụ,
+repository, bcrypt và cookie là thật.
 
-Runtime `app.js` vẫn chưa gắn auth, Notification client và middleware task 1.5
-chưa nằm trong phạm vi triển khai 1.4. Không đưa bản giả vào runtime; không coi
-test adapter là bằng chứng đã chạy Mailpit hay E2E Compose/cloud.
+Runtime `app.js` vẫn chưa gắn auth và Notification client. Không đưa bản giả vào
+runtime; không coi callback gửi email trong test là bằng chứng đã chạy Mailpit
+hay E2E Compose/cloud.
 
 ### Kết quả kiểm chứng task 1.4 — 23/12/2026
 
@@ -238,6 +240,99 @@ HTML coverage: `services/api/coverage/task-1.4/index.html` (gitignore). Nhánh
 `feature/1.4-password-and-logout` được tạo từ commit 1.3 `f053daf`, vì main chưa
 chứa 1.3 ở thời điểm bắt đầu. Trước khi mở PR cần đồng bộ với main đã merge 1.3.
 Chưa xác nhận CI hoặc E2E trên Compose/cloud.
+
+## Xác thực, phân quyền và phạm vi — task 1.5
+
+Task này không thêm endpoint, bảng hay thư viện. Bộ middleware/helper để chủ
+các mảng 2/3/4 gắn vào endpoint hiện có được mô tả trong `docs/ai/interfaces.md`.
+Middleware không tự gắn vào toàn bộ ứng dụng hoặc tự lọc mọi truy vấn.
+
+`createAuthenticate` và `createOptionalAuthenticate` trong
+`middlewares/authenticate.js` nhận `{ jwtConfig, repository, allowTemporaryLock?, now? }`
+và trả middleware `(req, res, next)`. Dùng `loadJwtConfig` đã có để kiểm tra config
+khi khởi động, `createAuthorizationRepository(db)` để đọc user. Query chỉ lấy
+`id`, `role`, `cinemaId`, `status`, `lockedUntil`, `emailVerifiedAt`, không đọc hash
+mật khẩu hay PII. JWT được verify trước khi truy vấn user; chỉ gán ba trường
+`req.user = { id, role, cinemaId }` sau khi mọi kiểm tra thành công.
+
+Optional auth chỉ cho guest khi header hoàn toàn vắng; `""`, `Basic ...`,
+`Bearer` thiếu token, token sai/hết hạn đều 401. Middleware luôn xóa user/scope
+cũ. User bị xóa hoặc role/rạp khác claims trả `INVALID_TOKEN` để FE refresh;
+khóa/chưa active/xác thực trả 403, lỗi DB giữ 500. `allowTemporaryLock: true`
+chỉ dành cho route đổi mật khẩu để khôi phục từ khóa tạm; khóa quản trị vẫn chặn.
+
+```js
+const repository = createAuthorizationRepository(db);
+const authenticate = createAuthenticate({ jwtConfig, repository });
+const optionalAuthenticate = createOptionalAuthenticate({ jwtConfig, repository });
+const recoveryAuthenticate = createAuthenticate({
+  jwtConfig, repository, allowTemporaryLock: true,
+});
+// createAuthRouter nhận authenticate: recoveryAuthenticate cho change-password.
+// Route G,C: optionalAuthenticate -> allowGuestOrCustomer -> validate -> controller.
+// Route vận hành: authenticate -> authorize(...roles) -> scopeToCinema -> validate.
+```
+
+`authorize(...roles)` từ chối cấu hình rỗng/role lạ khi tạo route. Khi có request:
+thiếu user 401, sai role 403. `allowGuestOrCustomer` là helper riêng, không tạo
+role guest giả và không cho nhân viên/quản trị fallback qua guest header.
+
+`scopeToCinema` lấy scope từ user: staff/manager UUID rạp, admin null. Customer
+bị 403; thiếu/sai danh tính bị 401 và không để lại scope cũ. Repository phải dùng
+`applyCinemaScope(query, scope, column)` để thêm điều kiện vào SELECT/UPDATE/DELETE.
+`column` là hằng server; scope undefined không được coi là null/admin. Khi request
+có cinemaId tường minh, dùng `assertCinemaScope(scope, targetCinemaId)` trước
+query; khác rạp là 404, kể cả API danh sách. Admin vẫn cần áp dụng bộ lọc đích
+khi có, bên cạnh scope cho phép toàn hệ thống.
+
+`assertResourceOwner(req, resource)` chỉ cho customer khớp userId hoặc guest
+khớp bản băm token. Nó không so `null === null`, không trim nội dung token khi
+băm, không fallback guest khi có user, không mở dữ liệu gắn user bằng guest
+token. Hash hex đủ 64 ký tự mới được chuyển buffer và so bằng `timingSafeEqual`.
+Sai chủ/thiếu token/tài nguyên không có đều cùng 404. Helper trả resource nội bộ,
+không dùng resource chứa hash làm response trực tiếp.
+
+`assertBookingReadAccess` dành riêng cho GET chi tiết booking: thêm quyền admin
+và manager đúng rạp, staff bị 403. Nhánh quản trị phải chạy scopeToCinema trước;
+route hỗn hợp chỉ gắn scope cho manager/admin, không áp scope vận hành cho customer.
+`booking.cinemaId` phải được join từ showtime/room. Hold/payment vẫn dùng helper
+owner mặc định, không có ngoại lệ quản trị. Không thay cấu trúc actor của mảng 3.
+
+Test mới: `authenticate.test.js`, `authorization.test.js`, `resource-access.test.js`
+và `authorization-repository.test.js`. Test PostgreSQL dựng schema
+`authorization_test_<uuid>` riêng từ migration 001–004, kiểm tra đúng sáu trường xác thực,
+trạng thái tài khoản hiện tại, role/rạp cũ, phạm vi SQL đọc/sửa/xóa, user/guest
+ownership trên bookings/seat_holds. Các route `/test/*` chỉ tồn tại trong test;
+không phải endpoint production mới. Test của 1.4 dùng middleware thật; riêng
+case middleware gán user lỗi vẫn giữ stub để kiểm tra lớp phòng vệ ở router.
+
+`app.js` vẫn chưa gắn auth; cần Notification client thật trước khi hoàn tất khởi
+tạo toàn bộ luồng tài khoản. Chủ các module khác cần tích hợp middleware và helper
+vào endpoint của mình. Test bàn giao chưa chứng minh mọi endpoint production đã
+được bảo vệ và không thay thế E2E Compose/cloud.
+
+### Kết quả kiểm chứng task 1.5 — 24/12/2026
+
+- Docker Node.js `v22.24.0`, PostgreSQL `17.12`; database test riêng, không gắn
+  volume dev/cloud. Dựng image kiểm thử từ source, dependency theo lockfile.
+- `npm run lint`: pass.
+- `npm run format:check -- --end-of-line auto`: pass (checkout Windows có CRLF).
+- `npm test`: 1.282 test pass, 0 fail; web 273, API 844, notification 2,
+  payment 18, shared 145. Không bỏ qua test PostgreSQL.
+- `npm run test:coverage`: 844 test API pass; dòng 96,75%, statement 96,86%,
+  branch 93,80%, function 94,02%.
+- `git diff --check`: pass.
+
+Test bao phủ Authorization vắng/rỗng/sai/hết hạn, xóa user/scope cũ, role/DB state,
+role/rạp thay đổi, lỗi DB giữ 500, G,C chặn nhân viên, scope SQL SELECT/UPDATE/DELETE,
+cinemaId tường minh ở query/path, owner user/guest trên bookings/seat_holds, mẫu
+404 thống nhất, ngoại lệ chỉ đọc của manager/admin và phục hồi mật khẩu khi khóa tạm.
+Test stub gán user lỗi của 1.4 vẫn được giữ để kiểm chứng guard trong router.
+
+Báo cáo HTML: `services/api/coverage/task-1.5/index.html` (gitignore). Nhánh
+`feature/1.5-authorization` tạo từ `1ce3691` của task 1.4 theo lựa chọn kế thừa
+đã được duyệt; cần đồng bộ main sau khi PR 1.3 → 1.4 merge. Kết quả trên chưa
+thay thế CI của PR hay kiểm chứng endpoint production sau khi các mảng tích hợp.
 
 ## OpenAPI
 
@@ -309,7 +404,8 @@ docker run --rm --entrypoint node cinema-api-auth-smoke scripts/check-bcrypt-run
 - [ ] Tích hợp Notification client và kiểm tra email trong Mailpit.
 - [x] Task 1.3: tạo phiên/đặt cookie thật và test HTTP login → refresh → reuse với PostgreSQL.
 - [x] Task 1.4: hook lần sai/khóa thật và luồng mật khẩu/logout đã có test PostgreSQL và HTTP.
-- [ ] Ghép entrypoint, Notification client và middleware authenticate task 1.5.
+- [x] Task 1.5: middleware thật, helper scope/owner và test PostgreSQL; test mật khẩu dùng authenticate thật.
+- [ ] Ghép entrypoint và Notification client; chủ module khác gắn middleware/helper vào endpoint của mình.
 - [x] Khai báo chín endpoint auth và kiểm thử bằng bộ sinh OpenAPI 3.1.
 - [ ] Ghép vào bộ sinh OpenAPI chung, xuất `openapi.json` và kiểm tra bằng Redocly.
 - [ ] Chạy lint thật, đo coverage API tối thiểu 60%, kiểm tra Node.js 22 và hoàn tất review PR.
