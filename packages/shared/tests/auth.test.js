@@ -6,7 +6,36 @@ import {
   registerBodySchema,
   verifyEmailBodySchema,
   resendVerificationBodySchema,
+  refreshResponseSchema,
 } from '@cinema/shared/auth';
+
+describe('refreshResponseSchema', () => {
+  const data = {
+    accessToken: 'test-only-access-token',
+    expiresIn: 900,
+    user: {
+      id: '11111111-1111-4111-8111-111111111111',
+      email: 'an@example.test',
+      fullName: 'Nguyễn Văn An',
+      role: 'customer',
+      cinemaId: null,
+    },
+  };
+  it('chấp nhận cấu trúc refresh có hồ sơ', () => {
+    expect(refreshResponseSchema.parse({ data })).toEqual({ data });
+  });
+  it.each([
+    { ...data, accessToken: '' },
+    { ...data, expiresIn: 901 },
+    { ...data, refreshSession: { token: 'test-only-refresh-token' } },
+    { ...data, user: { ...data.user, passwordHash: 'test-only-hash' } },
+    { ...data, user: { ...data.user, tokenHash: 'test-only-hash' } },
+    { ...data, user: undefined },
+    { ...data, user: { ...data.user, role: 'guest' } },
+  ])('từ chối DTO sai hoặc trường nội bộ', (input) => {
+    expect(refreshResponseSchema.safeParse({ data: input }).success).toBe(false);
+  });
+});
 
 describe('loginBodySchema', () => {
   const validInput = {

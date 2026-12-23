@@ -131,6 +131,8 @@ export const loginResponseSchema = z.strictObject({
   }),
 });
 
+export const refreshResponseSchema = loginResponseSchema;
+
 export const authErrorResponseSchema = z.strictObject({
   error: z.strictObject({
     code: z.string(),

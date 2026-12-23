@@ -29,6 +29,33 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
 
+### Làm mới phiên (task 1.3)
+
+`POST /auth/refresh` không yêu cầu JSON body. Cookie được đọc tại router auth,
+nên router có thể chạy độc lập với middleware cookie toàn cục.
+
+- Kiểm tra `Origin` trước khi xử lý phiên: phải khớp một origin trong
+  `ALLOWED_ORIGINS`. Thiếu header, `Origin: null` hoặc origin không được phép
+  đều trả 403 `ORIGIN_NOT_ALLOWED`, không thay đổi phiên hay cookie.
+- Thiếu cookie `refresh_token`: 401 `UNAUTHENTICATED`. Token không hợp lệ hoặc
+  không tìm thấy: 401 `INVALID_TOKEN`.
+- Token đã thu hồi được kiểm tra trước hạn dùng: thu hồi cả `family_id`, commit
+  transaction rồi trả 401 `REFRESH_REUSED`, kể cả khi token cũ đã hết hạn.
+- Token chưa thu hồi nhưng `expires_at <= now`: 401 `TOKEN_EXPIRED`.
+- Đọc tài khoản hiện tại từ `users`. Khóa quản trị hoặc khóa tạm chưa hết hạn:
+  403 `ACCOUNT_LOCKED`; chưa active hoặc chưa xác thực email:
+  403 `EMAIL_NOT_VERIFIED`. Không phát hành token mới cho các trường hợp này.
+- Thành công trả cùng cấu trúc với đăng nhập:
+  `{ "data": { "accessToken": "...", "expiresIn": 900, "user": { "id": "...", "email": "...", "fullName": "...", "role": "customer", "cinemaId": null } } }`.
+  Hồ sơ và claims lấy từ bản ghi người dùng mới nhất, chỉ trả các trường DTO này.
+- Token mới giữ nguyên `family_id`, lưu IP và User-Agent của request refresh,
+  có hạn 7 ngày từ khi cấp. Token cũ có `revoked_at` và `replaced_by` trỏ tới
+  token mới; mọi cập nhật nằm trong một transaction. Hai request dùng cùng token
+  chỉ có một lần xoay vòng; request còn lại phát hiện dùng lại và thu hồi cả họ.
+- Response luôn có `Cache-Control: no-store`. Thành công đặt cookie mới; lỗi
+  xác thực phiên hoặc trạng thái tài khoản xóa cookie với cùng Path và các cờ
+  cookie. Lỗi hạ tầng không tự xóa cookie. Refresh token gốc không trả trong JSON.
+
 ### Phản hồi đăng ký
 
 `POST /auth/register` thành công trả HTTP 201, kèm header `Location: /api/v1/users/<id>` trỏ tới URI tài nguyên người dùng vừa tạo (theo quy ước response 201 trong `01-conventions.md`). Body:

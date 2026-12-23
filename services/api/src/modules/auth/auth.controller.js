@@ -1,4 +1,11 @@
-export function createAuthController({ authService, setRefreshCookie }) {
+import { AppError } from '../../utils/app-error.js';
+
+export function createAuthController({
+  authService,
+  setRefreshCookie,
+  clearRefreshCookie,
+  refreshService,
+}) {
   async function register(req, res) {
     res.set('Cache-Control', 'no-store');
 
@@ -46,5 +53,30 @@ export function createAuthController({ authService, setRefreshCookie }) {
     });
   }
 
-  return { register, verifyEmail, resendVerification, login };
+  async function refresh(req, res) {
+    if (typeof setRefreshCookie !== 'function' || typeof clearRefreshCookie !== 'function') {
+      throw new Error('Chưa cấu hình hàm quản lý refresh cookie');
+    }
+    let result;
+    try {
+      result = await refreshService.refresh(req.cookies?.refresh_token, {
+        requestId: req.id,
+        createdIp: req.ip,
+        userAgent: req.get('User-Agent'),
+      });
+    } catch (error) {
+      if (
+        error instanceof AppError &&
+        (error.status === 401 || ['ACCOUNT_LOCKED', 'EMAIL_NOT_VERIFIED'].includes(error.code))
+      ) {
+        await clearRefreshCookie(res);
+      }
+      throw error;
+    }
+    const { accessToken, expiresIn, user, refreshSession } = result;
+    await setRefreshCookie(res, refreshSession);
+    return res.status(200).json({ data: { accessToken, expiresIn, user } });
+  }
+
+  return { register, verifyEmail, resendVerification, login, refresh };
 }
