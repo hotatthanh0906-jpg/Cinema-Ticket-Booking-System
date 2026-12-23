@@ -8,10 +8,12 @@
     "build": "vite build",
     "preview": "vite preview --port 8080",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node tests/browser/auth-session-smoke.mjs"
   },
   "dependencies": {
     "@cinema/shared": "*",
+    "@tanstack/react-query": "^5.108.9",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.94.0",
