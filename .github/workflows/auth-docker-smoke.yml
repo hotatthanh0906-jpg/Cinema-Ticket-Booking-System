@@ -1,0 +1,31 @@
+name: Auth Docker smoke
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bcrypt-runtime:
+    name: API Docker / Node 22 / bcrypt
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AUTH_SMOKE_IMAGE: cinema-api-auth-smoke:${{ github.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build the API production image used by Docker Compose and Render
+        run: docker build --file services/api/Dockerfile --tag "$AUTH_SMOKE_IMAGE" .
+
+      - name: Verify Node 22 and bcrypt in the production container
+        run: docker run --rm --entrypoint node "$AUTH_SMOKE_IMAGE" scripts/check-bcrypt-runtime.mjs
