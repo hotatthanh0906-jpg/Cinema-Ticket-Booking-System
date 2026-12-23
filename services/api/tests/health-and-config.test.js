@@ -33,6 +33,20 @@ describe('API env config', () => {
   it('báo lỗi khi thiếu DATABASE_URL', () => {
     expect(() => parseEnv({ NODE_ENV: 'development' })).toThrow(/DATABASE_URL/);
   });
+
+  it('mặc định TRUST_PROXY=2 khi NODE_ENV=production và 0 khi development', () => {
+    const devCfg = parseEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgres://core_app:pass@localhost:5432/cinema_core',
+    });
+    const prodCfg = parseEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://core_app:pass@localhost:5432/cinema_core',
+    });
+
+    expect(devCfg.TRUST_PROXY).toBe(0);
+    expect(prodCfg.TRUST_PROXY).toBe(2);
+  });
 });
 
 describe('GET /health (api)', () => {
@@ -66,5 +80,21 @@ describe('GET /health (api)', () => {
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
     expect(res.body.error.requestId).toBeTruthy();
+  });
+
+  it('phục vụ Swagger UI tại /docs/ và đặc tả tại /openapi.json', async () => {
+    const app = createApp({
+      logger: silentLogger,
+      dbCheck: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const specRes = await request(app).get('/openapi.json');
+    expect(specRes.status).toBe(200);
+    expect(specRes.body.openapi).toBe('3.1.0');
+    expect(specRes.body.paths['/health']).toBeDefined();
+
+    const docsRes = await request(app).get('/docs/');
+    expect(docsRes.status).toBe(200);
+    expect(docsRes.text).toContain('Swagger UI');
   });
 });

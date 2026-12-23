@@ -14,6 +14,10 @@ const missing = failure('Không tìm thấy phim (NOT_FOUND).');
 const invalidMovie = failure(
   'Dữ liệu không hợp lệ hoặc thể loại không tồn tại (VALIDATION_ERROR).',
 );
+const html = (description) => ({
+  description,
+  content: { 'text/html': { schema: z.string() } },
+});
 
 export function registerMoviePaths(registry) {
   const path = '/api/v1/movies';
@@ -98,6 +102,22 @@ export function registerMoviePaths(registry) {
       404: missing,
       422: invalid,
       409: failure('Không thể xóa phim đã có suất chiếu (INVALID_STATE).'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/share/movies/{id}',
+    security: [],
+    operationId: 'getMovieSharePage',
+    summary: 'Trang chia sẻ phim render phía server',
+    description:
+      'Trả về HTML công khai ngoài /api/v1 kèm thẻ Open Graph và liên kết tới trang chi tiết phim trên SPA.',
+    request: { params: idParamsSchema },
+    responses: {
+      200: html('Trang HTML chia sẻ phim kèm thẻ Open Graph.'),
+      404: html('Trang HTML thông báo không tìm thấy phim.'),
+      422: html('Trang HTML thông báo mã phim không hợp lệ.'),
+      500: html('Trang HTML thông báo lỗi hệ thống kèm mã yêu cầu.'),
     },
   });
 }

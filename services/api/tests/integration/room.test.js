@@ -40,6 +40,19 @@ async function insertRoom(cinema = home, name = 'Phòng 1') {
   return { id: room.id, cinemaId: cinema.id, name, status: 'active' };
 }
 
+async function insertMovie() {
+  const [movie] = await trx('movies')
+    .insert({
+      title: 'Phim mẫu',
+      title_search: 'phim mau',
+      duration_minutes: 120,
+      age_rating: 'P',
+      status: 'now_showing',
+    })
+    .returning('id');
+  return movie;
+}
+
 function expectError(response, status, code) {
   expect(response.status).toBe(status);
   expect(response.body.error).toMatchObject({
@@ -74,9 +87,7 @@ describe('PUT /rooms/:id/seats', () => {
   });
 
   async function showtime(status) {
-    const [movie] = await trx('movies')
-      .insert({ title: 'Phim mẫu', title_search: 'phim mau' })
-      .returning('id');
+    const movie = await insertMovie();
     const [show] = await trx('showtimes')
       .insert({
         movie_id: movie.id,
@@ -508,9 +519,7 @@ it.each(['draft', 'on_sale', 'started', 'completed', 'cancelled'])(
   'blocks deletion when the room has a %s showtime',
   async (status) => {
     const room = await insertRoom();
-    const [movie] = await trx('movies')
-      .insert({ title: 'Phim mẫu', title_search: 'phim mau' })
-      .returning('id');
+    const movie = await insertMovie();
     await trx('showtimes').insert({
       movie_id: movie.id,
       room_id: room.id,

@@ -1,0 +1,153 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createMemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it } from 'vitest';
+import App from '@/app/App.jsx';
+import { routes } from '@/app/router.jsx';
+import RouteErrorPage from '@/app/pages/route-error-page.jsx';
+import { createElement } from 'react';
+
+const activeRouters = [];
+
+function renderRoute(path, routeDefinitions = routes) {
+  const router = createMemoryRouter(routeDefinitions, {
+    initialEntries: [path],
+  });
+
+  activeRouters.push(router);
+  render(createElement(App, { router }));
+
+  return router;
+}
+
+afterEach(() => {
+  for (const router of activeRouters.splice(0)) {
+    router.dispose();
+  }
+});
+
+describe('Các route khung khách hàng', () => {
+  it('bấm logo Lumia trở về trang chủ', async () => {
+    const router = renderRoute('/movies');
+    await screen.findByRole('heading', { level: 1, name: 'Phim' });
+    const logo = screen.getByRole('link', { name: 'Lumia — Trang chủ' });
+    expect(screen.getByRole('img', { name: 'Lumia' })).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(logo);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' });
+    expect(router.state.location.pathname).toBe('/');
+  });
+  it.each([
+    ['/checkout', 'Bắp nước và thông tin liên hệ'],
+    ['/payment/demo-booking', 'Thanh toán và vé'],
+    ['/me', 'Hồ sơ cá nhân'],
+    ['/me/bookings', 'Lịch sử đặt vé'],
+  ])('hiển thị placeholder tại %s', async (path, title) => {
+    renderRoute(path);
+
+    expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+
+    expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
+  });
+});
+
+describe('Router quản trị', () => {
+  it.each([
+    ['/admin', 'Tổng quan'],
+    ['/admin/users', 'Người dùng'],
+    ['/admin/check-in', 'Soát vé'],
+    ['/admin/cinemas/demo-cinema/rooms', 'Phòng và sơ đồ ghế'],
+  ])('hiển thị đúng trang tại %s', async (path, title) => {
+    renderRoute(path);
+
+    expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+
+    expect(screen.getByRole('navigation', { name: 'Điều hướng quản trị' })).not.toBeNull();
+  });
+
+  it('chuyển trang và đánh dấu đúng mục đang mở', async () => {
+    const router = renderRoute('/admin');
+
+    await screen.findByRole('heading', { level: 1, name: 'Tổng quan' });
+
+    const overview = screen.getByRole('link', {
+      name: 'Tổng quan',
+      exact: true,
+    });
+
+    expect(overview.getAttribute('aria-current')).toBe('page');
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('link', {
+          name: 'Người dùng',
+          exact: true,
+        }),
+      );
+    });
+
+    await screen.findByRole('heading', { level: 1, name: 'Người dùng' });
+
+    expect(router.state.location.pathname).toBe('/admin/users');
+    expect(overview.getAttribute('aria-current')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Người dùng', exact: true }).getAttribute('aria-current'),
+    ).toBe('page');
+  });
+
+  it('bấm logo quản trị quay về trang chủ khách hàng', async () => {
+    renderRoute('/admin');
+
+    await screen.findByRole('heading', { level: 1, name: 'Tổng quan' });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('link', {
+          name: 'Lumia — Trang chủ',
+        }),
+      );
+    });
+
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Phim đang chiếu',
+    });
+
+    expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Điều hướng quản trị' })).toBeNull();
+  });
+
+  it('giữ layout quản trị khi đường dẫn con không tồn tại', async () => {
+    renderRoute('/admin/khong-ton-tai');
+
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Không tìm thấy trang',
+    });
+
+    expect(screen.getByRole('navigation', { name: 'Điều hướng quản trị' })).not.toBeNull();
+  });
+});
+
+it('hiển thị lỗi chung khi loader thất bại', async () => {
+  renderRoute('/broken', [
+    {
+      path: '/broken',
+      loader() {
+        throw new Error('test-only-private-detail');
+      },
+      Component: () => null,
+      HydrateFallback: () => null,
+      ErrorBoundary: RouteErrorPage,
+    },
+  ]);
+
+  await screen.findByRole('heading', {
+    level: 1,
+    name: 'Không thể tải trang',
+  });
+
+  expect(screen.getByRole('alert').textContent).toContain('Vui lòng thử tải lại trang');
+  expect(document.body.textContent).not.toContain('test-only-private-detail');
+  expect(screen.getByRole('link', { name: 'Tải lại trang chủ' }).getAttribute('href')).toBe('/');
+});

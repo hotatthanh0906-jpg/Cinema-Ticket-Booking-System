@@ -31,11 +31,13 @@ Seed chỉ tạo sơ đồ cho phòng mẫu chưa có ghế. Theo [quy ước đ
 
 Khi chạy lại, seed giữ nguyên ID, trạng thái phòng và sơ đồ đã có, kể cả sơ đồ chưa đầy đủ. Phòng đã dùng cách đánh số ghế đôi cũ (H1, H2, H3…) sẽ không tự đổi số. Cần kiểm tra các phòng này trước khi hiển thị trên SeatMap vì các ghế có thể chồng lên nhau.
 
-Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo.
+Seed cũng tạo 12 phim, 8 thể loại, 18 quy tắc giá mặc định, giá riêng 75.000 ₫ tại Cinema Cầu Giấy và 4 combo. Khi chạy lại, `price_rules` chỉ bổ sung các quy tắc còn thiếu và giữ nguyên mức giá đã chỉnh cho cả giá mặc định lẫn giá riêng của cụm rạp.
+
+Mỗi combo mẫu mới dùng một UUID v4 cố định nên khi chạy lại, seed bỏ qua nếu trùng `id` hoặc đã có bản ghi trùng tên — không sửa, xóa hay nhân bản combo dù quản trị viên đổi tên, tắt trạng thái hay chỉnh giá, mô tả, ảnh. Nếu có một hoặc nhiều bản ghi trùng tên combo mẫu, seed giữ nguyên tất cả và không báo lỗi. Hạn chế với dữ liệu cũ: combo mẫu tạo từ bản seed trước dùng UUID ngẫu nhiên chỉ được nhận diện theo tên, nên nếu đổi tên một combo cũ như vậy rồi chạy lại seed thì combo mẫu tương ứng sẽ được chèn lại với UUID cố định mới.
 
 Seed dùng [cấu hình Knex chung](../../../knexfile.js). PostgreSQL lưu tên cột dạng `snake_case`. Trong JavaScript, Knex trả về `roomId`, `startsAt`, `endsAt` và `blockedUntil`. Khi chạy lại, seed dùng `roomId` và `startsAt` để nhận diện suất đã có.
 
-Nếu nhiều bản ghi cùng khớp tên một phim hoặc combo mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
+Nếu nhiều bản ghi cùng khớp tên một phim mẫu, seed báo lỗi và hoàn tác toàn bộ giao dịch để tránh ghi đè nhầm dữ liệu.
 
 ### Lịch chiếu mẫu
 
@@ -172,13 +174,27 @@ Khi tạo hoặc đổi tên, gửi `{ "name": "Khoa học viễn tưởng" }`. 
 - UUID sai định dạng, tên trống hoặc tham số không hợp lệ trả `422 VALIDATION_ERROR`. ID không tồn tại khi sửa hoặc xóa trả `404 NOT_FOUND`.
 - Tên trùng theo ràng buộc UNIQUE của `genres.name` hoặc xóa thể loại đang liên kết với phim trả `409 INVALID_STATE`. Khóa ngoại bảo vệ liên kết ngay cả khi có yêu cầu đồng thời.
 
+## Trang chia sẻ phim (SSR)
+
+`GET /share/movies/:id` là trang công khai nằm ngoài `/api/v1`, được render phía server để mạng xã hội đọc thẻ Open Graph và dẫn người dùng tới trang chi tiết phim trên SPA.
+
+Mọi phản hồi của route này đều trả `text/html; charset=utf-8` cùng `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` và `Content-Security-Policy` chặn script, chặn nhúng khung và chỉ cho phép tải ảnh `http`/`https`.
+
+- Khi tìm thấy phim, trang trả `200` với thông tin phim tiếng Việt, luôn có thẻ `og:type` (`video.movie`), `og:url` trỏ tới `<WEB_BASE_URL>/share/movies/<id>` và liên kết xem chi tiết trỏ tới `<WEB_BASE_URL>/movies/<id>`.
+- Trường `posterUrl` hỗ trợ URL tuyệt đối `http`/`https` và đường dẫn gốc bắt đầu bằng `/` trên `WEB_BASE_URL` để tạo `og:image` dạng tuyệt đối. Khi thiếu `posterUrl` hoặc URL không hợp lệ, trang bỏ thẻ `og:image` và hiển thị khung áp phích dự phòng. Nếu URL hợp lệ nhưng ảnh trả lỗi khi tải, trình duyệt hiển thị nền dự phòng phía sau áp phích, trang vẫn giữ thẻ `og:image` và server không gọi tải ảnh.
+- Mã phim không phải UUID hoặc đường dẫn đơn mã hóa phần trăm lỗi trả `422` trước khi truy vấn CSDL. Phim không tồn tại trả `404`. Các yêu cầu `GET`/`HEAD` thiếu mã phim (`/share/movies`, `/share/movies/`) hoặc có thêm đoạn đường dẫn dư (kể cả đoạn mã hóa phần trăm lỗi) trả HTML `404` tiếng Việt với cùng bộ header bảo mật mà không truy vấn CSDL.
+- Lỗi truy vấn hoặc thiếu, sai `WEB_BASE_URL` trả `500` kèm `requestId` đã escape và không lộ thông tin nội bộ.
+- Hệ thống đọc origin tin cậy từ `WEB_BASE_URL` và không bao giờ dựng liên kết từ header `Host`. Ngoài `production`, `WEB_BASE_URL` mặc định là `http://localhost:8080`. Trong `production`, thiếu `WEB_BASE_URL` không làm lỗi khởi động dịch vụ nhưng route chia sẻ sẽ trả HTML `500`.
+
 ## Tích hợp với Core
 
 Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
 
+[`createApp({ db, webBaseUrl, logger })`](../../app.js) gắn sẵn [`createMovieShareRouter`](./movie-share.routes.js) tại `/share/movies` với `db` mặc định từ [db.js](../../db.js) và cho phép truyền `db`, giao dịch hoặc `webBaseUrl` khi kiểm thử.
+
 Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
 
-Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js) và [`registerMoviePaths(registry)`](./movie.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js) và [`registerMoviePaths(registry)`](./movie.openapi.js) khi sinh OpenAPI 3.1 (gồm cả `GET /share/movies/{id}`). Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
 
 ## Kiểm thử
 
@@ -230,4 +246,18 @@ Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL ri�
 
 ```sh
 npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
+```
+
+### Trang chia sẻ phim (SSR)
+
+Chạy unit test cho [`movie-share.view.js`](./movie-share.view.js) và hợp đồng OpenAPI từ thư mục `services/api` mà không cần PostgreSQL.
+
+```sh
+npm run test -- tests/unit/movie-share.test.js
+```
+
+Test tích hợp HTTP gọi trực tiếp `createApp({ db, webBaseUrl })` với Supertest và CSDL `cinema_core_test` đã migrate tới `003_catalog`, kiểm tra các mã `200`, `404`, `422`, `500`, header bảo mật và `X-Request-Id`.
+
+```sh
+npm run test -- tests/integration/movie-share.test.js
 ```
