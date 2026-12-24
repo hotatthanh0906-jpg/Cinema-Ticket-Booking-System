@@ -1,10 +1,11 @@
+import crypto from 'node:crypto';
 import { signServiceToken } from './service-token.js';
 
 const TIMEOUT_MS = 5000;
 
 async function authHeader(scope) {
   const token = await signServiceToken({
-    aud: process.env.SERVICE_TOKEN_AUDIENCE || 'payment',
+    aud: 'payment',
     scope,
   });
   return `Bearer ${token}`;
@@ -67,17 +68,14 @@ export function createPaymentClient({ baseUrl } = {}) {
     },
 
     async simulatePayment(id, { outcome, failureReason }) {
-      const res = await fetchWithTimeout(
-        `${resolvedBaseUrl}/v1/payments/${id}/simulate`,
-        {
-          method: 'POST',
-          headers: {
-            ...baseHeaders(),
-            Authorization: await authHeader('payments:simulate'),
-          },
-          body: JSON.stringify({ outcome, failureReason }),
-        }
-      );
+      const res = await fetchWithTimeout(`${resolvedBaseUrl}/v1/payments/${id}/simulate`, {
+        method: 'POST',
+        headers: {
+          ...baseHeaders(),
+          Authorization: await authHeader('payments:simulate'),
+        },
+        body: JSON.stringify({ outcome, failureReason }),
+      });
       if (!res.ok) {
         const error = new Error(`Simulate payment failed: ${res.status}`);
         error.status = res.status;

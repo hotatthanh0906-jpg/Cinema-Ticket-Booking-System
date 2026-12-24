@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { signServiceToken } from './service-token.js';
 
 const TIMEOUT_MS = 5000;
@@ -5,7 +6,7 @@ const MAX_RETRIES = 3;
 
 async function authHeader(scope) {
   const token = await signServiceToken({
-    aud: process.env.SERVICE_TOKEN_AUDIENCE || 'notification',
+    aud: 'notification',
     scope,
   });
   return `Bearer ${token}`;
