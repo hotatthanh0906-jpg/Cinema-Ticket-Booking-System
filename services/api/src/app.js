@@ -6,9 +6,7 @@ import swaggerUi from 'swagger-ui-express';
 import { checkDbHealth } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
 import { errorHandler } from './middlewares/error-handler.js';
-import { createPaymentWebhookController } from './modules/webhooks/payment.controller.js';
-import { createWebhookRepository } from './modules/webhooks/payment.repository.js';
-import { createWebhookRoutes } from './modules/webhooks/payment.routes.js';
+import { mountRoutes } from './routes/index.js';
 
 export function createApp({
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
@@ -20,6 +18,7 @@ export function createApp({
   webhookRepository,
   bookingService,
   webhookSecret,
+  ...routeDeps
 } = {}) {
   const app = express();
   app.set('trust proxy', Number.isNaN(trustProxy) ? 0 : trustProxy);
@@ -72,13 +71,12 @@ export function createApp({
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
-  const resolvedWebhookRepository = webhookRepository || createWebhookRepository();
-  const paymentWebhookController = createPaymentWebhookController({
-    webhookRepository: resolvedWebhookRepository,
+  mountRoutes(app, {
+    webhookRepository,
     bookingService,
-    getSecret: () => webhookSecret ?? process.env.WEBHOOK_HMAC_SECRET ?? '',
+    webhookSecret,
+    ...routeDeps,
   });
-  app.use('/internal/webhooks', createWebhookRoutes(paymentWebhookController));
 
   app.use(errorHandler);
 
