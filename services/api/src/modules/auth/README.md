@@ -1,4 +1,4 @@
-# Auth — task 1.2–1.5
+# Auth — task 1.2–1.6
 
 Task 1.2 có schema dùng chung, middleware, controller, router, service và repository.
 Repository đã có test PostgreSQL thật, bao gồm transaction và request đồng thời.
@@ -9,7 +9,8 @@ dùng middleware thật. Notification client và entrypoint auth đầy đủ c�
 
 ## Endpoint đã có luồng xử lý
 
-Router được thiết kế để gắn tại `/api/v1/auth`; `app.js` hiện chưa gắn router này.
+Router được thiết kế để gắn tại `/api/v1/auth`. `createApp({ auth })` nhận đầy đủ
+dependency để gắn router; entrypoint chưa khởi tạo service auth thật.
 
 | Endpoint | Thành công | Lỗi chính |
 | --- | --- | --- |
@@ -409,3 +410,12 @@ docker run --rm --entrypoint node cinema-api-auth-smoke scripts/check-bcrypt-run
 - [x] Khai báo chín endpoint auth và kiểm thử bằng bộ sinh OpenAPI 3.1.
 - [ ] Ghép vào bộ sinh OpenAPI chung, xuất `openapi.json` và kiểm tra bằng Redocly.
 - [ ] Chạy lint thật, đo coverage API tối thiểu 60%, kiểm tra Node.js 22 và hoàn tất review PR.
+
+## Giới hạn tần suất đăng nhập — task 1.6
+
+`createAuthRouter` tự gắn limiter 10 request/15 phút/IP trước validate và service.
+Tính cả lần đăng nhập thành công và lỗi validation/nghiệp vụ; độc lập với cơ chế
+khóa tài khoản sau 5 lần sai mật khẩu. Mỗi lần tạo router có bộ đếm riêng.
+Vượt hạn mức trả 429 `RATE_LIMITED`, có `Retry-After` (số giây nguyên), requestId
+và `Cache-Control: no-store`. Khi mount trong app, giới hạn chung `/api/v1` là
+300 request/phút/IP. JSON hỏng/quá lớn bị parser chung chặn trước limiter login.

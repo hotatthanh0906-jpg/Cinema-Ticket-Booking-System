@@ -52,6 +52,33 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 
 ## 2. Core API: tài khoản và người dùng (mảng 1)
 
+### Bảo mật HTTP và giới hạn tần suất (task 1.6)
+
+- `/api/v1` giới hạn 300 request/phút/IP; riêng `POST /auth/login` thêm giới hạn
+  10 request/15 phút/IP, tính cả thành công và lỗi validation/nghiệp vụ. Limiter
+  đăng nhập chạy trước validate và service (bcrypt/DB). JSON sai cú pháp hoặc quá
+  lớn bị parser chung từ chối trước khi đến limiter đăng nhập, vẫn tính vào
+  giới hạn toàn cục. Đây là giới hạn theo IP, độc lập với khóa tài khoản sau 5 lần
+  sai mật khẩu của task 1.4.
+- Vượt ngưỡng trả 429 `RATE_LIMITED`, `Retry-After` là số giây nguyên cần chờ,
+  lỗi JSON chuẩn có `requestId`, `Cache-Control: no-store`. Các header `RateLimit`
+  và `RateLimit-Policy` mô tả hạn mức. Bộ đếm trong bộ nhớ riêng cho mỗi instance;
+  khởi động lại process sẽ reset và chưa chia sẻ giữa nhiều replica.
+- CORS chỉ áp dụng `/api/v1`, dùng `ALLOWED_ORIGINS`, bật credentials, không dùng
+  wildcard. Origin ngoài danh sách hoặc `null` không nhận header cho phép CORS;
+  middleware không tự biến chúng thành lỗi 500. Request server-to-server không
+  có Origin vẫn đi tiếp. Refresh/logout luôn có kiểm tra Origin riêng trả 403.
+- Preflight hợp lệ được trả 204 trước parser và limiter. Cho phép các header
+  `Authorization`, `Content-Type`, `X-Guest-Token`, `X-Request-Id`; expose
+  `X-Request-Id`, `Retry-After`, `RateLimit`, `RateLimit-Policy` cho trình duyệt.
+- Helmet gắn header bảo mật chung. `/docs` giữ CSP với script cùng origin,
+  style inline và ảnh data; chỉ tắt `upgrade-insecure-requests` riêng docs khi
+  chạy HTTP cục bộ. CSP chặt của `/share/movies/:id` được giữ nguyên.
+- JSON parser giới hạn 100kb chỉ nằm trong router `/api/v1`, sau nhánh webhook
+  dùng raw body. CORS và limiter API không áp dụng webhook, SSR, docs hay health.
+
+### Endpoint
+
 | Endpoint | Quyền | Mô tả |
 | :-- | :-- | :-- |
 | `POST /auth/register` | G | Body `email`, `password`, `fullName`; `phone` tùy chọn (quy tắc bên dưới). 201, trả hồ sơ chờ xác thực theo mẫu bên dưới và gửi email xác thực. 409 `EMAIL_TAKEN`. |
