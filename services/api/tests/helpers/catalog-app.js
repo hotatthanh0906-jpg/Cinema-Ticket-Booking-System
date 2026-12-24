@@ -23,7 +23,7 @@ function validate(schema) {
   };
 }
 
-export function catalogApp(db, role, cinemaId) {
+export function catalogApp(db, role, cinemaId, userId) {
   const app = express();
   app.use(express.json());
   app.use(
@@ -34,7 +34,7 @@ export function catalogApp(db, role, cinemaId) {
       validate,
       authenticate(req, res, next) {
         if (!role) throw new TestAppError('UNAUTHENTICATED', 401, 'Chưa đăng nhập.');
-        req.user = { id: randomUUID(), role, cinemaId };
+        req.user = { id: userId ?? randomUUID(), role, cinemaId };
         next();
       },
       scopeToCinema(req, res, next) {

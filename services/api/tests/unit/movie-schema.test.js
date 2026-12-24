@@ -153,9 +153,15 @@ describe('movie reads', () => {
     expect(movieListQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
   });
 
-  it('allows single-character movie searches without applying the suggestions limit', () => {
-    expect(movieListQuerySchema.parse({ q: ' Đ ' }).q).toBe('Đ');
-  });
+  it.each([
+    [' Đ ', 'Đ'],
+    [' a ', 'a'],
+  ])(
+    'allows single-character movie search %j without applying the suggestions limit',
+    (raw, trimmed) => {
+      expect(movieListQuerySchema.parse({ q: raw }).q).toBe(trimmed);
+    },
+  );
 
   it.each(['releaseDate:asc', 'releaseDate:desc', 'title:asc', 'title:desc'])(
     'combines filters and pagination with %s',
@@ -170,7 +176,12 @@ describe('movie reads', () => {
   );
 
   it.each([
+    { q: '' },
     { q: ' ' },
+    { q: '\u0301' },
+    { q: ' \u0301 \u0300 ' },
+    { q: '\0' },
+    { q: 'a\0' },
     { q: ['A', 'B'] },
     { genreId: '123' },
     { status: 'draft' },

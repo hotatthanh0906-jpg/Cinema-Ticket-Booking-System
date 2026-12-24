@@ -39,6 +39,10 @@ export function createMovieService(repository, AppError) {
       return movie;
     },
 
+    suggest(query) {
+      return repository.suggest(normalizeSearch(query.q));
+    },
+
     create({ genreIds, ...fields }) {
       return repository.transaction(async (tx) => {
         await checkGenres(tx, genreIds);
