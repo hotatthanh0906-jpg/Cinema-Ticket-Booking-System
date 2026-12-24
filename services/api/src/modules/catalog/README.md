@@ -49,7 +49,7 @@ Khi chạy lại, seed đối chiếu phòng và giờ bắt đầu, giữ ID, b
 
 ## Phạm vi API
 
-Task 2.2 triển khai router cho cụm rạp, phòng và sơ đồ ghế. Task 2.3 bổ sung phim và thể loại. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
+Task 2.2 triển khai router cho cụm rạp, phòng và sơ đồ ghế. Task 2.3 bổ sung phim và thể loại. Task 2.5 bổ sung quy tắc giá và combo. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
 
 | Chức năng | Đường dẫn chính |
 | --- | --- |
@@ -180,13 +180,74 @@ Khi tạo hoặc đổi tên, gửi `{ "name": "Khoa học viễn tưởng" }`. 
 - UUID sai định dạng, tên trống hoặc tham số không hợp lệ trả `422 VALIDATION_ERROR`. ID không tồn tại khi sửa hoặc xóa trả `404 NOT_FOUND`.
 - Tên trùng theo ràng buộc UNIQUE của `genres.name` hoặc xóa thể loại đang liên kết với phim trả `409 INVALID_STATE`. Khóa ngoại bảo vệ liên kết ngay cả khi có yêu cầu đồng thời.
 
+## Quy tắc giá
+
+Mỗi quy tắc giá trả về các trường `id`, `cinemaId`, `format`, `seatType`, `dayType` và `price`. Không có endpoint xem chi tiết theo ID.
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /price-rules` | Manager (rạp mình), admin | 200, danh sách trong `data` và thông tin phân trang trong `meta` |
+| `POST /price-rules` | Admin | 201, quy tắc vừa tạo và header `Location` |
+| `PATCH /price-rules/:id` | Admin | 200, quy tắc sau khi cập nhật |
+| `DELETE /price-rules/:id` | Admin | 204, không có nội dung |
+
+Manager chỉ thấy quy tắc thuộc rạp của mình cùng quy tắc mặc định có `cinemaId` là `null`. Admin thấy toàn bộ. `dayType` phân loại theo giờ `Asia/Ho_Chi_Minh`, gồm `weekday` từ thứ Hai đến thứ Năm và `weekend` từ thứ Sáu đến Chủ nhật. `price` là số nguyên dương VND.
+
+Ví dụ `GET /api/v1/price-rules?page=1&pageSize=20&sort=price:asc` lấy trang đầu theo giá tăng dần. Mặc định mỗi trang 20 mục, tối đa 100, sắp xếp theo `format`, `seatType` rồi `dayType`. Chỉ nhận `sort` theo `price`, `format`, `seatType` hoặc `dayType` với chiều `asc` hay `desc`, không có bộ lọc bổ sung. Khi trùng giá trị, API xếp tiếp theo `id` tăng dần.
+
+Ví dụ body tạo quy tắc giá mặc định
+
+```json
+{
+  "format": "2D",
+  "seatType": "standard",
+  "dayType": "weekday",
+  "price": 75000
+}
+```
+
+Khi tạo, bỏ qua `cinemaId` để mặc định là `null` cho quy tắc chung. Khi sửa, gửi ít nhất một trường, bỏ qua trường để giữ nguyên hoặc gửi `cinemaId` là `null` để chuyển về quy tắc mặc định.
+
+- Dữ liệu không hợp lệ, body rỗng hoặc `cinemaId` không tồn tại trả `422 VALIDATION_ERROR`. ID không tồn tại trả `404 NOT_FOUND`. Thiếu xác thực trả 401, sai vai trò hoặc phạm vi rạp của Manager không hợp lệ trả 403.
+- Trùng tổ hợp `(cinemaId, format, seatType, dayType)` trả `409 INVALID_STATE`.
+- Sửa riêng `price` không ảnh hưởng độ phủ nên ghi trực tiếp. Khi xóa hoặc đổi tổ hợp khóa giá, hệ thống chạy trong giao dịch và chỉ khóa dòng (không khóa bảng): khóa dòng quy tắc đích bằng `FOR UPDATE`, rồi khóa theo thứ tự `id` các suất `on_sale` và `draft` trong tương lai thuộc đúng định dạng, loại ngày và phạm vi rạp cũ bằng `FOR UPDATE OF s NOWAIT`. Nhờ vậy suất của rạp khác không bị chặn, còn việc mở bán ở task 2.4 (khóa suất trước rồi mới đọc giá) và một lần xóa giá đồng thời đều được tuần tự hóa với thay đổi này. Sau khi giữ khóa, một câu truy vấn riêng kiểm tra xem suất `on_sale` nào bị thiếu giá ghế sau khi dự phòng về quy tắc mặc định. Nếu thiếu, giao dịch được hoàn tác và API trả `409 INVALID_STATE`. Khi dòng liên quan đang bị giao dịch khác giữ (`55P03`) hoặc xảy ra bế tắc (`40P01`), API cũng trả `409 INVALID_STATE` thay vì chờ lâu, và có thể thử lại. Id không tồn tại, sửa riêng giá hoặc ghi lại cùng tổ hợp khóa không khóa suất chiếu nào.
+
+## Combo
+
+Mỗi combo trả về các trường `id`, `name`, `description`, `price`, `imageUrl` và `isActive`. Không có endpoint xem chi tiết theo ID.
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /combos` | Công khai | 200, danh sách combo đang bán trong `data` và phân trang trong `meta` |
+| `POST /combos` | Admin | 201, combo vừa tạo và header `Location` |
+| `PATCH /combos/:id` | Admin | 200, combo sau khi cập nhật |
+| `DELETE /combos/:id` | Admin | 204, không có nội dung |
+
+`GET /combos` là endpoint công khai và chỉ trả các combo đang kích hoạt với `isActive` bằng `true`. Mặc định mỗi trang 20 mục, tối đa 100, sắp xếp theo `name:asc`. Chỉ nhận `sort` theo `name` hoặc `price` với chiều `asc` hay `desc`, trùng giá trị xếp tiếp theo `id`, không có bộ lọc bổ sung. `price` là số nguyên không âm VND.
+
+Ví dụ body tạo combo mới
+
+```json
+{
+  "name": "Combo 1 người",
+  "description": "1 bắp lớn và 1 nước ngọt cỡ vừa.",
+  "price": 79000,
+  "imageUrl": "/images/combos/combo-1.jpg"
+}
+```
+
+Khi tạo, bỏ qua `isActive` để mặc định là `true`. Khi sửa, bỏ qua trường để giữ nguyên kể cả `isActive`, gửi `null` để xóa `description` hoặc `imageUrl`.
+
+- Dữ liệu sai, đường dẫn ảnh không hợp lệ hoặc PATCH rỗng trả `422 VALIDATION_ERROR`. ID không tồn tại trả `404 NOT_FOUND`. Thao tác ghi thiếu xác thực trả 401, sai vai trò trả 403.
+- Xóa cứng combo đã xuất hiện trong đơn đặt chỗ trả `409 INVALID_STATE` do khóa ngoại từ `booking_combos` trong migration `004_booking` ở môi trường thực tế. Khi combo đã được bán, quản trị viên cần tắt `isActive` qua PATCH thay vì xóa.
+
 ## Tích hợp với Core
 
 Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
 
 Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
 
-Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js) và [`registerMoviePaths(registry)`](./movie.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js), [`registerMoviePaths(registry)`](./movie.openapi.js), [`registerPriceRulePaths(registry)`](./price-rule.openapi.js) và [`registerComboPaths(registry)`](./combo.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
 
 ## Kiểm thử
 
@@ -238,6 +299,20 @@ Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL ri�
 
 ```sh
 npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
+```
+
+### Quy tắc giá và combo
+
+Sau khi cài các gói của workspace, chạy bộ unit test từ `services/api`.
+
+```sh
+npm exec -- vitest run tests/unit/price-rule-schema.test.js tests/unit/combo-schema.test.js tests/unit/price-rule.service.test.js tests/unit/combo.service.test.js tests/unit/pricing-combo-openapi.test.js
+```
+
+Test tích hợp chạy từ `services/api` với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Test quy tắc giá chạy trên lược đồ `003_catalog` trong giao dịch cô lập có hoàn tác, còn test combo tạo bảng tạm `booking_combos` kèm khóa ngoại thật trong cùng giao dịch hoàn tác để kiểm tra chặn xóa cứng. Trong môi trường thực tế và với đầy đủ test phòng chiếu, việc bảo vệ tham chiếu vẫn cần migration `004_booking`. Mỗi test hoàn tác giao dịch riêng và dùng [ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền trong lúc chờ middleware của Core.
+
+```sh
+npm exec -- vitest run tests/integration/price-rule.test.js tests/integration/combo.test.js
 ```
 
 ## Suất chiếu (task 2.4 và 2.6)

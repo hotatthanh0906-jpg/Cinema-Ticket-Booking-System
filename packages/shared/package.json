@@ -9,7 +9,8 @@
     "./knex-config": "./src/knex-config.js",
     "./auth": "./src/auth.js",
     "./seat-rules": "./src/seat-rules.js",
-    "./totals": "./src/totals.js"
+    "./totals": "./src/totals.js",
+    "./webhooks": "./src/webhooks.js"
   },
   "scripts": {
     "lint": "eslint .",

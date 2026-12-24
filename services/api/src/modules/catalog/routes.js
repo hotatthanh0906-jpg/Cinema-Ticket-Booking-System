@@ -12,6 +12,12 @@ import { createGenreService } from './genre.service.js';
 import { createMovieController } from './movie.controller.js';
 import { createMovieRepository } from './movie.repository.js';
 import { createMovieService } from './movie.service.js';
+import { createPriceRuleController } from './price-rule.controller.js';
+import { createPriceRuleRepository } from './price-rule.repository.js';
+import { createPriceRuleService } from './price-rule.service.js';
+import { createComboController } from './combo.controller.js';
+import { createComboRepository } from './combo.repository.js';
+import { createComboService } from './combo.service.js';
 import { createShowtimeController } from './showtime.controller.js';
 import { createShowtimeRepository } from './showtime.repository.js';
 import { createShowtimeService } from './showtime.service.js';
@@ -36,6 +42,12 @@ import {
   roomListQuerySchema,
   updateCinemaSchema,
   updateRoomSchema,
+  createPriceRuleSchema,
+  updatePriceRuleSchema,
+  priceRuleListQuerySchema,
+  createComboSchema,
+  updateComboSchema,
+  comboListQuerySchema,
 } from './schema.js';
 
 // Mount under /api/v1 with the core service's database and shared middleware.
@@ -52,6 +64,11 @@ export function createCatalogRouter({
   const room = createRoomController(createRoomService(createRoomRepository(db), AppError));
   const genre = createGenreController(createGenreService(createGenreRepository(db), AppError));
   const movie = createMovieController(createMovieService(createMovieRepository(db), AppError));
+  const priceRule = createPriceRuleController(
+    createPriceRuleService(createPriceRuleRepository(db), AppError),
+    AppError,
+  );
+  const combo = createComboController(createComboService(createComboRepository(db), AppError));
   const showtime = createShowtimeController(
     createShowtimeService(createShowtimeRepository(db), AppError),
     AppError,
@@ -130,6 +147,38 @@ export function createCatalogRouter({
     validate(z.object({ query: suggestionQuerySchema })),
     movie.suggest,
   );
+
+  const readPriceRules = [authenticate, authorize('manager', 'admin'), scopeToCinema];
+
+  router.get(
+    '/price-rules',
+    readPriceRules,
+    validate(z.object({ query: priceRuleListQuerySchema })),
+    priceRule.list,
+  );
+  router.post(
+    '/price-rules',
+    admin,
+    validate(z.object({ body: createPriceRuleSchema })),
+    priceRule.create,
+  );
+  router.patch(
+    '/price-rules/:id',
+    admin,
+    validate(z.object({ params: idParamsSchema, body: updatePriceRuleSchema })),
+    priceRule.update,
+  );
+  router.delete('/price-rules/:id', admin, byId, priceRule.remove);
+
+  router.get('/combos', validate(z.object({ query: comboListQuerySchema })), combo.list);
+  router.post('/combos', admin, validate(z.object({ body: createComboSchema })), combo.create);
+  router.patch(
+    '/combos/:id',
+    admin,
+    validate(z.object({ params: idParamsSchema, body: updateComboSchema })),
+    combo.update,
+  );
+  router.delete('/combos/:id', admin, byId, combo.remove);
 
   router.get(
     '/showtimes',
