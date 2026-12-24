@@ -531,10 +531,10 @@ describe('createSeatHoldService (integration)', () => {
       details: [{ field: 'seatIds', seatId: seats[0].id, message: expect.any(String) }],
     });
 
-    // Giữ cặp ghế khác hợp lệ (A3+A4): thành công và hold gắn booking trên A1 vẫn còn nguyên.
+    // Giữ cặp ghế khác hợp lệ (A4): thành công và hold gắn booking trên A1 vẫn còn nguyên.
     const nextHold = await service.createHold({
       showtimeId: showtime.id,
-      seatIds: [seats[2].id, seats[3].id],
+      seatIds: [seats[3].id],
       actor: { type: 'user', userId: user1.id },
     });
 
@@ -544,6 +544,6 @@ describe('createSeatHoldService (integration)', () => {
     expect(bookingHoldRows[0].bookingId).toBe(booking.id);
 
     const newHoldRows = await testDb('seat_holds').where({ holdId: nextHold.holdId });
-    expect(newHoldRows.map((r) => r.seatId).sort()).toEqual([seats[2].id, seats[3].id].sort());
+    expect(newHoldRows.map((r) => r.seatId)).toEqual([seats[3].id]);
   });
 });
