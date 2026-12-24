@@ -301,14 +301,14 @@ describe('createSeatHoldService (integration)', () => {
 
     const second = await service.createHold({
       showtimeId: showtime.id,
-      seatIds: [seats[1].id, seats[2].id],
+      seatIds: [seats[0].id, seats[1].id],
       actor: { type: 'user', userId: user1.id },
     });
 
     expect(second.holdId).not.toBe(first.holdId);
 
     const rows = await testDb('seat_holds').where({ showtimeId: showtime.id, userId: user1.id });
-    expect(rows.map((r) => r.seatId).sort()).toEqual([seats[1].id, seats[2].id].sort());
+    expect(rows.map((r) => r.seatId).sort()).toEqual([seats[0].id, seats[1].id].sort());
   });
 
   it('rollback giữ nguyên hold cũ nếu lần giữ mới thất bại (409 hoặc 422 ghế lẻ)', async () => {
@@ -337,11 +337,11 @@ describe('createSeatHoldService (integration)', () => {
       }),
     ).rejects.toMatchObject({ status: 409, code: 'SEAT_UNAVAILABLE' });
 
-    // user1 thử chọn A2 (để trống ghế lẻ A1 ở đầu hàng? Không, A1 là heldByMe nên thử A3 để lẻ A2) -> 422
+    // user1 chọn A2 -> hold cũ A1 được coi là trống, nên A1 và A3 thành ghế lẻ -> 422
     await expect(
       service.createHold({
         showtimeId: showtime.id,
-        seatIds: [seats[2].id],
+        seatIds: [seats[1].id],
         actor: { type: 'user', userId: user1.id },
       }),
     ).rejects.toMatchObject({ status: 422, code: 'INVALID_SEAT_SELECTION' });
@@ -487,5 +487,63 @@ describe('createSeatHoldService (integration)', () => {
     expect(rejected[0].reason).toBeInstanceOf(AppError);
     expect(rejected[0].reason.status).toBe(422);
     expect(rejected[0].reason.code).toBe('INVALID_SEAT_SELECTION');
+  });
+
+  it('hold đã gắn booking pending_payment: giữ ghế khác vẫn giữ nguyên hold đó, xin đúng ghế đó trả 409', async () => {
+    await setupIsolatedPool();
+    const { seats, showtime, user1, service } = await createBaseFixture();
+
+    const booking = await insert('bookings', {
+      code: `P${randomUUID().replaceAll('-', '').slice(0, 7).toUpperCase()}`,
+      userId: user1.id,
+      contactName: 'Người dùng 1',
+      contactEmail: user1.email,
+      contactPhone: '0901234567',
+      showtimeId: showtime.id,
+      status: 'pending_payment',
+      seatAmount: 80000,
+      comboAmount: 0,
+      totalAmount: 80000,
+      refundAmount: 0,
+      expiresAt: new Date('2026-12-25T12:10:00Z'),
+    });
+
+    const bookingHoldId = randomUUID();
+    await testDb('seat_holds').insert({
+      holdId: bookingHoldId,
+      showtimeId: showtime.id,
+      seatId: seats[0].id,
+      userId: user1.id,
+      bookingId: booking.id,
+      expiresAt: new Date('2026-12-25T12:10:00Z'),
+    });
+
+    // Xin đúng ghế A1 đang gắn với booking pending_payment của chính user1 -> 409.
+    await expect(
+      service.createHold({
+        showtimeId: showtime.id,
+        seatIds: [seats[0].id],
+        actor: { type: 'user', userId: user1.id },
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'SEAT_UNAVAILABLE',
+      details: [{ field: 'seatIds', seatId: seats[0].id, message: expect.any(String) }],
+    });
+
+    // Giữ cặp ghế khác hợp lệ (A3+A4): thành công và hold gắn booking trên A1 vẫn còn nguyên.
+    const nextHold = await service.createHold({
+      showtimeId: showtime.id,
+      seatIds: [seats[2].id, seats[3].id],
+      actor: { type: 'user', userId: user1.id },
+    });
+
+    const bookingHoldRows = await testDb('seat_holds').where({ holdId: bookingHoldId });
+    expect(bookingHoldRows).toHaveLength(1);
+    expect(bookingHoldRows[0].seatId).toBe(seats[0].id);
+    expect(bookingHoldRows[0].bookingId).toBe(booking.id);
+
+    const newHoldRows = await testDb('seat_holds').where({ holdId: nextHold.holdId });
+    expect(newHoldRows.map((r) => r.seatId).sort()).toEqual([seats[2].id, seats[3].id].sort());
   });
 });

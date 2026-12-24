@@ -48,7 +48,7 @@ export function createSeatHoldRepository() {
 
     findActiveHolds(trx, showtimeId, nowDate) {
       return trx('seat_holds')
-        .select('seat_id', 'user_id', 'guest_token_hash')
+        .select('seat_id', 'user_id', 'guest_token_hash', 'booking_id')
         .where({ showtimeId })
         .andWhere('expires_at', '>', nowDate);
     },
@@ -62,7 +62,7 @@ export function createSeatHoldRepository() {
     },
 
     deleteOwnerHoldsForShowtime(trx, showtimeId, owner) {
-      const query = trx('seat_holds').where({ showtimeId });
+      const query = trx('seat_holds').where({ showtimeId }).whereNull('booking_id');
       if (owner.type === 'user') {
         return query.andWhere({ userId: owner.userId }).del();
       }

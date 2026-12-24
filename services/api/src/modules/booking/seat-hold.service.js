@@ -134,8 +134,9 @@ export function createSeatHoldService({
             status = 'sold';
           } else {
             const hold = holdBySeatId.get(seat.id);
-            // Hold cũ của chính chủ sở hữu sẽ bị thay thế nên coi là trống khi kiểm tra ghế lẻ.
-            if (hold && !isOwnedBy(hold, owner)) {
+            // Hold đã gắn booking_id (kể cả của chính mình) vẫn tính là 'held';
+            // chỉ hold chưa gắn booking của chính mình mới coi là trống vì sẽ bị thay.
+            if (hold && (hold.bookingId !== null || !isOwnedBy(hold, owner))) {
               status = 'held';
             }
           }
