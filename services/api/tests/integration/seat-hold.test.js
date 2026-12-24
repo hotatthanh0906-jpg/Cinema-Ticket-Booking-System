@@ -56,13 +56,23 @@ async function setupIsolatedPool() {
 
   testDb = knex({
     ...config.test,
-    pool: { min: 1, max: 6 },
+    searchPath: [schema, 'public'],
+    pool: {
+      ...config.test.pool,
+      min: 1,
+      max: 6,
+    },
     connection: {
       ...config.test.connection,
       connectionString,
-      options: `-c search_path=${schema},public`,
     },
   });
+
+  const { rows } = await testDb.raw('SELECT current_schema() AS current');
+  const currentSchema = rows[0]?.current;
+  if (currentSchema !== schema) {
+    throw new Error(`Expected current_schema() to be "${schema}", got "${currentSchema}".`);
+  }
 
   await upCinemas(testDb);
   await upUsers(testDb);
