@@ -29,6 +29,7 @@ import {
   movieListQuerySchema,
   showtimeListQuerySchema,
   showtimeStatusPatchSchema,
+  suggestionQuerySchema,
   updateGenreSchema,
   updateMovieSchema,
   updateShowtimeSchema,
@@ -141,6 +142,11 @@ export function createCatalogRouter({
     movie.update,
   );
   router.delete('/movies/:id', admin, byId, movie.remove);
+  router.get(
+    '/search/suggestions',
+    validate(z.object({ query: suggestionQuerySchema })),
+    movie.suggest,
+  );
 
   const readPriceRules = [authenticate, authorize('manager', 'admin'), scopeToCinema];
 

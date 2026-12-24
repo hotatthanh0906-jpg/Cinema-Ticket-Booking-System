@@ -533,6 +533,388 @@ describe('GET /showtimes', () => {
 
     expectError(await manager.get(PATH).query({ sort: 'status:asc' }), 422, 'VALIDATION_ERROR');
   });
+
+  it('filters by movieId, cinemaId, Vietnam calendar date, format, and timeFrom/timeTo', async () => {
+    const prevDayEnd = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      durationMinutes: 60,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-06-14T16:59:59.000Z', // 2099-06-14 23:59:59+07:00
+    });
+    const vnMidnight = await insertShowtime({
+      movieId: movie.id,
+      roomId: secondHomeRoom.id,
+      durationMinutes: 60,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-06-14T17:00:00.000Z', // 2099-06-15 00:00:00+07:00 (UTC date 06-14)
+    });
+    const middayWithSeconds = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      durationMinutes: 60,
+      format: 'IMAX',
+      status: 'on_sale',
+      startsAt: '2099-06-15T07:30:45.000Z', // 2099-06-15 14:30:45+07:00
+    });
+    const otherCinemaShow = await insertShowtime({
+      movieId: movie.id,
+      roomId: otherRoom.id,
+      durationMinutes: 60,
+      format: 'IMAX',
+      status: 'on_sale',
+      startsAt: '2099-06-15T07:30:45.000Z', // 2099-06-15 14:30:45+07:00
+    });
+    const otherMovieShow = await insertShowtime({
+      movieId: shortMovie.id,
+      roomId: secondHomeRoom.id,
+      durationMinutes: 60,
+      format: '3D',
+      status: 'on_sale',
+      startsAt: '2099-06-15T10:00:00.000Z', // 2099-06-15 17:00:00+07:00
+    });
+    const vnLastMinute = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      durationMinutes: 60,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-06-15T16:59:45.000Z', // 2099-06-15 23:59:45+07:00
+    });
+    const nextVnMidnight = await insertShowtime({
+      movieId: movie.id,
+      roomId: secondHomeRoom.id,
+      durationMinutes: 60,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-06-15T17:00:00.000Z', // 2099-06-16 00:00:00+07:00 (UTC date 06-15)
+    });
+
+    // Unrelated on_sale IMAX show on 2099-06-15 in the 23:59 window (different movie & cinema)
+    const [unrelatedCinema] = await trx('cinemas')
+      .insert([{ name: `Rạp Nhiễu ${randomUUID()}` }])
+      .returning(['id']);
+    const [unrelatedRoom] = await trx('rooms')
+      .insert([{ cinema_id: unrelatedCinema.id, name: 'Phòng Nhiễu' }])
+      .returning(['id']);
+    const [unrelatedMovie] = await trx('movies')
+      .insert([
+        {
+          title: `Phim Nhiễu ${randomUUID()}`,
+          title_search: 'phim nhieu',
+          duration_minutes: 90,
+          age_rating: 'P',
+          status: 'now_showing',
+        },
+      ])
+      .returning(['id']);
+    const unrelatedNoise = await insertShowtime({
+      movieId: unrelatedMovie.id,
+      roomId: unrelatedRoom.id,
+      durationMinutes: 60,
+      format: 'IMAX',
+      status: 'on_sale',
+      startsAt: '2099-06-15T16:59:30.000Z', // 2099-06-15 23:59:30+07:00
+    });
+
+    const tiedIds = [middayWithSeconds.id, otherCinemaShow.id].sort();
+
+    // Vietnam calendar day boundaries vs UTC day (scoped to isolate from unrelated shows)
+    const onVnDayForMovie = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, date: '2099-06-15' })
+      .expect(200);
+    expect(onVnDayForMovie.body.meta.total).toBe(4);
+    expect(onVnDayForMovie.body.data.map((s) => s.id)).toEqual([
+      vnMidnight.id,
+      ...tiedIds,
+      vnLastMinute.id,
+    ]);
+
+    const onVnDayForHome = await guest
+      .get(PATH)
+      .query({ cinemaId: home.id, date: '2099-06-15' })
+      .expect(200);
+    expect(onVnDayForHome.body.meta.total).toBe(4);
+    expect(onVnDayForHome.body.data.map((s) => s.id)).toEqual([
+      vnMidnight.id,
+      middayWithSeconds.id,
+      otherMovieShow.id,
+      vnLastMinute.id,
+    ]);
+
+    const onPrevVnDay = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, date: '2099-06-14' })
+      .expect(200);
+    expect(onPrevVnDay.body.data.map((s) => s.id)).toEqual([prevDayEnd.id]);
+
+    const onNextVnDay = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, date: '2099-06-16' })
+      .expect(200);
+    expect(onNextVnDay.body.data.map((s) => s.id)).toEqual([nextVnMidnight.id]);
+
+    // movieId, cinemaId, format filters
+    const byMovie = await guest.get(PATH).query({ movieId: shortMovie.id }).expect(200);
+    expect(byMovie.body.meta.total).toBe(1);
+    expect(byMovie.body.data.map((s) => s.id)).toEqual([otherMovieShow.id]);
+
+    const byCinema = await guest.get(PATH).query({ cinemaId: other.id }).expect(200);
+    expect(byCinema.body.meta.total).toBe(1);
+    expect(byCinema.body.data.map((s) => s.id)).toEqual([otherCinemaShow.id]);
+
+    const byFormat = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, date: '2099-06-15', format: 'IMAX' })
+      .expect(200);
+    expect(byFormat.body.meta.total).toBe(2);
+    expect(byFormat.body.data.map((s) => s.id)).toEqual(tiedIds);
+
+    const byFormat3D = await guest.get(PATH).query({ cinemaId: home.id, format: '3D' }).expect(200);
+    expect(byFormat3D.body.meta.total).toBe(1);
+    expect(byFormat3D.body.data.map((s) => s.id)).toEqual([otherMovieShow.id]);
+
+    // One-sided timeFrom / timeTo and inclusive final minute with seconds
+    const fromMidday = await guest
+      .get(PATH)
+      .query({ date: '2099-06-15', cinemaId: home.id, timeFrom: '14:30' })
+      .expect(200);
+    expect(fromMidday.body.data.map((s) => s.id)).toEqual([
+      middayWithSeconds.id,
+      otherMovieShow.id,
+      vnLastMinute.id,
+    ]);
+
+    const afterMiddayMinute = await guest
+      .get(PATH)
+      .query({ date: '2099-06-15', cinemaId: home.id, timeFrom: '14:31' })
+      .expect(200);
+    expect(afterMiddayMinute.body.data.map((s) => s.id)).toEqual([
+      otherMovieShow.id,
+      vnLastMinute.id,
+    ]);
+
+    const toMidday = await guest
+      .get(PATH)
+      .query({ date: '2099-06-15', cinemaId: home.id, timeTo: '14:30' })
+      .expect(200);
+    expect(toMidday.body.data.map((s) => s.id)).toEqual([vnMidnight.id, middayWithSeconds.id]);
+
+    const exactFinalMinute = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, date: '2099-06-15', timeFrom: '23:59', timeTo: '23:59' })
+      .expect(200);
+    expect(exactFinalMinute.body.meta.total).toBe(1);
+    expect(exactFinalMinute.body.data.map((s) => s.id)).toEqual([vnLastMinute.id]);
+
+    // Regression: unrelated noise show matches date/format/23:59 under its own scope, excluded above
+    const unrelatedMatch = await guest
+      .get(PATH)
+      .query({
+        movieId: unrelatedMovie.id,
+        cinemaId: unrelatedCinema.id,
+        date: '2099-06-15',
+        format: 'IMAX',
+        timeFrom: '23:59',
+        timeTo: '23:59',
+      })
+      .expect(200);
+    expect(unrelatedMatch.body.data.map((s) => s.id)).toEqual([unrelatedNoise.id]);
+
+    // One-sided time filters without date apply across multiple Vietnam dates
+    const midnightAcrossDays = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, cinemaId: home.id, timeTo: '00:00' })
+      .expect(200);
+    expect(midnightAcrossDays.body.data.map((s) => s.id)).toEqual([
+      vnMidnight.id,
+      nextVnMidnight.id,
+    ]);
+
+    const lateAcrossDays = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, cinemaId: home.id, timeFrom: '23:59' })
+      .expect(200);
+    expect(lateAcrossDays.body.data.map((s) => s.id)).toEqual([prevDayEnd.id, vnLastMinute.id]);
+
+    // Combined six filters
+    const combined = await guest
+      .get(PATH)
+      .query({
+        movieId: movie.id,
+        cinemaId: home.id,
+        date: '2099-06-15',
+        format: 'IMAX',
+        timeFrom: '14:30',
+        timeTo: '14:30',
+      })
+      .expect(200);
+    expect(combined.body.meta).toEqual({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
+    expect(combined.body.data.map((s) => s.id)).toEqual([middayWithSeconds.id]);
+  });
+
+  it('enforces guest effective status, scope intersection with cinemaId, pagination and ordering under filters', async () => {
+    const homeSale1 = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-07-10T02:00:00.000Z',
+    });
+    const homeSale2 = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-07-10T06:00:00.000Z',
+    });
+    const homeSale3 = await insertShowtime({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-07-10T10:00:00.000Z',
+    });
+    const homeDraft = await insertShowtime({
+      movieId: movie.id,
+      roomId: secondHomeRoom.id,
+      format: '2D',
+      status: 'draft',
+      startsAt: '2099-07-10T04:00:00.000Z',
+    });
+    await insertShowtime({
+      movieId: movie.id,
+      roomId: secondHomeRoom.id,
+      format: '2D',
+      status: 'cancelled',
+      startsAt: '2099-07-10T08:00:00.000Z',
+    });
+    await insertShowtime({
+      movieId: movie.id,
+      roomId: secondHomeRoom.id,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 30 * 60_000).toISOString(), // effective started
+    });
+    const otherSale = await insertShowtime({
+      movieId: movie.id,
+      roomId: otherRoom.id,
+      format: '2D',
+      status: 'on_sale',
+      startsAt: '2099-07-10T06:00:00.000Z',
+    });
+
+    // Guest sees only effective on_sale even when filters match draft/cancelled/started
+    const guestFiltered = await guest
+      .get(PATH)
+      .query({ movieId: movie.id, cinemaId: home.id, format: '2D' })
+      .expect(200);
+    expect(guestFiltered.body.meta).toEqual({ page: 1, pageSize: 20, total: 3, totalPages: 1 });
+    expect(guestFiltered.body.data.map((s) => s.id)).toEqual([
+      homeSale1.id,
+      homeSale2.id,
+      homeSale3.id,
+    ]);
+
+    // Count, pagination, and descending order under filters
+    const page1 = await guest
+      .get(PATH)
+      .query({
+        movieId: movie.id,
+        cinemaId: home.id,
+        date: '2099-07-10',
+        format: '2D',
+        page: 1,
+        pageSize: 2,
+      })
+      .expect(200);
+    expect(page1.body.meta).toEqual({ page: 1, pageSize: 2, total: 3, totalPages: 2 });
+    expect(page1.body.data.map((s) => s.id)).toEqual([homeSale1.id, homeSale2.id]);
+
+    const page2 = await guest
+      .get(PATH)
+      .query({
+        movieId: movie.id,
+        cinemaId: home.id,
+        date: '2099-07-10',
+        format: '2D',
+        page: 2,
+        pageSize: 2,
+      })
+      .expect(200);
+    expect(page2.body.meta).toEqual({ page: 2, pageSize: 2, total: 3, totalPages: 2 });
+    expect(page2.body.data.map((s) => s.id)).toEqual([homeSale3.id]);
+
+    const desc = await guest
+      .get(PATH)
+      .query({
+        movieId: movie.id,
+        cinemaId: home.id,
+        date: '2099-07-10',
+        format: '2D',
+        sort: 'startsAt:desc',
+      })
+      .expect(200);
+    expect(desc.body.data.map((s) => s.id)).toEqual([homeSale3.id, homeSale2.id, homeSale1.id]);
+
+    // Manager & staff own cinema intersects explicit cinemaId
+    const mgrOwn = await manager
+      .get(PATH)
+      .query({ cinemaId: home.id, date: '2099-07-10', status: 'draft' })
+      .expect(200);
+    expect(mgrOwn.body.meta.total).toBe(1);
+    expect(mgrOwn.body.data.map((s) => s.id)).toEqual([homeDraft.id]);
+
+    const mgrOther = await manager
+      .get(PATH)
+      .query({ cinemaId: other.id, date: '2099-07-10' })
+      .expect(200);
+    expect(mgrOther.body.data).toEqual([]);
+    expect(mgrOther.body.meta).toEqual({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
+
+    const staffOwn = await staff
+      .get(PATH)
+      .query({ cinemaId: home.id, date: '2099-07-10' })
+      .expect(200);
+    expect(staffOwn.body.meta.total).toBe(3);
+    expect(staffOwn.body.data.map((s) => s.id)).toEqual([homeSale1.id, homeSale2.id, homeSale3.id]);
+
+    const staffOther = await staff
+      .get(PATH)
+      .query({ cinemaId: other.id, date: '2099-07-10' })
+      .expect(200);
+    expect(staffOther.body.data).toEqual([]);
+    expect(staffOther.body.meta).toEqual({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
+
+    const adminOther = await admin
+      .get(PATH)
+      .query({ cinemaId: other.id, date: '2099-07-10' })
+      .expect(200);
+    expect(adminOther.body.meta.total).toBe(1);
+    expect(adminOther.body.data.map((s) => s.id)).toEqual([otherSale.id]);
+  });
+
+  it('rejects invalid showtime filter query params with 422 VALIDATION_ERROR', async () => {
+    for (const invalidQuery of [
+      { movieId: 'not-a-uuid' },
+      { cinemaId: 'not-a-uuid' },
+      { date: '2026-02-29' },
+      { date: '0000-01-01' },
+      { date: '2026-13-01' },
+      { date: '2026-1-5' },
+      { format: '4DX' },
+      { timeFrom: '24:00' },
+      { timeFrom: '9:00' },
+      { timeTo: '12:60' },
+      { timeTo: '12:00:00' },
+      { timeFrom: '18:00', timeTo: '17:59' },
+    ]) {
+      expectError(await guest.get(PATH).query(invalidQuery), 422, 'VALIDATION_ERROR');
+    }
+  });
 });
 
 describe('PATCH /showtimes/:id and DELETE /showtimes/:id', () => {

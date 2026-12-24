@@ -135,6 +135,18 @@ it('rejects unknown sort fields', async () => {
   expectError(await guest.get(PATH).query({ sort: 'title_search:asc' }), 422, 'VALIDATION_ERROR');
 });
 
+it('rejects empty-after-normalization or NUL q while allowing single-character search', async () => {
+  const movie = await createMovie({ title: 'Đất', genreIds: [third.id] });
+  await createMovie({ title: 'Khác', genreIds: [third.id] });
+  for (const invalidQ of ['\u0301', ' \u0301 \u0300 ', '\0', 'a\0']) {
+    const response = await guest.get(PATH).query({ q: invalidQ });
+    expectError(response, 422, 'VALIDATION_ERROR');
+    expect(response.body.error.details).toMatchObject([{ field: 'q' }]);
+  }
+  const single = await guest.get(PATH).query({ q: ' Đ ', genreId: third.id }).expect(200);
+  expect(single.body.data).toEqual([movie]);
+});
+
 it('renames, reindexes and clears explicit nulls while retaining omitted data and links', async () => {
   const movie = await createMovie();
   const patch = {

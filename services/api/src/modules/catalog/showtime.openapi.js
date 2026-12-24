@@ -34,7 +34,7 @@ export function registerShowtimePaths(registry) {
     operationId: 'listShowtimes',
     summary: 'Danh sách suất chiếu',
     description:
-      'Khách vãng lai, khách hàng và nhân viên chỉ thấy suất đang mở bán hiệu lực; nhân viên và quản lý bị giới hạn trong cụm rạp của mình. Chỉ quản lý hoặc quản trị viên được lọc theo status. Sắp xếp theo startsAt (mặc định tăng dần) rồi id.',
+      'Hỗ trợ lọc theo movieId, cinemaId, date (YYYY-MM-DD theo múi giờ Asia/Ho_Chi_Minh), format (2D, 3D, IMAX), timeFrom và timeTo (HH:mm, bao gồm trọn phút cuối). Khách vãng lai, khách hàng và nhân viên chỉ thấy suất đang mở bán hiệu lực; nhân viên và quản lý luôn bị giới hạn trong cụm rạp của mình ngay cả khi truyền cinemaId. Chỉ quản lý hoặc quản trị viên được lọc theo status. Sắp xếp theo startsAt (mặc định tăng dần) rồi id.',
     request: { query: showtimeListQuerySchema },
     responses: {
       200: { description: 'Danh sách suất chiếu phân trang.', content: json(list) },

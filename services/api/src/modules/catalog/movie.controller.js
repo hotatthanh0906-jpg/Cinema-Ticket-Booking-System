@@ -8,6 +8,10 @@ export function createMovieController(service) {
       res.json({ data: await service.get(res.locals.validated.params.id) });
     },
 
+    async suggest(req, res) {
+      res.json({ data: await service.suggest(res.locals.validated.query) });
+    },
+
     async create(req, res) {
       const data = await service.create(res.locals.validated.body);
       res.location(`${req.baseUrl}/movies/${data.id}`).status(201).json({ data });
