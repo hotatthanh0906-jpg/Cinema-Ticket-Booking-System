@@ -4,16 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api-error';
 import { SEAT_POLL_INTERVAL_MS, selectLostSeatIds, useSeatMap } from './use-seat-map.js';
 
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+function createWrapper(queryClient) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    });
   return function Wrapper({ children }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
 }
 
@@ -159,7 +161,7 @@ describe('useSeatMap', () => {
     expect(result.current.error).toBeNull();
   });
 
-  it('onServerTime chỉ gọi khi serverTime đổi, không gọi lại khi trùng', async () => {
+  it('onServerTime được gọi mỗi khi có response mới từ queryFn', async () => {
     const onServerTime = vi.fn();
     const fetchSeatMap = vi
       .fn()
@@ -177,11 +179,91 @@ describe('useSeatMap', () => {
     expect(onServerTime).toHaveBeenLastCalledWith('2026-12-20T12:30:00Z');
 
     await flushPoll(5000);
-    expect(onServerTime).toHaveBeenCalledTimes(1);
+    expect(onServerTime).toHaveBeenCalledTimes(2);
+    expect(onServerTime).toHaveBeenLastCalledWith('2026-12-20T12:30:00Z');
 
     await flushPoll(5000);
-    expect(onServerTime).toHaveBeenCalledTimes(2);
+    expect(onServerTime).toHaveBeenCalledTimes(3);
     expect(onServerTime).toHaveBeenLastCalledWith('2026-12-20T12:30:10Z');
+  });
+
+  it('unmount rồi mount lại cùng QueryClient không gọi onServerTime từ cache', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = createWrapper(queryClient);
+
+    let resolveSecond;
+    const secondPromise = new Promise((resolve) => {
+      resolveSecond = resolve;
+    });
+    const fetchSeatMap = vi
+      .fn()
+      .mockResolvedValueOnce(makeSeatPayload({ serverTime: '2026-12-20T12:30:00Z' }))
+      .mockReturnValueOnce(secondPromise);
+
+    const firstOnServerTime = vi.fn();
+    const first = renderHook(
+      () =>
+        useSeatMap({
+          showtimeId: 'show-1',
+          fetchSeatMap,
+          intervalMs: 5000,
+          onServerTime: firstOnServerTime,
+        }),
+      { wrapper },
+    );
+
+    await flushTimers(0);
+    expect(firstOnServerTime).toHaveBeenCalledTimes(1);
+    expect(firstOnServerTime).toHaveBeenLastCalledWith('2026-12-20T12:30:00Z');
+
+    first.unmount();
+
+    const secondOnServerTime = vi.fn();
+    const second = renderHook(
+      () =>
+        useSeatMap({
+          showtimeId: 'show-1',
+          fetchSeatMap,
+          intervalMs: 5000,
+          onServerTime: secondOnServerTime,
+        }),
+      { wrapper },
+    );
+
+    // Dữ liệu cache đã có ngay nhưng callback không được gọi với serverTime cũ.
+    expect(second.result.current.serverTime).toBe('2026-12-20T12:30:00Z');
+    expect(secondOnServerTime).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSecond(makeSeatPayload({ serverTime: '2026-12-20T12:30:08Z' }));
+      await Promise.resolve();
+    });
+    await flushTimers(1);
+
+    expect(secondOnServerTime).toHaveBeenCalledTimes(1);
+    expect(secondOnServerTime).toHaveBeenLastCalledWith('2026-12-20T12:30:08Z');
+  });
+
+  it('QueryClient mặc định retry 3, lỗi 404 vẫn chỉ fetch 1 lần và có error ngay', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: 3 } },
+    });
+    const err = new ApiError({ status: 404, code: 'NOT_FOUND' });
+    const fetchSeatMap = vi.fn().mockRejectedValue(err);
+
+    const { result } = renderHook(
+      () => useSeatMap({ showtimeId: 'show-1', fetchSeatMap, intervalMs: 5000 }),
+      { wrapper: createWrapper(queryClient) },
+    );
+
+    await flushTimers(0);
+    expect(fetchSeatMap).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe(err);
+
+    await flushTimers(20000);
+    expect(fetchSeatMap).toHaveBeenCalledTimes(1);
   });
 
   it('unmount thì dừng polling', async () => {

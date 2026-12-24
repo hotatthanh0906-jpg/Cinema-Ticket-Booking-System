@@ -52,7 +52,6 @@ export function useSeatMap({
   onServerTime,
 }) {
   const onServerTimeRef = useRef(onServerTime);
-  const lastServerTimeRef = useRef(null);
 
   useEffect(() => {
     onServerTimeRef.current = onServerTime;
@@ -60,8 +59,15 @@ export function useSeatMap({
 
   const query = useQuery({
     queryKey: ['seat-map', showtimeId],
-    queryFn: ({ signal }) => fetchSeatMap({ showtimeId, signal }),
+    queryFn: async ({ signal }) => {
+      const payload = await fetchSeatMap({ showtimeId, signal });
+      if (!signal?.aborted && payload?.serverTime) {
+        onServerTimeRef.current?.(payload.serverTime);
+      }
+      return payload;
+    },
     enabled: Boolean(showtimeId),
+    retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchIntervalInBackground: false,
@@ -79,13 +85,6 @@ export function useSeatMap({
   const seats = seatMapData?.seats ?? EMPTY_LIST;
   const roomName = seatMapData?.roomName ?? '';
   const serverTime = query.data?.serverTime ?? null;
-
-  useEffect(() => {
-    if (serverTime && serverTime !== lastServerTimeRef.current) {
-      lastServerTimeRef.current = serverTime;
-      onServerTimeRef.current?.(serverTime);
-    }
-  }, [serverTime]);
 
   return {
     rows,
