@@ -18,11 +18,13 @@ export function createSeatHoldRepository() {
         .first();
     },
 
-    lockSeats(trx, roomId, seatIds) {
+    lockSeatsInRequestedRows(trx, roomId, seatIds) {
       return trx('seats')
         .select('id', 'row_label', 'seat_number', 'type', 'col_span')
         .where({ roomId })
-        .whereIn('id', seatIds)
+        .whereIn('row_label', function selectRequestedRows() {
+          this.select('row_label').from('seats').where({ roomId }).whereIn('id', seatIds);
+        })
         .orderBy('id', 'asc')
         .forUpdate();
     },

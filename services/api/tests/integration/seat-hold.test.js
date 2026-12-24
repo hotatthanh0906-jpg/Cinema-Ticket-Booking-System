@@ -404,4 +404,78 @@ describe('createSeatHoldService (integration)', () => {
     const rows = await testDb('seat_holds').where({ holdId: result.holdId });
     expect(rows[0].guestTokenHash).toBe(existingHash);
   });
+
+  it('đổi ghế khi đang có hold cũ: hold cũ được coi là trống nên không báo ghế lẻ sai', async () => {
+    await setupIsolatedPool();
+    const { seats, showtime, user1, service } = await createBaseFixture();
+
+    // Giữ A1 trước.
+    const first = await service.createHold({
+      showtimeId: showtime.id,
+      seatIds: [seats[0].id],
+      actor: { type: 'user', userId: user1.id },
+    });
+
+    // Đổi sang A3+A4: nếu A1 còn bị tính là chiếm chỗ thì A2 sẽ bị báo ghế lẻ 422.
+    // Vì A1 là hold cũ của chính user1 (sẽ bị thay), thao tác phải thành công.
+    const second = await service.createHold({
+      showtimeId: showtime.id,
+      seatIds: [seats[2].id, seats[3].id],
+      actor: { type: 'user', userId: user1.id },
+    });
+
+    expect(second.holdId).not.toBe(first.holdId);
+    const rows = await testDb('seat_holds').where({ showtimeId: showtime.id, userId: user1.id });
+    expect(rows.map((r) => r.seatId).sort()).toEqual([seats[2].id, seats[3].id].sort());
+  });
+
+  it('hai transaction song song chọn ghế khác nhau cùng hàng tạo ghế lẻ thì chỉ một thành công', async () => {
+    await setupIsolatedPool();
+    const { seats, showtime, user1, user2, service } = await createBaseFixture();
+
+    // Hàng A có 4 ghế (A1..A4). Chọn A1 và A3 song song sẽ để lại A2 là ghế lẻ -> chỉ 1 người thắng.
+    // (Nếu chỉ chọn 1 ghế ở đầu hàng: A1 lẻ A2? Không — A1..A4 để trống A2, A3, A4 thì A1 hợp lệ;
+    //  còn nếu A4 đã bán thì A1 và A3 đều hợp lệ riêng lẻ nhưng cùng nhau sẽ để lẻ A2.)
+    await testDb('seat_holds').insert({
+      holdId: randomUUID(),
+      showtimeId: showtime.id,
+      seatId: seats[3].id,
+      userId: (
+        await insert('users', {
+          email: `u3-${randomUUID()}@example.com`,
+          passwordHash: 'hash-3',
+          fullName: 'Người dùng 3',
+          role: 'customer',
+          status: 'active',
+        })
+      ).id,
+      expiresAt: new Date('2026-12-25T12:10:00Z'),
+    });
+
+    // Chèn thêm A1 và A3? Đúng bài: A1..A4 (A4 đang giữ):
+    // - user1 chọn A1 -> còn trống A2, A3 (2 ghế liên tiếp -> HỢP LỆ)
+    // - user2 chọn A3 -> còn trống A1, A2 (2 ghế liên tiếp -> HỢP LỆ)
+    // - Nếu CẢ HAI cùng commit -> chỉ còn trống A2 ở giữa A1 và A3 (GHẾ LẺ!)
+    const results = await Promise.allSettled([
+      service.createHold({
+        showtimeId: showtime.id,
+        seatIds: [seats[0].id],
+        actor: { type: 'user', userId: user1.id },
+      }),
+      service.createHold({
+        showtimeId: showtime.id,
+        seatIds: [seats[2].id],
+        actor: { type: 'user', userId: user2.id },
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(AppError);
+    expect(rejected[0].reason.status).toBe(422);
+    expect(rejected[0].reason.code).toBe('INVALID_SEAT_SELECTION');
+  });
 });

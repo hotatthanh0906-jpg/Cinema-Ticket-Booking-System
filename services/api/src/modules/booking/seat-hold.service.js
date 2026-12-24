@@ -116,14 +116,14 @@ export function createSeatHoldService({
           throw new AppError('INVALID_STATE', 409, 'Suất chiếu hiện không mở bán.');
         }
 
-        // 3. Khóa ghế theo thứ tự id cố định để tập ghế giao nhau không deadlock
-        await repository.lockSeats(trx, lockedShowtime.roomId, sortedSeatIds);
+        // 3. Khóa toàn bộ ghế trong các hàng có ghế được chọn (một câu, ORDER BY id)
+        // để hai transaction song song không thể cùng tạo khoảng trống ghế lẻ.
+        await repository.lockSeatsInRequestedRows(trx, lockedShowtime.roomId, sortedSeatIds);
 
-        const [roomSeats, activeTickets, activeHolds] = await Promise.all([
-          repository.findRoomSeats(trx, lockedShowtime.roomId),
-          repository.findActiveTicketSeatIds(trx, showtimeId),
-          repository.findActiveHolds(trx, showtimeId, currentTime),
-        ]);
+        // Chạy tuần tự trên cùng một connection transaction (không dùng Promise.all).
+        const roomSeats = await repository.findRoomSeats(trx, lockedShowtime.roomId);
+        const activeTickets = await repository.findActiveTicketSeatIds(trx, showtimeId);
+        const activeHolds = await repository.findActiveHolds(trx, showtimeId, currentTime);
 
         const soldSeatIds = new Set(activeTickets.map((ticket) => ticket.seatId));
         const holdBySeatId = new Map(activeHolds.map((hold) => [hold.seatId, hold]));
@@ -134,8 +134,9 @@ export function createSeatHoldService({
             status = 'sold';
           } else {
             const hold = holdBySeatId.get(seat.id);
-            if (hold) {
-              status = isOwnedBy(hold, owner) ? 'heldByMe' : 'held';
+            // Hold cũ của chính chủ sở hữu sẽ bị thay thế nên coi là trống khi kiểm tra ghế lẻ.
+            if (hold && !isOwnedBy(hold, owner)) {
+              status = 'held';
             }
           }
 
