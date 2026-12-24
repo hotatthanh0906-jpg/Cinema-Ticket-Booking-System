@@ -5,6 +5,7 @@ import pino from 'pino';
 import pinoHttp from 'pino-http';
 import { checkDbHealth } from './db.js';
 import { errorHandler } from './middlewares/error-handler.js';
+import { createServiceAuthMiddleware } from './middlewares/service-auth.js';
 import { createPaymentController } from './modules/payments/controller.js';
 import { createPaymentRepository } from './modules/payments/repository.js';
 import { createPaymentRoutes } from './modules/payments/routes.js';
@@ -17,6 +18,8 @@ export function createApp({
   dbCheck = checkDbHealth,
   paymentService,
   webhookDispatcher,
+  requireServiceAuth = true,
+  serviceAuthConfig,
 } = {}) {
   const app = express();
 
@@ -92,7 +95,14 @@ export function createApp({
     });
   const paymentController = createPaymentController(resolvedPaymentService);
 
-  app.use('/v1/payments', createPaymentRoutes(paymentController));
+  const authGuard = requireServiceAuth
+    ? createServiceAuthMiddleware(serviceAuthConfig)
+    : () => (_req, _res, next) => next();
+
+  app.use(
+    '/v1/payments',
+    createPaymentRoutes(paymentController, { requireServiceAuth: authGuard }),
+  );
 
   app.use((_req, _res, next) => {
     next(new AppError('NOT_FOUND', 404, 'Không tìm thấy tài nguyên'));

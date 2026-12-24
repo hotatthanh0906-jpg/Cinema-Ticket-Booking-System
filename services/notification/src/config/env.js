@@ -15,12 +15,18 @@ const envSchema = z.object({
   SMTP_HOST: z.string().min(1).default('localhost'),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   SMTP_FROM: z.string().min(1).default('Cinema <no-reply@cinema.test>'),
+  NOTIFICATION_API_KEY: z.string().default(''),
+  SERVICE_TOKEN_PUBLIC_KEY: z.string().default(''),
+  SERVICE_TOKEN_AUDIENCE: z.string().min(1).default('notification'),
 });
 
 export function parseEnv(rawEnv = process.env) {
   const normalized = {
     ...rawEnv,
     PORT: rawEnv.PORT || rawEnv.NOTIFICATION_PORT || '3003',
+    NOTIFICATION_API_KEY: rawEnv.NOTIFICATION_API_KEY ?? '',
+    SERVICE_TOKEN_PUBLIC_KEY: rawEnv.SERVICE_TOKEN_PUBLIC_KEY ?? '',
+    SERVICE_TOKEN_AUDIENCE: rawEnv.SERVICE_TOKEN_AUDIENCE || 'notification',
   };
 
   const result = envSchema.safeParse(normalized);
