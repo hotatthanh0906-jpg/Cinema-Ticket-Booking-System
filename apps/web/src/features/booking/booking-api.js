@@ -1,0 +1,59 @@
+/**
+ * Adapter gọi API đặt vé cho `BookingProvider` và trang chọn ghế.
+ * Sử dụng `apiFetch` mặc định (tự gắn tiền tố `/api/v1`, `X-Guest-Token`, timeout và xử lý lỗi).
+ */
+
+import { apiFetch } from '@/lib/api';
+import { getGuestToken, setGuestToken } from '@/lib/guest-token';
+
+/**
+ * Tạo adapter API đặt vé với fetcher có thể tiêm khi test.
+ *
+ * @param {typeof apiFetch} [fetcher=apiFetch]
+ */
+export function createBookingApi(fetcher = apiFetch) {
+  return {
+    /**
+     * Lấy sơ đồ ghế của suất chiếu; trả nguyên payload `{ data, serverTime }`.
+     *
+     * @param {{ showtimeId: string, signal?: AbortSignal }} params
+     */
+    fetchSeatMap({ showtimeId, signal }) {
+      return fetcher(`/showtimes/${encodeURIComponent(showtimeId)}/seats`, {
+        method: 'GET',
+        signal,
+      });
+    },
+
+    /**
+     * Giữ ghế cho suất chiếu; trả `payload.data` (`{ holdId, seatIds, expiresAt, guestToken? }`).
+     *
+     * @param {{ showtimeId: string, seatIds: string[] }} params
+     */
+    async createHold({ showtimeId, seatIds }) {
+      const payload = await fetcher(`/showtimes/${encodeURIComponent(showtimeId)}/holds`, {
+        method: 'POST',
+        json: { seatIds },
+      });
+      return payload.data;
+    },
+
+    /**
+     * Nhả lần giữ ghế hiện tại.
+     *
+     * @param {string} holdId
+     */
+    async releaseHold(holdId) {
+      await fetcher(`/holds/${encodeURIComponent(holdId)}`, {
+        method: 'DELETE',
+      });
+    },
+  };
+}
+
+export const bookingApi = createBookingApi();
+
+export const guestTokenStore = {
+  get: getGuestToken,
+  set: setGuestToken,
+};
