@@ -1,0 +1,858 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { syncShowtimeStatuses } from '../../src/modules/catalog/showtime-job.js';
+import { createShowtimeRepository } from '../../src/modules/catalog/showtime.repository.js';
+import { getShowtimeForSale } from '../../src/modules/catalog/showtime.service.js';
+import { catalogApp } from '../helpers/catalog-app.js';
+import { createCatalogTestDb } from '../helpers/catalog-test-db.js';
+import { TestAppError } from '../helpers/test-app-error.js';
+
+const PATH = '/api/v1/showtimes';
+const showPath = (id) => `${PATH}/${id}`;
+const statusPath = (id) => `${PATH}/${id}/status`;
+const FUTURE_START = '2099-01-05T03:00:00.000Z';
+const FUTURE_END = '2099-01-05T05:00:00.000Z';
+const FUTURE_BLOCKED = '2099-01-05T05:15:00.000Z';
+
+let db;
+let trx;
+let home;
+let other;
+let homeRoom;
+let secondHomeRoom;
+let otherRoom;
+let movie;
+let shortMovie;
+let adminUser;
+let managerUser;
+let staffUser;
+let customerUser;
+let guest;
+let admin;
+let manager;
+let staff;
+let customer;
+
+function signedClient(role, cinemaId, userId) {
+  const client = request(catalogApp(trx, role, cinemaId, userId));
+  return ['get', 'post', 'patch', 'delete'].reduce((acc, method) => {
+    acc[method] = (url) => client[method](url).set('Authorization', 'Bearer test-token');
+    return acc;
+  }, {});
+}
+
+function expectError(response, status, code) {
+  expect(response.status).toBe(status);
+  expect(response.body.error).toMatchObject({
+    code,
+    message: expect.any(String),
+    details: expect.any(Array),
+    requestId: expect.any(String),
+  });
+  expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
+}
+
+async function insertUser(role, cinemaId = null) {
+  const [user] = await trx('users')
+    .insert({
+      email: `${role}-${randomUUID()}@example.test`,
+      password_hash: 'fixture-password-hash',
+      full_name: `Người dùng ${role}`,
+      role,
+      cinema_id: cinemaId,
+    })
+    .returning('id');
+  return user;
+}
+
+async function insertPriceRules(
+  cinemaId,
+  format = '2D',
+  prices = { standard: 75000, vip: 105000, couple: 170000 },
+) {
+  const rows = [];
+  for (const dayType of ['weekday', 'weekend']) {
+    for (const [seatType, price] of Object.entries(prices)) {
+      rows.push({
+        cinema_id: cinemaId,
+        format,
+        seat_type: seatType,
+        day_type: dayType,
+        price,
+      });
+    }
+  }
+  await trx('price_rules').insert(rows);
+}
+
+async function isolatePriceRules() {
+  await trx.raw(
+    'CREATE TEMP TABLE price_rules (LIKE price_rules INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP',
+  );
+}
+
+async function insertShowtime({
+  movieId = movie.id,
+  roomId = homeRoom.id,
+  startsAt = FUTURE_START,
+  durationMinutes = 120,
+  format = '2D',
+  languageMode = 'subtitled',
+  status = 'draft',
+  createdBy = managerUser.id,
+} = {}) {
+  const startMs = Date.parse(startsAt);
+  const endsAt = new Date(startMs + durationMinutes * 60_000).toISOString();
+  const blockedUntil = new Date(startMs + (durationMinutes + 15) * 60_000).toISOString();
+  const [row] = await trx('showtimes')
+    .insert({
+      movie_id: movieId,
+      room_id: roomId,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      blocked_until: blockedUntil,
+      format,
+      language_mode: languageMode,
+      status,
+      created_by: createdBy,
+    })
+    .returning('id');
+  return {
+    id: row.id,
+    movieId,
+    roomId,
+    startsAt,
+    endsAt,
+    blockedUntil,
+    format,
+    languageMode,
+    status,
+  };
+}
+
+async function isolateTickets() {
+  await trx.raw(`
+    CREATE TEMP TABLE tickets (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      showtime_id uuid NOT NULL,
+      status text NOT NULL
+    ) ON COMMIT DROP
+  `);
+}
+
+beforeAll(() => {
+  db = createCatalogTestDb();
+});
+
+beforeEach(async () => {
+  trx = await db.transaction();
+  [home, other] = await trx('cinemas')
+    .insert([{ name: `Rạp Nhà ${randomUUID()}` }, { name: `Rạp Khác ${randomUUID()}` }])
+    .returning(['id', 'name']);
+  [homeRoom, secondHomeRoom, otherRoom] = await trx('rooms')
+    .insert([
+      { cinema_id: home.id, name: 'Phòng 1' },
+      { cinema_id: home.id, name: 'Phòng 2' },
+      { cinema_id: other.id, name: 'Phòng Khác' },
+    ])
+    .returning(['id', 'cinema_id', 'name']);
+  [movie, shortMovie] = await trx('movies')
+    .insert([
+      {
+        title: `Phim Chính ${randomUUID()}`,
+        title_search: 'phim chinh',
+        duration_minutes: 120,
+        age_rating: 'P',
+        status: 'now_showing',
+      },
+      {
+        title: `Phim Ngắn ${randomUUID()}`,
+        title_search: 'phim ngan',
+        duration_minutes: 90,
+        age_rating: 'P',
+        status: 'now_showing',
+      },
+    ])
+    .returning(['id', 'title', 'duration_minutes']);
+
+  adminUser = await insertUser('admin', null);
+  managerUser = await insertUser('manager', home.id);
+  staffUser = await insertUser('staff', home.id);
+  customerUser = await insertUser('customer', null);
+
+  await insertPriceRules(home.id, '2D');
+  await insertPriceRules(other.id, '2D');
+
+  guest = request(catalogApp(trx));
+  admin = signedClient('admin', null, adminUser.id);
+  manager = signedClient('manager', home.id, managerUser.id);
+  staff = signedClient('staff', home.id, staffUser.id);
+  customer = signedClient('customer', null, customerUser.id);
+});
+
+afterEach(async () => {
+  await trx?.rollback();
+});
+
+afterAll(async () => {
+  await db?.destroy();
+});
+
+describe('POST /showtimes', () => {
+  it('creates a draft showtime with calculated endsAt, real created_by and clean DTO', async () => {
+    const res = await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: homeRoom.id,
+        startsAt: FUTURE_START,
+        format: '2D',
+        languageMode: 'subtitled',
+      })
+      .expect(201);
+
+    expect(res.headers.location).toBe(showPath(res.body.data.id));
+    expect(res.body.data).toEqual({
+      id: expect.any(String),
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      cinemaId: home.id,
+      startsAt: FUTURE_START,
+      endsAt: FUTURE_END,
+      format: '2D',
+      languageMode: 'subtitled',
+      status: 'draft',
+      movie: { id: movie.id, title: movie.title },
+      cinema: { id: home.id, name: home.name },
+      room: { id: homeRoom.id, name: homeRoom.name },
+      minPrice: 75000,
+    });
+    expect(res.body.data).not.toHaveProperty('blockedUntil');
+    expect(res.body.data).not.toHaveProperty('createdBy');
+
+    const stored = await trx('showtimes').where({ id: res.body.data.id }).first();
+    expect(stored.createdBy).toBe(managerUser.id);
+    expect(new Date(stored.blockedUntil).toISOString()).toBe(FUTURE_BLOCKED);
+  });
+
+  it('rejects overlap including 15-minute cleanup, allows exact boundary, cancelled and other room', async () => {
+    await insertShowtime({ status: 'draft', startsAt: FUTURE_START });
+
+    // Inside 15-minute cleanup window (14 min after endsAt)
+    const insideCleanup = await manager.post(PATH).send({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      startsAt: '2099-01-05T05:14:00.000Z',
+      format: '2D',
+      languageMode: 'subtitled',
+    });
+    expectError(insideCleanup, 409, 'SHOWTIME_OVERLAP');
+
+    // Exact cleanup boundary (startsAt === prev.blockedUntil)
+    await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: homeRoom.id,
+        startsAt: FUTURE_BLOCKED,
+        format: '2D',
+        languageMode: 'dubbed',
+      })
+      .expect(201);
+
+    // Different room at the same time
+    await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: secondHomeRoom.id,
+        startsAt: FUTURE_START,
+        format: '2D',
+        languageMode: 'subtitled',
+      })
+      .expect(201);
+
+    // Overlapping a cancelled showtime is allowed
+    const cancelledStart = '2099-01-06T03:00:00.000Z';
+    await insertShowtime({ status: 'cancelled', startsAt: cancelledStart });
+    await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: homeRoom.id,
+        startsAt: cancelledStart,
+        format: '2D',
+        languageMode: 'subtitled',
+      })
+      .expect(201);
+  });
+
+  it('enforces auth, cinema scope, existence and payload validation', async () => {
+    const valid = {
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      startsAt: FUTURE_START,
+      format: '2D',
+      languageMode: 'subtitled',
+    };
+    expectError(await guest.post(PATH).send(valid), 401, 'UNAUTHENTICATED');
+    expectError(await staff.post(PATH).send(valid), 403, 'FORBIDDEN');
+    expectError(await customer.post(PATH).send(valid), 403, 'FORBIDDEN');
+
+    expectError(
+      await manager.post(PATH).send({ ...valid, roomId: otherRoom.id }),
+      404,
+      'NOT_FOUND',
+    );
+    await admin
+      .post(PATH)
+      .send({ ...valid, roomId: otherRoom.id })
+      .expect(201);
+
+    const missingMovie = await admin.post(PATH).send({ ...valid, movieId: randomUUID() });
+    expectError(missingMovie, 422, 'VALIDATION_ERROR');
+    expect(missingMovie.body.error.details).toMatchObject([{ field: 'movieId' }]);
+    expectError(await admin.post(PATH).send({ ...valid, roomId: randomUUID() }), 404, 'NOT_FOUND');
+    expectError(await admin.post(PATH).send({ ...valid, format: '4DX' }), 422, 'VALIDATION_ERROR');
+    expectError(
+      await admin.post(PATH).send({ ...valid, startsAt: 'not-a-date' }),
+      422,
+      'VALIDATION_ERROR',
+    );
+  });
+
+  it('rejects startsAt late in 9999 pushing endsAt to UTC year 10000 and allows valid boundary', async () => {
+    const overflow = await manager.post(PATH).send({
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      startsAt: '9999-12-31T22:30:00.000Z',
+      format: '2D',
+      languageMode: 'subtitled',
+    });
+    expectError(overflow, 422, 'VALIDATION_ERROR');
+    expect(overflow.body.error.details).toMatchObject([{ field: 'startsAt' }]);
+    expect(await trx('showtimes').where({ room_id: homeRoom.id })).toHaveLength(0);
+
+    const nearBoundary = await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: homeRoom.id,
+        startsAt: '9999-12-31T21:44:00.000Z',
+        format: '2D',
+        languageMode: 'subtitled',
+      })
+      .expect(201);
+    expect(nearBoundary.body.data.endsAt).toBe('9999-12-31T23:44:00.000Z');
+  });
+});
+
+describe('GET /showtimes/:id', () => {
+  it('returns detail DTO with movie, cinema, room, minPrice and hides internal columns', async () => {
+    const show = await insertShowtime({ status: 'on_sale' });
+    const res = await guest.get(showPath(show.id)).expect(200);
+    expect(res.body.data).toEqual({
+      id: show.id,
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      cinemaId: home.id,
+      startsAt: FUTURE_START,
+      endsAt: FUTURE_END,
+      format: '2D',
+      languageMode: 'subtitled',
+      status: 'on_sale',
+      movie: { id: movie.id, title: movie.title },
+      cinema: { id: home.id, name: home.name },
+      room: { id: homeRoom.id, name: homeRoom.name },
+      minPrice: 75000,
+    });
+    expect(res.body.data).not.toHaveProperty('blockedUntil');
+    expect(res.body.data).not.toHaveProperty('createdBy');
+  });
+
+  it('returns nullable minPrice on draft when price rules are absent', async () => {
+    await isolatePriceRules();
+    const draft = await insertShowtime({ status: 'draft' });
+    const res = await manager.get(showPath(draft.id)).expect(200);
+    expect(res.body.data.minPrice).toBeNull();
+  });
+
+  it('computes minPrice from seat types actually present in the room on create, open and detail', async () => {
+    await trx('seats').insert([
+      { room_id: homeRoom.id, row_label: 'A', seat_number: 1, type: 'vip', col_span: 1 },
+      { room_id: homeRoom.id, row_label: 'A', seat_number: 2, type: 'vip', col_span: 1 },
+    ]);
+
+    const created = await manager
+      .post(PATH)
+      .send({
+        movieId: movie.id,
+        roomId: homeRoom.id,
+        startsAt: FUTURE_START,
+        format: '2D',
+        languageMode: 'subtitled',
+      })
+      .expect(201);
+    expect(created.body.data.minPrice).toBe(105000);
+
+    const opened = await manager
+      .patch(statusPath(created.body.data.id))
+      .send({ status: 'on_sale' })
+      .expect(200);
+    expect(opened.body.data.minPrice).toBe(105000);
+
+    const detail = await guest.get(showPath(created.body.data.id)).expect(200);
+    expect(detail.body.data.minPrice).toBe(105000);
+  });
+
+  it('enforces role visibility, effective status as of now and cinema scope', async () => {
+    const draft = await insertShowtime({ status: 'draft', startsAt: '2099-01-05T03:00:00.000Z' });
+    const otherOnSale = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-01-05T03:00:00.000Z',
+    });
+    const ongoing = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+      durationMinutes: 120,
+    });
+    const finished = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 180 * 60_000).toISOString(),
+      durationMinutes: 120,
+    });
+
+    // Draft hidden from guest, customer and staff; visible to manager and admin
+    expectError(await guest.get(showPath(draft.id)), 404, 'NOT_FOUND');
+    expectError(await customer.get(showPath(draft.id)), 404, 'NOT_FOUND');
+    expectError(await staff.get(showPath(draft.id)), 404, 'NOT_FOUND');
+    await manager.get(showPath(draft.id)).expect(200);
+    await admin.get(showPath(draft.id)).expect(200);
+
+    // Effective started/completed hidden from public & staff, computed for manager & admin
+    expectError(await guest.get(showPath(ongoing.id)), 404, 'NOT_FOUND');
+    expectError(await staff.get(showPath(ongoing.id)), 404, 'NOT_FOUND');
+    expectError(await customer.get(showPath(finished.id)), 404, 'NOT_FOUND');
+    expect((await manager.get(showPath(ongoing.id)).expect(200)).body.data.status).toBe('started');
+    expect((await admin.get(showPath(finished.id)).expect(200)).body.data.status).toBe('completed');
+
+    // Cross-cinema 404 for manager and staff even when on_sale
+    expectError(await manager.get(showPath(otherOnSale.id)), 404, 'NOT_FOUND');
+    expectError(await staff.get(showPath(otherOnSale.id)), 404, 'NOT_FOUND');
+    await guest.get(showPath(otherOnSale.id)).expect(200);
+    await admin.get(showPath(otherOnSale.id)).expect(200);
+    expectError(await guest.get(showPath('bad-id')), 422, 'VALIDATION_ERROR');
+  });
+});
+
+describe('GET /showtimes', () => {
+  it('filters effective status before pagination, sorts by startsAt and enforces scopes', async () => {
+    const draft = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'draft',
+      startsAt: '2099-01-05T03:00:00.000Z',
+    });
+    const ongoing = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    });
+    const saleEarly = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-02-01T03:00:00.000Z',
+    });
+    const saleLate = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-02-01T06:00:00.000Z',
+    });
+    const otherSale = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-02-01T09:00:00.000Z',
+    });
+
+    // Manager scoped to home: 4 showtimes total, only 2 effective on_sale
+    const page1 = await manager
+      .get(PATH)
+      .query({ status: 'on_sale', pageSize: 1, page: 1 })
+      .expect(200);
+    expect(page1.body.meta).toEqual({ page: 1, pageSize: 1, total: 2, totalPages: 2 });
+    expect(page1.body.data.map((s) => s.id)).toEqual([saleEarly.id]);
+
+    const page2 = await manager
+      .get(PATH)
+      .query({ status: 'on_sale', pageSize: 1, page: 2 })
+      .expect(200);
+    expect(page2.body.data.map((s) => s.id)).toEqual([saleLate.id]);
+
+    const desc = await manager
+      .get(PATH)
+      .query({ status: 'on_sale', sort: 'startsAt:desc' })
+      .expect(200);
+    expect(desc.body.data.map((s) => s.id)).toEqual([saleLate.id, saleEarly.id]);
+
+    const startedList = await manager.get(PATH).query({ status: 'started' }).expect(200);
+    expect(startedList.body.meta.total).toBe(1);
+    expect(startedList.body.data[0]).toMatchObject({ id: ongoing.id, status: 'started' });
+
+    // Staff sees only effective on_sale in own cinema
+    const staffList = await staff.get(PATH).expect(200);
+    expect(staffList.body.data.map((s) => s.id)).toEqual([saleEarly.id, saleLate.id]);
+
+    // Guest and customer see effective on_sale across cinemas, never draft/started
+    for (const client of [guest, customer]) {
+      const list = await client
+        .get(PATH)
+        .query({ sort: 'startsAt:desc', pageSize: 100 })
+        .expect(200);
+      const ids = list.body.data.map((s) => s.id);
+      expect(ids).toEqual(expect.arrayContaining([saleEarly.id, saleLate.id, otherSale.id]));
+      expect(ids).not.toContain(draft.id);
+      expect(ids).not.toContain(ongoing.id);
+      expect(list.body.data.every((s) => s.status === 'on_sale')).toBe(true);
+    }
+
+    // Status query param forbidden for guest, customer and staff
+    expectError(await guest.get(PATH).query({ status: 'draft' }), 403, 'FORBIDDEN');
+    expectError(await customer.get(PATH).query({ status: 'on_sale' }), 403, 'FORBIDDEN');
+    expectError(await staff.get(PATH).query({ status: 'on_sale' }), 403, 'FORBIDDEN');
+
+    // Admin can list across cinemas with status filter
+    const adminDrafts = await admin
+      .get(PATH)
+      .query({ status: 'draft', sort: 'startsAt:desc', pageSize: 100 })
+      .expect(200);
+    expect(adminDrafts.body.data.map((s) => s.id)).toContain(draft.id);
+    expect(adminDrafts.body.data.every((s) => s.status === 'draft')).toBe(true);
+
+    expectError(await manager.get(PATH).query({ sort: 'status:asc' }), 422, 'VALIDATION_ERROR');
+  });
+});
+
+describe('PATCH /showtimes/:id and DELETE /showtimes/:id', () => {
+  it('updates a draft showtime, recalculates endsAt and rejects cross-cinema reassignment', async () => {
+    await insertPriceRules(home.id, '3D', { standard: 95000, vip: 125000, couple: 195000 });
+    const draft = await insertShowtime({ status: 'draft', startsAt: FUTURE_START });
+    const newStart = '2099-01-05T08:00:00.000Z';
+    const updated = await manager
+      .patch(showPath(draft.id))
+      .send({
+        movieId: shortMovie.id,
+        roomId: secondHomeRoom.id,
+        startsAt: newStart,
+        format: '3D',
+        languageMode: 'dubbed',
+      })
+      .expect(200);
+
+    expect(updated.body.data).toEqual({
+      id: draft.id,
+      movieId: shortMovie.id,
+      roomId: secondHomeRoom.id,
+      cinemaId: home.id,
+      startsAt: newStart,
+      endsAt: '2099-01-05T09:30:00.000Z',
+      format: '3D',
+      languageMode: 'dubbed',
+      status: 'draft',
+      movie: { id: shortMovie.id, title: shortMovie.title },
+      cinema: { id: home.id, name: home.name },
+      room: { id: secondHomeRoom.id, name: secondHomeRoom.name },
+      minPrice: 95000,
+    });
+    expect(updated.body.data).not.toHaveProperty('blockedUntil');
+    expect(updated.body.data).not.toHaveProperty('createdBy');
+
+    // Manager cannot reassign own draft to another cinema's room; missing room returns 404
+    expectError(
+      await manager.patch(showPath(draft.id)).send({ roomId: otherRoom.id }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(
+      await admin.patch(showPath(draft.id)).send({ roomId: randomUUID() }),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
+  it('rejects PATCH startsAt pushing endsAt to UTC year 10000 and allows valid near boundary', async () => {
+    const draft = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'draft',
+      startsAt: FUTURE_START,
+    });
+    const overflow = await manager
+      .patch(showPath(draft.id))
+      .send({ startsAt: '9999-12-31T22:30:00.000Z' });
+    expectError(overflow, 422, 'VALIDATION_ERROR');
+    expect(overflow.body.error.details).toMatchObject([{ field: 'startsAt' }]);
+    const unchanged = await trx('showtimes').where({ id: draft.id }).first();
+    expect(new Date(unchanged.startsAt).toISOString()).toBe(FUTURE_START);
+
+    const updated = await manager
+      .patch(showPath(draft.id))
+      .send({ startsAt: '9999-12-31T21:44:00.000Z' })
+      .expect(200);
+    expect(updated.body.data.endsAt).toBe('9999-12-31T23:44:00.000Z');
+  });
+
+  it('blocks update on overlap and blocks edit/remove on non-draft showtimes', async () => {
+    const blocker = await insertShowtime({ status: 'draft', startsAt: '2099-01-05T03:00:00.000Z' });
+    const draft = await insertShowtime({ status: 'draft', startsAt: '2099-01-05T07:00:00.000Z' });
+    expectError(
+      await manager.patch(showPath(draft.id)).send({ startsAt: '2099-01-05T05:10:00.000Z' }),
+      409,
+      'SHOWTIME_OVERLAP',
+    );
+
+    const onSale = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-01-05T03:00:00.000Z',
+    });
+    const cancelled = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'cancelled',
+      startsAt: '2099-01-05T07:00:00.000Z',
+    });
+
+    for (const locked of [onSale, cancelled]) {
+      expectError(
+        await manager.patch(showPath(locked.id)).send({ languageMode: 'dubbed' }),
+        409,
+        'INVALID_STATE',
+      );
+      expectError(await manager.delete(showPath(locked.id)), 409, 'INVALID_STATE');
+    }
+
+    // Draft can be deleted cleanly
+    await manager.delete(showPath(blocker.id)).expect(204, '');
+    expect(await trx('showtimes').where({ id: blocker.id })).toHaveLength(0);
+  });
+
+  it('enforces auth and cinema scope on PATCH and DELETE', async () => {
+    const otherDraft = await insertShowtime({ roomId: otherRoom.id, status: 'draft' });
+    expectError(
+      await guest.patch(showPath(otherDraft.id)).send({ format: '3D' }),
+      401,
+      'UNAUTHENTICATED',
+    );
+    expectError(await guest.delete(showPath(otherDraft.id)), 401, 'UNAUTHENTICATED');
+    expectError(
+      await staff.patch(showPath(otherDraft.id)).send({ format: '3D' }),
+      403,
+      'FORBIDDEN',
+    );
+    expectError(await customer.delete(showPath(otherDraft.id)), 403, 'FORBIDDEN');
+    expectError(
+      await manager.patch(showPath(otherDraft.id)).send({ format: '3D' }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(await manager.delete(showPath(otherDraft.id)), 404, 'NOT_FOUND');
+    await admin.delete(showPath(otherDraft.id)).expect(204, '');
+  });
+});
+
+describe('PATCH /showtimes/:id/status', () => {
+  it('opens draft for sale only when prices exist and startsAt is in the future', async () => {
+    const pastDraft = await insertShowtime({
+      status: 'draft',
+      startsAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+    });
+    expectError(
+      await manager.patch(statusPath(pastDraft.id)).send({ status: 'on_sale' }),
+      409,
+      'INVALID_STATE',
+    );
+
+    const futureDraft = await insertShowtime({ status: 'draft', startsAt: FUTURE_START });
+    await isolatePriceRules();
+    expectError(
+      await manager.patch(statusPath(futureDraft.id)).send({ status: 'on_sale' }),
+      409,
+      'INVALID_STATE',
+    );
+
+    await insertPriceRules(home.id, '2D');
+    const opened = await manager
+      .patch(statusPath(futureDraft.id))
+      .send({ status: 'on_sale' })
+      .expect(200);
+    expect(opened.body.data.status).toBe('on_sale');
+  });
+
+  it.each(['valid', 'checked_in'])(
+    'blocks cancelling a showtime with a %s ticket without mutating ticket or show',
+    async (ticketStatus) => {
+      await isolateTickets();
+      const show = await insertShowtime({ status: 'on_sale', startsAt: FUTURE_START });
+      const [ticket] = await trx('tickets')
+        .insert({ showtime_id: show.id, status: ticketStatus })
+        .returning('*');
+
+      expectError(
+        await manager.patch(statusPath(show.id)).send({ status: 'cancelled' }),
+        409,
+        'INVALID_STATE',
+      );
+      expectError(
+        await admin.patch(statusPath(show.id)).send({ status: 'cancelled' }),
+        409,
+        'INVALID_STATE',
+      );
+      expect((await trx('showtimes').where({ id: show.id }).first()).status).toBe('on_sale');
+      expect(await trx('tickets').where({ id: ticket.id }).first()).toEqual(ticket);
+    },
+  );
+
+  it('allows cancelling draft or on_sale without active tickets and rejects invalid transitions', async () => {
+    const draft = await insertShowtime({ status: 'draft', startsAt: '2099-01-05T03:00:00.000Z' });
+    const cancelledDraft = await manager
+      .patch(statusPath(draft.id))
+      .send({ status: 'cancelled' })
+      .expect(200);
+    expect(cancelledDraft.body.data.status).toBe('cancelled');
+
+    // Cannot reopen cancelled
+    expectError(
+      await manager.patch(statusPath(draft.id)).send({ status: 'on_sale' }),
+      409,
+      'INVALID_STATE',
+    );
+
+    // on_sale with only cancelled ticket can be cancelled
+    await isolateTickets();
+    const onSale = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-01-05T03:00:00.000Z',
+    });
+    await trx('tickets').insert({ showtime_id: onSale.id, status: 'cancelled' });
+    const cancelledSale = await manager
+      .patch(statusPath(onSale.id))
+      .send({ status: 'cancelled' })
+      .expect(200);
+    expect(cancelledSale.body.data.status).toBe('cancelled');
+
+    // Effective started cannot be cancelled
+    const started = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    });
+    expectError(
+      await manager.patch(statusPath(started.id)).send({ status: 'cancelled' }),
+      409,
+      'INVALID_STATE',
+    );
+
+    // Invalid target status, scope and auth
+    expectError(
+      await manager.patch(statusPath(onSale.id)).send({ status: 'started' }),
+      422,
+      'VALIDATION_ERROR',
+    );
+    const otherShow = await insertShowtime({ roomId: otherRoom.id, status: 'draft' });
+    expectError(
+      await manager.patch(statusPath(otherShow.id)).send({ status: 'cancelled' }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(
+      await staff.patch(statusPath(onSale.id)).send({ status: 'cancelled' }),
+      403,
+      'FORBIDDEN',
+    );
+  });
+});
+
+describe('syncShowtimeStatuses and getShowtimeForSale', () => {
+  it('syncShowtimeStatuses transitions due on_sale and started rows in isolated temp fixture', async () => {
+    await trx.raw(
+      'CREATE TEMP TABLE showtimes (LIKE showtimes INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP',
+    );
+    const pastDraft = await insertShowtime({
+      status: 'draft',
+      startsAt: new Date(Date.now() - 200 * 60_000).toISOString(),
+    });
+    const pastCancelled = await insertShowtime({
+      status: 'cancelled',
+      startsAt: new Date(Date.now() - 200 * 60_000).toISOString(),
+    });
+    const futureSale = await insertShowtime({
+      status: 'on_sale',
+      startsAt: FUTURE_START,
+    });
+    const runningSale = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    });
+    const endedSale = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 180 * 60_000).toISOString(),
+    });
+    const endedStarted = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'started',
+      startsAt: new Date(Date.now() - 180 * 60_000).toISOString(),
+    });
+
+    await syncShowtimeStatuses(trx);
+
+    const rows = await trx('showtimes').select('id', 'status');
+    const byId = new Map(rows.map((r) => [r.id, r.status]));
+    expect(byId.get(pastDraft.id)).toBe('draft');
+    expect(byId.get(pastCancelled.id)).toBe('cancelled');
+    expect(byId.get(futureSale.id)).toBe('on_sale');
+    expect(byId.get(runningSale.id)).toBe('started');
+    expect(byId.get(endedSale.id)).toBe('completed');
+    expect(byId.get(endedStarted.id)).toBe('completed');
+  });
+
+  it('getShowtimeForSale handles missing, draft, expired and on_sale with room', async () => {
+    const deps = { repository: createShowtimeRepository(trx), AppError: TestAppError };
+    const draft = await insertShowtime({ status: 'draft', startsAt: FUTURE_START });
+    const expired = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'on_sale',
+      startsAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+    });
+    const sale = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'on_sale',
+      startsAt: FUTURE_START,
+    });
+
+    await expect(getShowtimeForSale(randomUUID(), deps)).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    await expect(getShowtimeForSale(draft.id, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'INVALID_STATE',
+    });
+    await expect(getShowtimeForSale(expired.id, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'INVALID_STATE',
+    });
+
+    const result = await getShowtimeForSale(sale.id, deps);
+    expect(result).toMatchObject({
+      id: sale.id,
+      cinemaId: other.id,
+      format: '2D',
+      status: 'on_sale',
+      room: { id: otherRoom.id, name: otherRoom.name },
+    });
+  });
+});
