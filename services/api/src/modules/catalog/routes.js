@@ -18,13 +18,20 @@ import { createPriceRuleService } from './price-rule.service.js';
 import { createComboController } from './combo.controller.js';
 import { createComboRepository } from './combo.repository.js';
 import { createComboService } from './combo.service.js';
+import { createShowtimeController } from './showtime.controller.js';
+import { createShowtimeRepository } from './showtime.repository.js';
+import { createShowtimeService } from './showtime.service.js';
 import {
   createGenreSchema,
   createMovieSchema,
+  createShowtimeSchema,
   genreListQuerySchema,
   movieListQuerySchema,
+  showtimeListQuerySchema,
+  showtimeStatusPatchSchema,
   updateGenreSchema,
   updateMovieSchema,
+  updateShowtimeSchema,
   cinemaIdParamsSchema,
   cinemaListQuerySchema,
   createCinemaSchema,
@@ -61,8 +68,19 @@ export function createCatalogRouter({
     AppError,
   );
   const combo = createComboController(createComboService(createComboRepository(db), AppError));
+  const showtime = createShowtimeController(
+    createShowtimeService(createShowtimeRepository(db), AppError),
+    AppError,
+  );
   const admin = [authenticate, authorize('admin')];
-  const readRooms = [authenticate, authorize('manager', 'admin'), scopeToCinema];
+  const managerAdmin = [authenticate, authorize('manager', 'admin'), scopeToCinema];
+  const optionalShowtimeAuth = [
+    (req, res, next) => (req.headers.authorization ? authenticate(req, res, next) : next()),
+    (req, res, next) =>
+      ['staff', 'manager', 'admin'].includes(req.user?.role)
+        ? scopeToCinema(req, res, next)
+        : next(),
+  ];
   const byId = validate(z.object({ params: idParamsSchema }));
 
   router.get('/cinemas', validate(z.object({ query: cinemaListQuerySchema })), cinema.list);
@@ -78,7 +96,7 @@ export function createCatalogRouter({
 
   router.get(
     '/cinemas/:cinemaId/rooms',
-    readRooms,
+    managerAdmin,
     validate(z.object({ params: cinemaIdParamsSchema, query: roomListQuerySchema })),
     room.list,
   );
@@ -88,7 +106,7 @@ export function createCatalogRouter({
     validate(z.object({ params: cinemaIdParamsSchema, body: createRoomSchema })),
     room.create,
   );
-  router.get('/rooms/:id', readRooms, byId, room.get);
+  router.get('/rooms/:id', managerAdmin, byId, room.get);
   router.patch(
     '/rooms/:id',
     admin,
@@ -155,6 +173,33 @@ export function createCatalogRouter({
     combo.update,
   );
   router.delete('/combos/:id', admin, byId, combo.remove);
+
+  router.get(
+    '/showtimes',
+    optionalShowtimeAuth,
+    validate(z.object({ query: showtimeListQuerySchema })),
+    showtime.list,
+  );
+  router.get('/showtimes/:id', optionalShowtimeAuth, byId, showtime.get);
+  router.post(
+    '/showtimes',
+    managerAdmin,
+    validate(z.object({ body: createShowtimeSchema })),
+    showtime.create,
+  );
+  router.patch(
+    '/showtimes/:id',
+    managerAdmin,
+    validate(z.object({ params: idParamsSchema, body: updateShowtimeSchema })),
+    showtime.update,
+  );
+  router.patch(
+    '/showtimes/:id/status',
+    managerAdmin,
+    validate(z.object({ params: idParamsSchema, body: showtimeStatusPatchSchema })),
+    showtime.changeStatus,
+  );
+  router.delete('/showtimes/:id', managerAdmin, byId, showtime.remove);
 
   return router;
 }
