@@ -675,4 +675,33 @@ describe('BookingProvider & useBooking', () => {
     expect(result.current.state.selectedSeatIds).toEqual(['A1']);
     expect(result.current.state.guestToken).toBe('guest-stay');
   });
+
+  it('24. changing showtimeId prop from s1 to undefined preserves showtimeId and selected seats', () => {
+    const deps = createDeps({ initialToken: 'guest-stay' });
+    let currentShowtimeId = 's1';
+    const { result, rerender } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          showtimeId={currentShowtimeId}
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.selectSeats(['A1', 'A2']);
+    });
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1', 'A2']);
+
+    currentShowtimeId = undefined;
+    rerender();
+
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1', 'A2']);
+  });
 });
