@@ -18,7 +18,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 1.6 | helmet, CORS, kiểm tra Origin, rate limit đăng nhập | 1 | BE | 1 | 2 | | Chưa làm |
 | 2.1 | Schema, migration, seed danh mục (cinemas, rooms, seats, genres, movies, showtimes, price_rules, combos) | 2 | BE | 2 | 1 | Duy Anh | Đang làm |
 | 2.2 | CRUD cụm rạp, phòng chiếu, sơ đồ ghế | 2 | BE | 3 | 1 | Duy Anh | Đang làm |
-| 2.3 | CRUD phim, thể loại | 2 | BE | 2 | 1 | | Chưa làm |
+| 2.3 | CRUD phim, thể loại | 2 | BE | 2 | 1 | Duy Anh | Đang làm |
 | 2.4 | CRUD suất chiếu, vòng đời trạng thái, chống trùng lịch phòng | 2 | BE | 3 | 2 | | Chưa làm |
 | 2.5 | Bảng giá và combo | 2 | BE | 1 | 2 | | Chưa làm |
 | 2.6 | API tìm kiếm, autocomplete, lọc suất chiếu, phân trang | 2 | BE | 3 | 2 | | Chưa làm |

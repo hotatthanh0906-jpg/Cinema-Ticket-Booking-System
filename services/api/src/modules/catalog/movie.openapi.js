@@ -1,0 +1,103 @@
+import { z } from 'zod';
+import { authErrors, failure, invalid, json, paginationMeta } from './openapi.js';
+import {
+  createMovieSchema,
+  idParamsSchema,
+  movieListQuerySchema,
+  movieSchema,
+  updateMovieSchema,
+} from './schema.js';
+
+const item = z.object({ data: movieSchema });
+const list = z.object({ data: z.array(movieSchema), meta: paginationMeta });
+const missing = failure('Không tìm thấy phim (NOT_FOUND).');
+const invalidMovie = failure(
+  'Dữ liệu không hợp lệ hoặc thể loại không tồn tại (VALIDATION_ERROR).',
+);
+
+export function registerMoviePaths(registry) {
+  const path = '/api/v1/movies';
+  const byId = `${path}/{id}`;
+  const security = [{ bearerAuth: [] }];
+  registry.registerPath({
+    method: 'get',
+    path,
+    security: [],
+    operationId: 'listMovies',
+    summary: 'Tìm và lọc phim',
+    description:
+      'Tìm theo tên không phân biệt dấu. Mặc định lấy mọi trạng thái, ngày khởi chiếu mới nhất trước.',
+    request: { query: movieListQuerySchema },
+    responses: {
+      200: {
+        description: 'Danh sách phim kèm đầy đủ thể loại, có phân trang.',
+        content: json(list),
+      },
+      422: invalid,
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: byId,
+    security: [],
+    operationId: 'getMovie',
+    summary: 'Xem chi tiết phim',
+    request: { params: idParamsSchema },
+    responses: {
+      200: { description: 'Thông tin phim và các thể loại.', content: json(item) },
+      404: missing,
+      422: invalid,
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path,
+    security,
+    operationId: 'createMovie',
+    summary: 'Tạo phim kèm thể loại',
+    request: { body: { required: true, content: json(createMovieSchema) } },
+    responses: {
+      201: {
+        description: 'Đã tạo phim và liên kết thể loại.',
+        content: json(item),
+        headers: {
+          Location: { description: 'Đường dẫn phim vừa tạo.', schema: { type: 'string' } },
+        },
+      },
+      ...authErrors,
+      422: invalidMovie,
+    },
+  });
+  registry.registerPath({
+    method: 'patch',
+    path: byId,
+    security,
+    operationId: 'updateMovie',
+    summary: 'Cập nhật phim và thể loại',
+    description:
+      'Bỏ qua trường để giữ nguyên. Gửi null để xóa thông tin tùy chọn. genreIds thay toàn bộ danh sách.',
+    request: { params: idParamsSchema, body: { required: true, content: json(updateMovieSchema) } },
+    responses: {
+      200: { description: 'Phim sau khi cập nhật.', content: json(item) },
+      ...authErrors,
+      404: missing,
+      422: invalidMovie,
+      409: failure('Không thể đổi thời lượng phim đã có suất chiếu (INVALID_STATE).'),
+    },
+  });
+  registry.registerPath({
+    method: 'delete',
+    path: byId,
+    security,
+    operationId: 'deleteMovie',
+    summary: 'Xóa phim chưa có suất chiếu',
+    request: { params: idParamsSchema },
+    responses: {
+      204: { description: 'Đã xóa phim và các liên kết thể loại.' },
+      ...authErrors,
+      404: missing,
+      422: invalid,
+      409: failure('Không thể xóa phim đã có suất chiếu (INVALID_STATE).'),
+    },
+  });
+}

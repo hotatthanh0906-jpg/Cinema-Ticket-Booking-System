@@ -49,7 +49,7 @@ Khi chạy lại, seed đối chiếu phòng và giờ bắt đầu, giữ ID, b
 
 ## Phạm vi API
 
-Task 2.2 triển khai router cho cụm rạp, phòng và sơ đồ ghế. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
+Task 2.2 triển khai router cho cụm rạp, phòng và sơ đồ ghế. Task 2.3 bổ sung phim và thể loại. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
 
 | Chức năng | Đường dẫn chính |
 | --- | --- |
@@ -118,13 +118,69 @@ API trả `409 INVALID_STATE` trong hai trường hợp sau.
 - Phòng có suất `on_sale` hoặc có vé `valid`, `checked_in` ở bất kỳ suất nào.
 - Sơ đồ xóa hoặc đổi loại, độ rộng của ghế vẫn được `seat_holds`, `booking_seats` hoặc `tickets` tham chiếu. Vé đã hủy vẫn bảo vệ ghế liên kết nhưng cho phép sửa vị trí khác.
 
+## Phim
+
+Ai cũng có thể xem phim và thể loại. Các thao tác ghi cần quyền admin. Thiếu xác thực trả 401, sai quyền trả 403.
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /movies` | Công khai | 200, danh sách trong `data` và thông tin phân trang trong `meta` |
+| `GET /movies/:id` | Công khai | 200, phim kèm toàn bộ thể loại |
+| `POST /movies` | Admin | 201, phim mới và header `Location` |
+| `PATCH /movies/:id` | Admin | 200, phim sau khi cập nhật |
+| `DELETE /movies/:id` | Admin | 204, không có nội dung |
+
+Ví dụ `GET /api/v1/movies?q=dem%20trang&status=now_showing&sort=title:asc&page=1&pageSize=20` tìm cả “Đêm Trắng”. Có thể thêm `genreId` để lọc theo một thể loại. Mỗi phim vẫn trả đủ `genres` gồm các cặp `id`, `name`. Cột `title_search` chỉ dùng nội bộ.
+
+- `q` bỏ dấu, không phân biệt hoa thường và gộp khoảng trắng. Ký tự `%` và `_` được tìm theo nghĩa đen.
+- Mặc định lấy mọi trạng thái. Có thể lọc `coming_soon`, `now_showing` hoặc `ended`.
+- Sắp xếp theo `title` hoặc `releaseDate` với chiều `asc` hoặc `desc`. Mặc định `releaseDate:desc`, phim chưa có ngày đứng cuối. Nếu bằng nhau, xếp theo ID tăng dần để phân trang ổn định. Trang đầu có số 1, mặc định 20 phim, tối đa 100.
+
+Ví dụ body tạo phim với ID thể loại đã có trong CSDL
+
+```json
+{
+  "title": "Đêm Trắng",
+  "durationMinutes": 105,
+  "ageRating": "T13",
+  "status": "now_showing",
+  "genreIds": ["59df75df-38f5-4841-984d-5ba3303bfc7d"]
+}
+```
+
+Các trường trong ví dụ đều bắt buộc khi tạo. Tên phim có thể trùng. Với PATCH, bỏ qua trường để giữ nguyên hoặc gửi `null` để xóa `originalTitle`, `synopsis`, `releaseDate` (YYYY-MM-DD), `posterUrl` hay `trailerUrl`. Chuỗi trống và PATCH rỗng trả `422 VALIDATION_ERROR`.
+
+### Giao dịch và khóa ngoại
+
+- Gửi `genreIds` để thay toàn bộ danh sách. Phải có ít nhất một UUID, không trùng. ID thể loại không tồn tại trả 422 với vị trí trong `details`, ví dụ `genreIds.1`. ID phim hợp lệ nhưng không tồn tại trả `404 NOT_FOUND`.
+- POST và PATCH ghi phim cùng các liên kết `movie_genres` trong một giao dịch. Nếu ghi liên kết thất bại, PostgreSQL hoàn tác cả thay đổi trên phim. PATCH khóa dòng phim bằng `FOR UPDATE` để hai lần thay thể loại đồng thời không trộn dữ liệu. `FOR KEY SHARE` ngăn xóa các thể loại vừa kiểm tra cho tới khi giao dịch kết thúc.
+- Khi phim đã có bất kỳ suất chiếu nào, kể cả nháp hoặc đã hủy, đổi thời lượng hoặc xóa phim trả `409 INVALID_STATE`. Xóa phim chưa có suất chiếu tự xóa các liên kết qua khóa ngoại. Các thể loại vẫn còn.
+
+## Thể loại
+
+Mỗi thể loại trả về hai trường `id` và `name`.
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /genres` | Công khai | 200, danh sách trong `data` và thông tin phân trang trong `meta` |
+| `POST /genres` | Admin | 201, thể loại mới và header `Location` |
+| `PATCH /genres/:id` | Admin | 200, thể loại đã đổi tên |
+| `DELETE /genres/:id` | Admin | 204, không có nội dung |
+
+`GET /api/v1/genres?page=1&pageSize=20` lấy trang đầu theo tên tăng dần. Mặc định mỗi trang có 20 mục, tối đa 100. Trang vượt quá số trang hiện có trả danh sách rỗng và giữ tổng số thể loại.
+
+Khi tạo hoặc đổi tên, gửi `{ "name": "Khoa học viễn tưởng" }`. Server bỏ khoảng trắng hai đầu và giữ dấu tiếng Việt. Đổi tên giữ nguyên ID và liên kết với phim trong `movie_genres`.
+
+- UUID sai định dạng, tên trống hoặc tham số không hợp lệ trả `422 VALIDATION_ERROR`. ID không tồn tại khi sửa hoặc xóa trả `404 NOT_FOUND`.
+- Tên trùng theo ràng buộc UNIQUE của `genres.name` hoặc xóa thể loại đang liên kết với phim trả `409 INVALID_STATE`. Khóa ngoại bảo vệ liên kết ngay cả khi có yêu cầu đồng thời.
+
 ## Tích hợp với Core
 
 Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
 
 Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
 
-Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js) và [`registerRoomPaths(registry)`](./room.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js) và [`registerMoviePaths(registry)`](./movie.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
 
 ## Kiểm thử
 
@@ -161,4 +217,19 @@ Test HTTP dùng Supertest và PostgreSQL 17. CSDL riêng `cinema_core_test` cầ
 
 ```sh
 npm exec -- vitest run tests/integration/cinema.test.js tests/integration/room.test.js
+```
+
+### Phim và thể loại
+
+Sau khi cài các gói của workspace, chạy unit test từ `services/api`.
+
+```sh
+npm exec -- vitest run tests/unit/genre-schema.test.js tests/unit/genre.service.test.js
+npm exec -- vitest run tests/unit/movie-schema.test.js tests/unit/movie.service.test.js
+```
+
+Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Mỗi test hoàn tác giao dịch riêng. Trong lúc chờ ứng dụng Core, [ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng middleware chung, còn truy vấn dùng Knex và PostgreSQL.
+
+```sh
+npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
 ```

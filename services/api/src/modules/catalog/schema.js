@@ -1,4 +1,17 @@
 import { z } from 'zod';
+import { genreIdSchema } from '../../../../../packages/shared/src/catalog/genre.schema.js';
+import { movieStatusSchema } from '../../../../../packages/shared/src/catalog/movie.schema.js';
+
+export {
+  createGenreSchema,
+  updateGenreSchema,
+  genreSchema,
+} from '../../../../../packages/shared/src/catalog/genre.schema.js';
+export {
+  createMovieSchema,
+  updateMovieSchema,
+  movieSchema,
+} from '../../../../../packages/shared/src/catalog/movie.schema.js';
 
 export {
   createCinemaSchema,
@@ -44,3 +57,26 @@ function listQuery(columns) {
 
 export const cinemaListQuerySchema = listQuery(['name', 'city']);
 export const roomListQuerySchema = listQuery(['name', 'status']);
+
+export const genreListQuerySchema = z.strictObject(pagination, {
+  error: 'Tham số truy vấn không hợp lệ.',
+});
+
+export const movieListQuerySchema = z.strictObject(
+  {
+    ...pagination,
+    q: z
+      .string({ error: 'Từ khóa phải là chuỗi.' })
+      .trim()
+      .min(1, 'Từ khóa không được để trống.')
+      .optional(),
+    genreId: genreIdSchema.optional(),
+    status: movieStatusSchema.optional(),
+    sort: z
+      .enum(['releaseDate:asc', 'releaseDate:desc', 'title:asc', 'title:desc'], {
+        error: 'Chỉ sắp xếp theo ngày khởi chiếu hoặc tên phim với chiều asc hoặc desc.',
+      })
+      .optional(),
+  },
+  { error: 'Tham số truy vấn không hợp lệ.' },
+);

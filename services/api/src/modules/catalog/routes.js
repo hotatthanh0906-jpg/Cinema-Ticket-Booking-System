@@ -6,7 +6,19 @@ import { createCinemaService } from './cinema.service.js';
 import { createRoomController } from './room.controller.js';
 import { createRoomRepository } from './room.repository.js';
 import { createRoomService } from './room.service.js';
+import { createGenreController } from './genre.controller.js';
+import { createGenreRepository } from './genre.repository.js';
+import { createGenreService } from './genre.service.js';
+import { createMovieController } from './movie.controller.js';
+import { createMovieRepository } from './movie.repository.js';
+import { createMovieService } from './movie.service.js';
 import {
+  createGenreSchema,
+  createMovieSchema,
+  genreListQuerySchema,
+  movieListQuerySchema,
+  updateGenreSchema,
+  updateMovieSchema,
   cinemaIdParamsSchema,
   cinemaListQuerySchema,
   createCinemaSchema,
@@ -30,6 +42,8 @@ export function createCatalogRouter({
   const router = Router();
   const cinema = createCinemaController(createCinemaService(createCinemaRepository(db), AppError));
   const room = createRoomController(createRoomService(createRoomRepository(db), AppError));
+  const genre = createGenreController(createGenreService(createGenreRepository(db), AppError));
+  const movie = createMovieController(createMovieService(createMovieRepository(db), AppError));
   const admin = [authenticate, authorize('admin')];
   const readRooms = [authenticate, authorize('manager', 'admin'), scopeToCinema];
   const byId = validate(z.object({ params: idParamsSchema }));
@@ -71,6 +85,27 @@ export function createCatalogRouter({
     validate(z.object({ params: idParamsSchema, body: replaceSeatsSchema })),
     room.replaceSeats,
   );
+
+  router.get('/genres', validate(z.object({ query: genreListQuerySchema })), genre.list);
+  router.post('/genres', admin, validate(z.object({ body: createGenreSchema })), genre.create);
+  router.patch(
+    '/genres/:id',
+    admin,
+    validate(z.object({ params: idParamsSchema, body: updateGenreSchema })),
+    genre.update,
+  );
+  router.delete('/genres/:id', admin, byId, genre.remove);
+
+  router.get('/movies', validate(z.object({ query: movieListQuerySchema })), movie.list);
+  router.get('/movies/:id', byId, movie.get);
+  router.post('/movies', admin, validate(z.object({ body: createMovieSchema })), movie.create);
+  router.patch(
+    '/movies/:id',
+    admin,
+    validate(z.object({ params: idParamsSchema, body: updateMovieSchema })),
+    movie.update,
+  );
+  router.delete('/movies/:id', admin, byId, movie.remove);
 
   return router;
 }
