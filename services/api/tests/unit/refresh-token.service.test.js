@@ -5,6 +5,21 @@ import { hashOpaqueToken } from '../../src/utils/opaque-token.js';
 import { createRefreshFixture, NOW, RAW_TOKEN, JWT_CONFIG } from '../helpers/refresh-fixture.js';
 
 describe('refresh token service', () => {
+  it('tạo phiên kiểm tra lại password hash dưới khóa user khi có guard nội bộ', async () => {
+    const { service, repository, user } = createRefreshFixture();
+    await expect(
+      service.createRefreshSession(
+        { userId: user.id },
+        { expectedPasswordHash: 'test-only-stale-hash' },
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS', status: 401 });
+    expect(repository.insert).not.toHaveBeenCalled();
+    await service.createRefreshSession(
+      { userId: user.id },
+      { expectedPasswordHash: user.passwordHash },
+    );
+    expect(repository.insert).toHaveBeenCalledTimes(1);
+  });
   it('tạo phiên mới đúng chữ ký, chỉ lưu hash và hạn 7 ngày', async () => {
     const { service, repository, user } = createRefreshFixture();
     const result = await service.createRefreshSession({

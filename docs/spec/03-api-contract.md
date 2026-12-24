@@ -29,6 +29,53 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
 
+### Mật khẩu, khóa đăng nhập và đăng xuất (task 1.4)
+
+- Mật khẩu mới dùng quy tắc đăng ký (ít nhất 8 ký tự, có chữ và số, tối đa
+  72 byte UTF-8). `currentPassword` dùng quy tắc mật khẩu đăng nhập: chuỗi không
+  rỗng, tối đa 72 byte; không trim hay áp lại quy tắc tạo mật khẩu.
+- `forgot-password`: email hợp lệ luôn nhận 204 trong các nhánh nghiệp vụ.
+  Email không tồn tại hoặc tài khoản khóa quản trị (`status = locked`) không tạo
+  token và không gửi email. Tài khoản khác, kể cả đang khóa tạm hoặc chưa xác
+  thực, nhận token `password_reset` hạn 1 giờ, lưu băm. Link cũ chưa dùng còn
+  hiệu lực tới khi reset/đổi mật khẩu thành công. Gửi email sau commit; gửi lỗi
+  vẫn 204, log không chứa token/URL/nội dung lỗi SMTP. JSON/validation/lỗi DB
+  vẫn theo chuẩn REST. Link dùng `/reset-password?token=...` từ `WEB_BASE_URL`.
+- `reset-password`: token không tồn tại, sai purpose hoặc đã dùng trả 401
+  `INVALID_TOKEN`; kiểm tra các điều kiện đó trước hết hạn. Token chưa dùng có
+  `expires_at <= now` trả 401 `TOKEN_EXPIRED`. User khóa quản trị trả 403
+  `ACCOUNT_LOCKED`. Thành công cập nhật mật khẩu, đặt `used_at` cho tất cả token
+  `password_reset` chưa dùng và thu hồi mọi refresh token trong cùng transaction.
+  Xóa bộ đếm sai và khóa tạm, giữ nguyên `status` và `email_verified_at`.
+- `change-password`: yêu cầu Bearer token qua middleware `authenticate` thật,
+  không dùng Origin. Thiếu dependency middleware bị lỗi cấu hình 500, không được
+  bỏ qua bảo vệ; middleware không gán user hợp lệ bị 401 `UNAUTHENTICATED`.
+  Khóa quản trị trả 403 `ACCOUNT_LOCKED`; chưa active/xác thực trả 403
+  `EMAIL_NOT_VERIFIED`; sai mật khẩu hiện tại trả 401 `INVALID_CREDENTIALS`.
+  Cho phép người có access token hợp lệ khôi phục từ khóa tạm. Thành công cũng
+  xóa bộ đếm/khóa tạm, vô hiệu hóa reset token và thu hồi mọi refresh token.
+- `logout`: không cần JSON body. Origin thiếu/null/ngoài danh sách trả 403
+  `ORIGIN_NOT_ALLOWED` và không thay đổi cookie/phiên. Origin hợp lệ: thu hồi
+  họ của refresh token hiện tại, kể cả token đã hết hạn/thu hồi. Thiếu cookie,
+  cookie sai kiểu hoặc token không tồn tại đều 204; luôn xóa cookie khi thành công.
+  Không thu hồi họ khác của cùng user. Lỗi DB trả 500 và giữ cookie để thử lại.
+- Reset/đổi mật khẩu/logout thành công trả 204 không body, xóa refresh cookie
+  với Path/cờ như task 1.3. Mọi response của các route này có `Cache-Control: no-store`.
+- Sai 5 lần liên tiếp: transaction khóa dòng user, đặt khóa tạm 15 phút, thu hồi
+  mọi refresh token; commit trước khi hook `recordFailure` ném `ACCOUNT_LOCKED`.
+  HTTP login vẫn trả 401 `INVALID_CREDENTIALS` khi sai mật khẩu, kể cả lần 5.
+  Đang khóa thì không tăng bộ đếm/gia hạn khóa. Hết hạn khóa: lần sai kế tiếp là
+  lần 1 và xóa `locked_until`. Mật khẩu đúng khi còn khóa trả 403 `ACCOUNT_LOCKED`.
+  `recordSuccess` khóa và kiểm tra lại user trước khi xóa bộ đếm, không mở khóa
+  quản trị hoặc khóa tạm chưa hết hạn; trả user mới nhất cho bước cấp token.
+- Thứ tự khóa: user trước, sau đó token. Reset đọc sơ bộ token không khóa để lấy
+  userId, khóa user rồi khóa và kiểm tra lại token; hai reset token khác nhau
+  của cùng user không được gây deadlock. Phát hành phiên đăng nhập phải kiểm tra
+  lại bản băm mật khẩu đã xác nhận dưới khóa user để không tạo phiên từ mật khẩu
+  cũ khi reset/đổi mật khẩu xảy ra đồng thời.
+- Thu hồi refresh token không tự hủy access JWT đã cấp; JWT vẫn có giới hạn
+  15 phút theo hợp đồng. Kiểm tra tài khoản tại route bảo vệ thuộc task 1.5.
+
 ### Làm mới phiên (task 1.3)
 
 `POST /auth/refresh` không yêu cầu JSON body. Cookie được đọc tại router auth,

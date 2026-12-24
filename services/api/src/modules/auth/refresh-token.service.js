@@ -35,11 +35,17 @@ export function createRefreshTokenService({
     });
     return { id, token, expiresAt };
   }
-  async function createRefreshSession({ userId, createdIp, userAgent }) {
+  async function createRefreshSession(
+    { userId, createdIp, userAgent },
+    { expectedPasswordHash } = {},
+  ) {
     return repository.transaction(async (trx) => {
       const user = await trx.findUserForUpdate(userId);
       const issuedAt = now();
       assertActiveUser(user, issuedAt);
+      if (expectedPasswordHash !== undefined && user.passwordHash !== expectedPasswordHash) {
+        throw new AppError('INVALID_CREDENTIALS', 401, 'Email hoặc mật khẩu không đúng');
+      }
       const { token, expiresAt } = await insertSession(
         trx,
         { userId, familyId: randomUUID(), createdIp, userAgent },

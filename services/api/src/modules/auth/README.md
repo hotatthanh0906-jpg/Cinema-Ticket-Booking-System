@@ -1,9 +1,10 @@
-# Auth — task 1.2 và 1.3
+# Auth — task 1.2, 1.3 và 1.4
 
 Task 1.2 có schema dùng chung, middleware, controller, router, service và repository.
 Repository đã có test PostgreSQL thật, bao gồm transaction và request đồng thời.
 Task 1.3 cung cấp phiên refresh, cookie và endpoint refresh tại router auth.
-Email, hook khóa tài khoản task 1.4 và entrypoint auth đầy đủ vẫn chờ tích hợp.
+Task 1.4 cung cấp mật khẩu, logout và hook khóa đăng nhập thật. Notification
+client, middleware authenticate task 1.5 và entrypoint auth đầy đủ vẫn chờ tích hợp.
 
 ## Endpoint đã có luồng xử lý
 
@@ -16,14 +17,18 @@ Router được thiết kế để gắn tại `/api/v1/auth`; `app.js` hiện c
 | `POST /resend-verification` | 204 cho các nhánh nghiệp vụ với email hợp lệ | 422, lỗi hạ tầng 500 |
 | `POST /login` | 200, access token và hồ sơ; phiên refresh chuyển cho hàm đặt cookie | 401 `INVALID_CREDENTIALS`, 403 `EMAIL_NOT_VERIFIED` hoặc `ACCOUNT_LOCKED`, 422 |
 | `POST /refresh` | 200, `{ data: { accessToken, expiresIn, user } }`, cookie mới | 401 `UNAUTHENTICATED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `REFRESH_REUSED`; 403 `ORIGIN_NOT_ALLOWED`, `ACCOUNT_LOCKED`, `EMAIL_NOT_VERIFIED` |
+| `POST /forgot-password` | 204 cho các nhánh nghiệp vụ với email hợp lệ; gửi email sau commit | 422, lỗi DB 500 |
+| `POST /reset-password` | 204, đổi mật khẩu và thu hồi mọi phiên refresh | 401 `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `ACCOUNT_LOCKED`; 422 |
+| `POST /change-password` | Bearer, 204, đổi mật khẩu và thu hồi mọi phiên refresh | 401 `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_TOKEN`, `TOKEN_EXPIRED`; 403 `ACCOUNT_LOCKED`, `EMAIL_NOT_VERIFIED`; 422 |
+| `POST /logout` | Origin hợp lệ, 204, thu hồi họ phiên hiện tại và xóa cookie | 403 `ORIGIN_NOT_ALLOWED`; lỗi DB 500 |
 
 Chi tiết body, response và quy tắc token nằm trong [API contract](../../../../../docs/spec/03-api-contract.md). Schema đầu vào nằm trong `@cinema/shared/auth`; controller chỉ dùng `res.locals.validated.body` do `validate` tạo.
 
 ## Các factory và phụ thuộc
 
 - `createAuthService(...)`: nhận repository, hàm gửi email, `webBaseUrl`, logger, cấu hình JWT, bản băm mật khẩu giả, các hàm ghi nhận đăng nhập và tạo phiên refresh. `now` có thể được truyền vào để test thời gian.
-- `createAuthController({ authService, setRefreshCookie, clearRefreshCookie, refreshService })`: gọi service, đặt trạng thái HTTP và chỉ trả các trường DTO được phép.
-- `createAuthRouter({ authService, setRefreshCookie, clearRefreshCookie, refreshService, allowedOrigins })`: gắn năm endpoint, tự đọc cookie bằng `cookie-parser`; các tham số mới không làm thay đổi bốn endpoint task 1.2.
+- `createAuthController({ authService, setRefreshCookie, clearRefreshCookie, refreshService, passwordService })`: gọi service, đặt trạng thái HTTP và chỉ trả các trường DTO được phép.
+- `createAuthRouter({ authService, setRefreshCookie, clearRefreshCookie, refreshService, allowedOrigins, passwordService, authenticate })`: gắn chín endpoint, tự đọc cookie bằng `cookie-parser`; các tham số mới không làm thay đổi bốn endpoint task 1.2.
 
 Các chữ ký phối hợp với task 1.3 và 1.4 được ghi trong [interfaces.md](../../../../../docs/ai/interfaces.md#điểm-nối-đăng-nhập-giữa-task-12-13-và-14). Bản giả chỉ nằm trong test; mã chạy thật cần implementation của các task tương ứng.
 
@@ -145,9 +150,98 @@ Báo cáo HTML đã trích từ Docker về `services/api/coverage/task-1.3/inde
 (được gitignore). Container test và PostgreSQL tạm đã dừng/dọn sau khi kiểm tra.
 Kết quả này chưa thay thế CI trên PR hay E2E với entrypoint auth thật.
 
+## Mật khẩu và khóa đăng nhập — task 1.4
+
+`password.repository.js` dùng bảng `users`, `user_tokens`, `refresh_tokens` hiện
+có. Nó dùng lại helper thu hồi của task 1.3 trên cùng Knex transaction, không
+thêm migration hay dependency. `password.service.js` xử lý quên/đặt lại/đổi mật
+khẩu và logout; `login-attempts.service.js` cung cấp hook thật cho task 1.2.
+
+Năm lần sai liên tiếp khóa tạm 15 phút và thu hồi mọi họ refresh. Hook phải
+commit bộ đếm/khóa/thu hồi rồi mới ném `ACCOUNT_LOCKED`; HTTP login vẫn giữ
+`INVALID_CREDENTIALS` khi mật khẩu sai. `recordSuccess` khóa và đọc lại user,
+không ghi đè khóa tạm còn hạn hoặc khóa quản trị bằng snapshot trước bcrypt.
+Khóa tạm hết hạn bắt đầu lại từ lần sai 1; khóa quản trị dùng `status = locked`
+và không tự hết hạn.
+
+Forgot trả 204 giống nhau cho email tồn tại/không tồn tại/khóa quản trị. Chỉ lưu
+hash token reset hạn 1 giờ, gửi email sau commit. Lỗi email ghi log an toàn, vẫn
+204; lỗi DB không bị che. Tài khoản khóa tạm có thể reset để xóa bộ đếm và
+`lockedUntil`; tài khoản khóa quản trị không được gửi link hoặc reset/change.
+Reset không tự xác thực email hay đổi trạng thái pending thành active.
+
+Reset/check token theo thứ tự existence/purpose/used rồi mới expires. Đọc sơ bộ
+không khóa, loại token sai purpose trước khi khóa, sau đó khóa user rồi token
+và kiểm tra lại. Điều này tránh cả deadlock giữa hai reset token khác nhau lẫn
+tranh chấp với token đang được verify-email xử lý. Cập nhật hash mật khẩu, dùng
+mọi reset token chưa dùng và thu hồi mọi refresh token cùng commit/rollback.
+Token xác thực email giữ nguyên.
+
+Change dùng `currentPassword` theo quy tắc login (không áp lại độ dài tối thiểu
+8 ký tự/chữ và số), `newPassword` theo quy tắc đăng ký. Route yêu cầu middleware
+`authenticate` được truyền vào và kiểm tra `req.user` hợp lệ. Thiếu middleware
+trả 500 an toàn khi gọi route, không làm gãy các route cũ khi khởi tạo router.
+Đổi thành công xóa bộ đếm/khóa tạm, dùng reset token, thu hồi mọi phiên và xóa
+cookie. `createRefreshSession` nhận tùy chọn nội bộ thứ hai
+`{ expectedPasswordHash }` để kiểm tra snapshot mật khẩu dưới khóa user khi cấp
+phiên, ngăn login dùng mật khẩu cũ tạo phiên sau khi reset đồng thời.
+
+Logout không cần body, kiểm tra Origin bằng helper 1.3 rồi thu hồi đúng họ phiên
+hiện tại, kể cả token cũ. Thiếu/sai cookie hoặc token không tồn tại vẫn trả 204
+và xóa cookie; Origin sai hoặc lỗi DB không thay đổi cookie. Các route mật khẩu
+và logout đều có `Cache-Control: no-store`. Thu hồi refresh không tự hủy JWT
+access đã ký; chúng vẫn có hạn 15 phút theo contract.
+
+Khi tích hợp entrypoint, cần truyền các phụ thuộc thật:
+
+```js
+const passwordRepository = createPasswordRepository(db);
+const loginAttempts = createLoginAttemptsService({ repository: passwordRepository });
+const passwordService = createPasswordService({
+  repository: passwordRepository,
+  sendPasswordReset, // Notification client của mảng 4
+  webBaseUrl,
+  logger,
+});
+// createAuthService nhận loginAttempts và refreshService.createRefreshSession.
+// createAuthRouter nhận passwordService, authenticate của task 1.5 và cookie helpers.
+```
+
+Unit/HTTP test mới: `login-attempts.service.test.js`, `password.service.test.js`,
+`auth-password.test.js`. `password-repository.test.js` dùng PostgreSQL thật trong
+schema `password_repo_test_<uuid>` của `cinema_core_test`, có rollback và các ca
+đồng thời, token cùng/khác nhau và toàn bộ HTTP khóa → quên/reset → đăng nhập →
+đổi mật khẩu → logout. Trong HTTP test, chỉ gửi mail và middleware xác thực dùng
+adapter test; hook đăng nhập, dịch vụ, repository, bcrypt và cookie là thật.
+
+Runtime `app.js` vẫn chưa gắn auth, Notification client và middleware task 1.5
+chưa nằm trong phạm vi triển khai 1.4. Không đưa bản giả vào runtime; không coi
+test adapter là bằng chứng đã chạy Mailpit hay E2E Compose/cloud.
+
+### Kết quả kiểm chứng task 1.4 — 23/12/2026
+
+- Docker Node.js 22/PostgreSQL 17, database test riêng không gắn volume dev/cloud.
+- `npm run lint`: pass.
+- `npm run format:check -- --end-of-line auto`: pass (checkout Windows có CRLF).
+- `npm test`: 1.090 test pass, 0 fail; web 273, API 652, notification 2,
+  payment 18, shared 145. Test DB không bị bỏ qua.
+- `npm run test:coverage`: 652 test API pass; dòng 96,51%, statement 96,60%,
+  branch 92,30%, function 93,93%.
+- `git diff --check`: pass.
+
+Đã kiểm tra năm rủi ro: commit khóa trước ném lỗi; chu kỳ sau hết khóa và
+recordSuccess đọc lại user; hai reset token khác nhau không deadlock; khóa tạm
+khác khóa quản trị; schema/route guard đóng khi thiếu authenticate. Có thêm
+test login/reset đồng thời và reset từ chối token email đang bị khóa.
+
+HTML coverage: `services/api/coverage/task-1.4/index.html` (gitignore). Nhánh
+`feature/1.4-password-and-logout` được tạo từ commit 1.3 `f053daf`, vì main chưa
+chứa 1.3 ở thời điểm bắt đầu. Trước khi mở PR cần đồng bộ với main đã merge 1.3.
+Chưa xác nhận CI hoặc E2E trên Compose/cloud.
+
 ## OpenAPI
 
-`auth.openapi.js` xuất `registerAuthPaths(registry)` cho năm endpoint auth.
+`auth.openapi.js` xuất `registerAuthPaths(registry)` cho chín endpoint auth.
 Refresh có cookie security scheme, header Origin bắt buộc, không có requestBody,
 response dùng `refreshResponseSchema` từ `@cinema/shared/auth` và header cookie.
 
@@ -214,7 +308,8 @@ docker run --rm --entrypoint node cinema-api-auth-smoke scripts/check-bcrypt-run
 - [ ] Ghép module vào entrypoint API với cấu hình được kiểm chứng lúc khởi động, request-id, HTTP logger, body parser và middleware lỗi.
 - [ ] Tích hợp Notification client và kiểm tra email trong Mailpit.
 - [x] Task 1.3: tạo phiên/đặt cookie thật và test HTTP login → refresh → reuse với PostgreSQL.
-- [ ] Ghép với entrypoint và chính sách lần sai/khóa thật của task 1.4.
-- [x] Khai báo năm endpoint auth và kiểm thử bằng bộ sinh OpenAPI 3.1.
+- [x] Task 1.4: hook lần sai/khóa thật và luồng mật khẩu/logout đã có test PostgreSQL và HTTP.
+- [ ] Ghép entrypoint, Notification client và middleware authenticate task 1.5.
+- [x] Khai báo chín endpoint auth và kiểm thử bằng bộ sinh OpenAPI 3.1.
 - [ ] Ghép vào bộ sinh OpenAPI chung, xuất `openapi.json` và kiểm tra bằng Redocly.
 - [ ] Chạy lint thật, đo coverage API tối thiểu 60%, kiểm tra Node.js 22 và hoàn tất review PR.

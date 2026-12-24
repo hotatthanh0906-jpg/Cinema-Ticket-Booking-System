@@ -5,6 +5,7 @@ export function createAuthController({
   setRefreshCookie,
   clearRefreshCookie,
   refreshService,
+  passwordService,
 }) {
   async function register(req, res) {
     res.set('Cache-Control', 'no-store');
@@ -78,5 +79,42 @@ export function createAuthController({
     return res.status(200).json({ data: { accessToken, expiresIn, user } });
   }
 
-  return { register, verifyEmail, resendVerification, login, refresh };
+  function assertClearCookie() {
+    if (typeof clearRefreshCookie !== 'function')
+      throw new Error('Chưa cấu hình hàm xóa refresh cookie');
+  }
+  async function forgotPassword(req, res) {
+    await passwordService.forgotPassword(res.locals.validated.body, { requestId: req.id });
+    return res.status(204).end();
+  }
+  async function resetPassword(_req, res) {
+    assertClearCookie();
+    await passwordService.resetPassword(res.locals.validated.body);
+    await clearRefreshCookie(res);
+    return res.status(204).end();
+  }
+  async function changePassword(req, res) {
+    assertClearCookie();
+    await passwordService.changePassword(req.user.id, res.locals.validated.body);
+    await clearRefreshCookie(res);
+    return res.status(204).end();
+  }
+  async function logout(req, res) {
+    assertClearCookie();
+    await passwordService.logout(req.cookies?.refresh_token);
+    await clearRefreshCookie(res);
+    return res.status(204).end();
+  }
+
+  return {
+    register,
+    verifyEmail,
+    resendVerification,
+    login,
+    refresh,
+    forgotPassword,
+    resetPassword,
+    changePassword,
+    logout,
+  };
 }

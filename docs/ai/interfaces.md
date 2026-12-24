@@ -30,9 +30,9 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
 Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
-`createRefreshTokenService` và `createRefreshCookie`; phần khởi tạo ứng dụng đầy đủ
-và các hook task 1.4 còn chờ tích hợp. Bản giả chỉ dùng trong test, không dùng làm
-giá trị mặc định trong mã chạy thật.
+`createRefreshTokenService` và `createRefreshCookie`; task 1.4 cung cấp hook
+`createLoginAttemptsService`. Phần khởi tạo ứng dụng đầy đủ còn chờ tích hợp.
+Bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
 
 | Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |
 | --- | --- | --- |
@@ -81,6 +81,37 @@ giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh t
   vòng, tạo phiên và thu hồi dùng cùng khóa người dùng để không bỏ sót token con.
 - Schema `refreshResponseSchema` ở `@cinema/shared/auth` có cấu trúc giống login.
   Các quyết định về Origin, response và mã lỗi đã ghi trong API contract.
+
+### Điểm nối mật khẩu và đăng nhập — task 1.4
+
+- `createPasswordRepository(db)` dùng cùng kết nối/schema của Core. Các thao tác
+  đặt mật khẩu, dùng token và thu hồi phiên nhận cùng Knex transaction; không
+  cập nhật chúng qua các transaction riêng.
+- `createLoginAttemptsService({ repository, now? })` trả `recordFailure` và
+  `recordSuccess` với chữ ký context `requestId` giữ nguyên. `recordFailure`
+  commit khóa/thu hồi trước khi ném `ACCOUNT_LOCKED`. `recordSuccess` khóa và đọc
+  lại user, từ chối khóa còn hiệu lực, trả bản ghi user hiện tại sau khi xóa bộ
+  đếm. Bản ghi gồm hash nội bộ, không dùng làm response hay ghi log.
+- `createRefreshSession(input, { expectedPasswordHash }?)`: tham số `input` và
+  kết quả của task 1.3 giữ nguyên. Task 1.4 truyền guard nội bộ ở tham số thứ hai
+  khi hook thật đã trả user; hàm tạo phiên so lại hash dưới khóa user. Nhờ đó
+  login dùng mật khẩu cũ không tạo được phiên sau reset/đổi mật khẩu đồng thời.
+  Các mock cũ trả `undefined` vẫn được hỗ trợ cho test task 1.2; runtime dùng
+  hook task 1.4 thật để bảo đảm guard này có hiệu lực.
+- `createPasswordService({ repository, sendPasswordReset, webBaseUrl, logger, now? })`
+  trả `forgotPassword(input, { requestId }?)`, `resetPassword(input)`,
+  `changePassword(userId, input)`, `logout(refreshToken)`. `sendPasswordReset`
+  theo interface Notification hiện có, không có mặc định giả trong runtime.
+- `createAuthRouter` nhận thêm `passwordService` và `authenticate`.
+  `/change-password` mới sử dụng `authenticate`; thiếu dependency gây 500 khi
+  gọi route, không làm hỏng khởi tạo các route 1.2/1.3. Sau middleware, router
+  kiểm tra `req.user` hợp lệ trước khi validate body và chạy controller.
+- Cả login/reset/change/logout dùng khóa user trước token. Reset loại token
+  sai purpose ngay ở lần đọc sơ bộ, tránh chờ khóa token xác thực email; token
+  hợp lệ vẫn được đọc/kiểm tra lại dưới khóa sau khi khóa user.
+- `PASSWORD_RESET_TTL_SECONDS`, `MAX_FAILED_LOGIN_ATTEMPTS`, `ACCOUNT_LOCK_SECONDS`
+  và schema forgot/reset/change ở `@cinema/shared/auth`. Hành vi khóa tạm,
+  khóa quản trị, thu hồi phiên và mã lỗi xem API contract mục task 1.4.
 
 ### Trạng thái bàn giao middleware — task 1.5
 
