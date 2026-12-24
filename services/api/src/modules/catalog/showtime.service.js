@@ -5,8 +5,17 @@ import { getShowtimeTimes } from './showtime-times.js';
 
 const OVERLAP_CONSTRAINT = 'showtimes_no_room_overlap';
 const ROLES = new Set(['customer', 'staff', 'manager', 'admin']);
+const LIST_FILTER_KEYS = ['movieId', 'cinemaId', 'date', 'format', 'timeFrom', 'timeTo'];
 
 const iso = (value) => new Date(value).toISOString();
+
+function pickListFilters(query) {
+  const filters = {};
+  for (const key of LIST_FILTER_KEYS) {
+    if (query[key] !== undefined) filters[key] = query[key];
+  }
+  return filters;
+}
 
 function baseDto(row, now) {
   return {
@@ -157,6 +166,7 @@ export function createShowtimeService(
         sort: query.sort ?? 'startsAt:asc',
         // Only manager/admin may ask for other statuses.
         status: access.all ? query.status : 'on_sale',
+        ...pickListFilters(query),
         scope: access.scope,
         now: at,
       });

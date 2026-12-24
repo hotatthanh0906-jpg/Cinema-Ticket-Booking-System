@@ -132,9 +132,9 @@ Ai cũng có thể xem phim và thể loại. Các thao tác ghi cần quyền a
 
 Ví dụ `GET /api/v1/movies?q=dem%20trang&status=now_showing&sort=title:asc&page=1&pageSize=20` tìm cả “Đêm Trắng”. Có thể thêm `genreId` để lọc theo một thể loại. Mỗi phim vẫn trả đủ `genres` gồm các cặp `id`, `name`. Cột `title_search` chỉ dùng nội bộ.
 
-- `q` bỏ dấu, không phân biệt hoa thường và gộp khoảng trắng. Ký tự `%` và `_` được tìm theo nghĩa đen.
+- `q` bỏ dấu, không phân biệt hoa thường và gộp khoảng trắng; khi truyền cần còn ít nhất 1 ký tự sau khi chuẩn hóa bằng `normalizeSearch` và từ chối ký tự NUL (`\u0000`) với `422 VALIDATION_ERROR`. Ký tự `\`, `%` và `_` được tìm theo nghĩa đen.
 - Mặc định lấy mọi trạng thái. Có thể lọc `coming_soon`, `now_showing` hoặc `ended`.
-- Sắp xếp theo `title` hoặc `releaseDate` với chiều `asc` hoặc `desc`. Mặc định `releaseDate:desc`, phim chưa có ngày đứng cuối. Nếu bằng nhau, xếp theo ID tăng dần để phân trang ổn định. Trang đầu có số 1, mặc định 20 phim, tối đa 100.
+- Sắp xếp theo `title` hoặc `releaseDate` với chiều `asc` hoặc `desc`. Mặc định `releaseDate:desc`, phim chưa có ngày đứng cuối. Nếu bằng nhau, xếp theo ID tăng dần để phân trang ổn định. Trang đầu có số 1, mặc định 20 phim, tối đa 100; mỗi trang lấy `total` và dữ liệu trong một câu SQL duy nhất.
 
 Ví dụ body tạo phim với ID thể loại đã có trong CSDL
 
@@ -156,6 +156,12 @@ Các trường trong ví dụ đều bắt buộc khi tạo. Tên phim có thể
 - POST và PATCH ghi phim cùng các liên kết `movie_genres` trong một giao dịch. Nếu ghi liên kết thất bại, PostgreSQL hoàn tác cả thay đổi trên phim. PATCH khóa dòng phim bằng `FOR UPDATE` để hai lần thay thể loại đồng thời không trộn dữ liệu. `FOR KEY SHARE` ngăn xóa các thể loại vừa kiểm tra cho tới khi giao dịch kết thúc.
 - Khi phim đã có bất kỳ suất chiếu nào, kể cả nháp hoặc đã hủy, đổi thời lượng hoặc xóa phim trả `409 INVALID_STATE`. Xóa phim chưa có suất chiếu tự xóa các liên kết qua khóa ngoại. Các thể loại vẫn còn.
 
+### Gợi ý tìm kiếm phim (task 2.6)
+
+- **Đường dẫn và quyền.** `GET /api/v1/search/suggestions` là endpoint công khai (không cần đăng nhập).
+- **Kiểm tra đầu vào.** Tham số truy vấn `q` bắt buộc, bỏ khoảng trắng hai đầu, không chấp nhận tham số lạ và từ chối ký tự NUL (`\u0000`). Sau khi chuẩn hóa bằng `normalizeSearch`, `q` phải còn ít nhất 2 mã điểm Unicode (code point); sai quy tắc trả `422 VALIDATION_ERROR`.
+- **Truy vấn và kết quả.** Tìm chuỗi con theo nghĩa đen (escape `\`, `%`, `_`) trên `movies.title_search` cho mọi trạng thái phim (`coming_soon`, `now_showing`, `ended`), sắp xếp theo `title_search` tăng dần rồi `id` tăng dần, giới hạn tối đa 8 kết quả. Phản hồi có dạng `{ "data": [{ "id", "title", "posterUrl" }] }` và không phân trang (không có `meta`).
+
 ## Thể loại
 
 Mỗi thể loại trả về hai trường `id` và `name`.
@@ -173,6 +179,18 @@ Khi tạo hoặc đổi tên, gửi `{ "name": "Khoa học viễn tưởng" }`. 
 
 - UUID sai định dạng, tên trống hoặc tham số không hợp lệ trả `422 VALIDATION_ERROR`. ID không tồn tại khi sửa hoặc xóa trả `404 NOT_FOUND`.
 - Tên trùng theo ràng buộc UNIQUE của `genres.name` hoặc xóa thể loại đang liên kết với phim trả `409 INVALID_STATE`. Khóa ngoại bảo vệ liên kết ngay cả khi có yêu cầu đồng thời.
+
+## Trang chia sẻ phim (SSR)
+
+`GET /share/movies/:id` là trang công khai nằm ngoài `/api/v1`, được render phía server để mạng xã hội đọc thẻ Open Graph và dẫn người dùng tới trang chi tiết phim trên SPA.
+
+Mọi phản hồi của route này đều trả `text/html; charset=utf-8` cùng `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` và `Content-Security-Policy` chặn script, chặn nhúng khung và chỉ cho phép tải ảnh `http`/`https`.
+
+- Khi tìm thấy phim, trang trả `200` với thông tin phim tiếng Việt, luôn có thẻ `og:type` (`video.movie`), `og:url` trỏ tới `<WEB_BASE_URL>/share/movies/<id>` và liên kết xem chi tiết trỏ tới `<WEB_BASE_URL>/movies/<id>`.
+- Trường `posterUrl` hỗ trợ URL tuyệt đối `http`/`https` và đường dẫn gốc bắt đầu bằng `/` trên `WEB_BASE_URL` để tạo `og:image` dạng tuyệt đối. Khi thiếu `posterUrl` hoặc URL không hợp lệ, trang bỏ thẻ `og:image` và hiển thị khung áp phích dự phòng. Nếu URL hợp lệ nhưng ảnh trả lỗi khi tải, trình duyệt hiển thị nền dự phòng phía sau áp phích, trang vẫn giữ thẻ `og:image` và server không gọi tải ảnh.
+- Mã phim không phải UUID hoặc đường dẫn đơn mã hóa phần trăm lỗi trả `422` trước khi truy vấn CSDL. Phim không tồn tại trả `404`. Các yêu cầu `GET`/`HEAD` thiếu mã phim (`/share/movies`, `/share/movies/`) hoặc có thêm đoạn đường dẫn dư (kể cả đoạn mã hóa phần trăm lỗi) trả HTML `404` tiếng Việt với cùng bộ header bảo mật mà không truy vấn CSDL.
+- Lỗi truy vấn hoặc thiếu, sai `WEB_BASE_URL` trả `500` kèm `requestId` đã escape và không lộ thông tin nội bộ.
+- Hệ thống đọc origin tin cậy từ `WEB_BASE_URL` và không bao giờ dựng liên kết từ header `Host`. Ngoài `production`, `WEB_BASE_URL` mặc định là `http://localhost:8080`. Trong `production`, thiếu `WEB_BASE_URL` không làm lỗi khởi động dịch vụ nhưng route chia sẻ sẽ trả HTML `500`.
 
 ## Quy tắc giá
 
@@ -239,9 +257,11 @@ Khi tạo, bỏ qua `isActive` để mặc định là `true`. Khi sửa, bỏ q
 
 Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
 
+[`createApp({ db, webBaseUrl, logger })`](../../app.js) gắn sẵn [`createMovieShareRouter`](./movie-share.routes.js) tại `/share/movies` với `db` mặc định từ [db.js](../../db.js) và cho phép truyền `db`, giao dịch hoặc `webBaseUrl` khi kiểm thử.
+
 Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
 
-Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js), [`registerMoviePaths(registry)`](./movie.openapi.js), [`registerPriceRulePaths(registry)`](./price-rule.openapi.js) và [`registerComboPaths(registry)`](./combo.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js), [`registerMoviePaths(registry)`](./movie.openapi.js), [`registerPriceRulePaths(registry)`](./price-rule.openapi.js) và [`registerComboPaths(registry)`](./combo.openapi.js) khi sinh OpenAPI 3.1 (gồm cả `GET /share/movies/{id}`). Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
 
 ## Kiểm thử
 
@@ -295,6 +315,20 @@ Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL ri�
 npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
 ```
 
+### Trang chia sẻ phim (SSR)
+
+Chạy unit test cho [`movie-share.view.js`](./movie-share.view.js) và hợp đồng OpenAPI từ thư mục `services/api` mà không cần PostgreSQL.
+
+```sh
+npm run test -- tests/unit/movie-share.test.js
+```
+
+Test tích hợp HTTP gọi trực tiếp `createApp({ db, webBaseUrl })` với Supertest và CSDL `cinema_core_test` đã migrate tới `003_catalog`, kiểm tra các mã `200`, `404`, `422`, `500`, header bảo mật và `X-Request-Id`.
+
+```sh
+npm run test -- tests/integration/movie-share.test.js
+```
+
 ### Quy tắc giá và combo
 
 Sau khi cài các gói của workspace, chạy bộ unit test từ `services/api`.
@@ -309,14 +343,15 @@ Test tích hợp chạy từ `services/api` với `NODE_ENV=test`, `TEST_DATABAS
 npm exec -- vitest run tests/integration/price-rule.test.js tests/integration/combo.test.js
 ```
 
-## Suất chiếu (task 2.4)
+## Suất chiếu (task 2.4 và 2.6)
 
 Lớp nghiệp vụ nằm ở [`showtime.service.js`](./showtime.service.js) và lớp truy vấn nằm ở [`showtime.repository.js`](./showtime.repository.js). Các đường dẫn HTTP đã được khai báo trong [`routes.js`](./routes.js) dưới tiền tố `/api/v1` và mô tả OpenAPI nằm ở [`showtime.openapi.js`](./showtime.openapi.js) qua hàm `registerShowtimePaths(registry)`. Router của Catalog vẫn cần Core gắn vào ứng dụng tại `/api/v1` cùng các middleware dùng chung.
 
-- **Đường dẫn.** Module cung cấp `GET /showtimes`, `GET /showtimes/:id`, `POST /showtimes`, `PATCH /showtimes/:id`, `PATCH /showtimes/:id/status` và `DELETE /showtimes/:id`. Hiện tại `GET /showtimes` chỉ hỗ trợ các tham số `status`, `page`, `pageSize` và `sort` với giá trị `startsAt:asc` hoặc `startsAt:desc`. Các bộ lọc nâng cao sẽ được bổ sung ở task 2.6.
+- **Đường dẫn và bộ lọc.** Module cung cấp `GET /showtimes`, `GET /showtimes/:id`, `POST /showtimes`, `PATCH /showtimes/:id`, `PATCH /showtimes/:id/status` và `DELETE /showtimes/:id`. `GET /showtimes` hỗ trợ lọc theo `movieId` (UUID), `cinemaId` (UUID), `date` (`YYYY-MM-DD` hợp lệ, năm dương), `format` (`2D`, `3D`, `IMAX`), `timeFrom` và `timeTo` (`HH:mm` nghiêm ngặt từ `00:00` đến `23:59`, có thể truyền riêng lẻ hoặc cùng nhau; `timeFrom > timeTo` trả `422 VALIDATION_ERROR`), cùng `status` (chỉ manager/admin), `page`, `pageSize` và `sort` (`startsAt:asc` hoặc `startsAt:desc`, buộc ổn định theo `id`). Mỗi trang lấy `total` và dữ liệu trong một câu SQL duy nhất. Tham số sai hoặc không khai báo trả `422 VALIDATION_ERROR`.
+- **Ngữ nghĩa ngày và khung giờ.** Mọi bộ lọc thời gian áp dụng lên `starts_at` theo múi giờ `Asia/Ho_Chi_Minh`, độc lập với múi giờ của phiên PostgreSQL. `date` lọc theo khoảng nửa mở `[00:00, 00:00 ngày kế tiếp)` dạng `timestamptz` với tham số ràng buộc để tận dụng chỉ mục trên `starts_at`. `timeFrom` và `timeTo` so sánh theo phút đã cắt giây ở giờ Việt Nam nên bao gồm trọn phút cuối (kể cả giây/phần giây và mốc `23:59`).
 - **Trường trả về.** Danh sách trả `id`, `movieId`, `roomId`, `cinemaId`, `startsAt`, `endsAt`, `format`, `languageMode` và `status`. Chi tiết trả thêm `movie`, `cinema`, `room` và `minPrice` (số nguyên VND, hoặc `null` nếu chưa đủ giá và suất chưa mở bán). API không trả `blockedUntil` hay `createdBy`.
 - **Trạng thái hiệu lực.** [`effectiveStatus`](./showtime-status.js) tính `started` và `completed` theo giờ khi đọc, nên danh sách lọc theo trạng thái này trước khi phân trang. Job chỉ đồng bộ lại cột `status`.
-- **Phân quyền.** Guest và customer chỉ thấy suất hiệu lực `on_sale`. Staff cũng chỉ thấy suất `on_sale` nhưng giới hạn trong rạp mình. Manager và admin thấy mọi trạng thái và có thể lọc theo `status`. Manager chỉ ghi trong rạp mình, còn admin ghi được ở mọi rạp. Các yêu cầu `GET` cho phép không đăng nhập (actor `null`). Phạm vi thiếu hoặc lệch `cinemaId` trả 403. Suất hoặc phòng ngoài phạm vi, kể cả phòng đích khi tạo hoặc sửa, trả 404.
+- **Phân quyền.** Guest và customer chỉ thấy suất hiệu lực `on_sale`. Staff cũng chỉ thấy suất `on_sale` nhưng giới hạn trong rạp mình. Manager và admin thấy mọi trạng thái và có thể lọc theo `status`. Với staff và manager, phạm vi cụm rạp luôn được kết hợp bằng `AND` ngay cả khi client truyền `cinemaId` (truyền rạp khác trả danh sách rỗng thay vì vượt phạm vi). Manager chỉ ghi trong rạp mình, còn admin ghi được ở mọi rạp. Các yêu cầu `GET` cho phép không đăng nhập (actor `null`). Phạm vi thiếu hoặc lệch `cinemaId` trả 403. Suất hoặc phòng ngoài phạm vi, kể cả phòng đích khi tạo hoặc sửa, trả 404.
 - **Ghi.** Suất mới tạo luôn ở trạng thái `draft`, và chỉ được sửa hoặc xóa khi còn `draft`. Giao dịch khóa phòng, rồi suất, rồi phim theo cùng thứ tự với `PUT /rooms/:id/seats`. Trùng giờ trả `409 SHOWTIME_OVERLAP`, kể cả khi ràng buộc `showtimes_no_room_overlap` bắt được.
 - **Đổi trạng thái.** Mở bán cần suất `draft`, còn ở tương lai và đủ giá. Hủy chỉ áp dụng cho `draft` hoặc `on_sale` còn hiệu lực. Tạm thời hệ thống chặn hủy suất đã có vé chưa hủy (`status` khác `cancelled`, kể cả `NULL`) bằng `409 INVALID_STATE` và chưa xử lý hoàn tiền hay sửa đặt chỗ. Nếu chưa có bảng `tickets` (chưa chạy `004_booking`) thì coi như chưa có vé.
 - **Booking.** [`getShowtimeForSale(showtimeId)`](./showtime.service.js) trả thông tin cơ bản kèm `room: { id, name }`, đồng thời ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không còn `on_sale`. Test có thể truyền `{ repository, AppError }` làm tham số thứ hai.

@@ -1,3 +1,5 @@
+import { selectPageWithTotal } from './paginate.js';
+
 const BASE_COLUMNS = [
   's.id',
   's.movie_id',
@@ -37,26 +39,68 @@ export function createShowtimeRepository(db) {
       return db.transaction((trx) => operation(createShowtimeRepository(trx)));
     },
 
-    async list({ page, pageSize, sort = 'startsAt:asc', status, scope, now }) {
+    async list({
+      page,
+      pageSize,
+      sort = 'startsAt:asc',
+      status,
+      movieId,
+      cinemaId,
+      date,
+      format,
+      timeFrom,
+      timeTo,
+      scope,
+      now,
+    }) {
       const query = scoped(showtimeQuery(db), scope);
       if (status) {
         const effective = effectiveStatusSql(now);
         query.whereRaw(`${effective.sql} = ?`, [...effective.bindings, status]);
       }
-
-      const count = await query.clone().count({ total: '*' }).first();
-      const total = Number(count.total);
-      const offset = (page - 1) * pageSize;
-      if (offset >= total) return { rows: [], total };
+      if (movieId) query.andWhere('s.movie_id', movieId);
+      // Always AND with scope above so staff/manager cannot escape their assigned cinema.
+      if (cinemaId) query.andWhere('r.cinema_id', cinemaId);
+      if (format) query.andWhere('s.format', format);
+      if (date) {
+        query
+          .andWhereRaw("s.starts_at >= ((?::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')", [
+            date,
+          ])
+          .andWhereRaw(
+            "s.starts_at < (((?::date) + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')",
+            [date],
+          );
+      }
+      if (timeFrom) {
+        query.andWhereRaw(
+          "date_trunc('minute', s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::time >= ?::time",
+          [timeFrom],
+        );
+      }
+      if (timeTo) {
+        query.andWhereRaw(
+          "date_trunc('minute', s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::time <= ?::time",
+          [timeTo],
+        );
+      }
 
       const direction = sort.endsWith(':desc') ? 'desc' : 'asc';
-      const rows = await query
+      const pageQuery = query
+        .clone()
         .select(...BASE_COLUMNS)
         .orderBy('s.starts_at', direction)
         .orderBy('s.id')
         .limit(pageSize)
-        .offset(offset);
-      return { rows, total };
+        .offset((page - 1) * pageSize);
+      return selectPageWithTotal(db, {
+        filtered: query,
+        pageQuery,
+        order: [
+          ['p.startsAt', direction],
+          ['p.id', 'asc'],
+        ],
+      });
     },
 
     findDetail(id, scope) {

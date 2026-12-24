@@ -171,6 +171,70 @@ describe('showtimeListQuerySchema', () => {
     },
   );
 
+  it('accepts all six showtime filters combined with pagination, status, and sort', () => {
+    expect(
+      showtimeListQuerySchema.parse({
+        page: '2',
+        pageSize: '25',
+        movieId: MOVIE_ID,
+        cinemaId: CINEMA_ID,
+        date: '2026-12-20',
+        format: 'IMAX',
+        timeFrom: '09:00',
+        timeTo: '23:59',
+        status: 'on_sale',
+        sort: 'startsAt:asc',
+      }),
+    ).toEqual({
+      page: 2,
+      pageSize: 25,
+      movieId: MOVIE_ID,
+      cinemaId: CINEMA_ID,
+      date: '2026-12-20',
+      format: 'IMAX',
+      timeFrom: '09:00',
+      timeTo: '23:59',
+      status: 'on_sale',
+      sort: 'startsAt:asc',
+    });
+  });
+
+  it.each(['2D', '3D', 'IMAX'])('accepts format filter %s', (format) => {
+    expect(showtimeListQuerySchema.parse({ format })).toEqual({
+      page: 1,
+      pageSize: 20,
+      format,
+    });
+  });
+
+  it.each(['2026-12-20', '2028-02-29', '2000-02-29', '0001-01-01', '9999-12-31'])(
+    'accepts valid calendar date %s with positive year',
+    (date) => {
+      expect(showtimeListQuerySchema.parse({ date })).toEqual({
+        page: 1,
+        pageSize: 20,
+        date,
+      });
+    },
+  );
+
+  it.each([
+    { timeFrom: '00:00' },
+    { timeFrom: '09:30' },
+    { timeTo: '23:59' },
+    { timeTo: '00:00' },
+    { timeFrom: '14:30', timeTo: '14:30' },
+    { timeFrom: '00:00', timeTo: '00:00' },
+    { timeFrom: '23:59', timeTo: '23:59' },
+    { timeFrom: '08:15', timeTo: '22:45' },
+  ])('accepts valid time filter %j', (query) => {
+    expect(showtimeListQuerySchema.parse(query)).toEqual({
+      page: 1,
+      pageSize: 20,
+      ...query,
+    });
+  });
+
   it.each([
     { status: 'active' },
     { sort: 'startsAt' },
@@ -178,13 +242,44 @@ describe('showtimeListQuerySchema', () => {
     { sort: 'endsAt:asc' },
     { page: '0' },
     { pageSize: '101' },
-    { movieId: MOVIE_ID },
-    { cinemaId: CINEMA_ID },
-    { date: '2026-12-20' },
-    { format: '2D' },
-    { timeFrom: '09:00' },
-    { timeTo: '23:00' },
-  ])('rejects invalid or deferred query %j', (query) => {
+    { movieId: 'not-a-uuid' },
+    { movieId: '' },
+    { cinemaId: '12345' },
+    { cinemaId: '' },
+    { format: '4DX' },
+    { format: '2d' },
+    { date: '0000-01-01' },
+    { date: '-2026-12-20' },
+    { date: '2026-02-29' },
+    { date: '2100-02-29' },
+    { date: '2026-04-31' },
+    { date: '2026-13-01' },
+    { date: '2026-00-10' },
+    { date: '2026-01-00' },
+    { date: '2026-1-5' },
+    { date: '20-12-2026' },
+    { date: '2026/12/20' },
+    { date: '2026-12-20T00:00:00Z' },
+    { date: '' },
+    { timeFrom: '9:00' },
+    { timeFrom: '09:5' },
+    { timeFrom: '24:00' },
+    { timeFrom: '25:00' },
+    { timeFrom: '12:60' },
+    { timeFrom: '09:00:00' },
+    { timeFrom: '09:00Z' },
+    { timeFrom: ' 09:00' },
+    { timeFrom: '' },
+    { timeTo: '9:00' },
+    { timeTo: '24:00' },
+    { timeTo: '23:60' },
+    { timeTo: '23:59:59' },
+    { timeTo: '23:59+07:00' },
+    { timeTo: '' },
+    { timeFrom: '18:01', timeTo: '18:00' },
+    { timeFrom: '23:59', timeTo: '00:00' },
+    { roomId: ROOM_ID },
+  ])('rejects invalid query %j', (query) => {
     expect(showtimeListQuerySchema.safeParse(query).success).toBe(false);
   });
 });

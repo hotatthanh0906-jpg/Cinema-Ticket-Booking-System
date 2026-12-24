@@ -3,12 +3,21 @@ import express from 'express';
 import pino from 'pino';
 import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
-import { checkDbHealth } from './db.js';
+import { checkDbHealth, db as defaultDb } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
+import { createMovieShareRouter } from './modules/catalog/movie-share.routes.js';
 import { errorHandler } from './middlewares/error-handler.js';
 import { mountRoutes } from './routes/index.js';
 
+function resolveDefaultWebBaseUrl() {
+  const configured = process.env.WEB_BASE_URL?.trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? undefined : 'http://localhost:8080';
+}
+
 export function createApp({
+  db = defaultDb,
+  webBaseUrl = resolveDefaultWebBaseUrl(),
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
   dbCheck = checkDbHealth,
   trustProxy = Number.parseInt(
@@ -70,6 +79,8 @@ export function createApp({
   });
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+
+  app.use('/share/movies', createMovieShareRouter({ db, webBaseUrl }));
 
   mountRoutes(app, {
     webhookRepository,

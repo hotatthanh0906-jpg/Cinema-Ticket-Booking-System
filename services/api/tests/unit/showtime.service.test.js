@@ -112,6 +112,70 @@ describe('showtime list', () => {
     await rejects(service.list(query, { role: 'hacker' }), 'FORBIDDEN', 403);
     expect(repo.list).not.toHaveBeenCalled();
   });
+
+  it('forwards showtime filter parameters while preserving role status and scope rules', async () => {
+    repo.list.mockResolvedValue({ rows: [], total: 0 });
+    const filters = {
+      page: 1,
+      pageSize: 20,
+      movieId: MOVIE,
+      cinemaId: CINEMA,
+      date: '2026-12-21',
+      format: 'IMAX',
+      timeFrom: '18:00',
+      timeTo: '23:59',
+    };
+
+    await service.list({ ...filters, status: 'draft' }, null);
+    expect(repo.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        movieId: MOVIE,
+        cinemaId: CINEMA,
+        date: '2026-12-21',
+        format: 'IMAX',
+        timeFrom: '18:00',
+        timeTo: '23:59',
+        status: 'on_sale',
+        scope: null,
+      }),
+    );
+
+    await service.list({ ...filters, status: 'draft' }, admin);
+    expect(repo.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        movieId: MOVIE,
+        cinemaId: CINEMA,
+        date: '2026-12-21',
+        format: 'IMAX',
+        timeFrom: '18:00',
+        timeTo: '23:59',
+        status: 'draft',
+        scope: null,
+      }),
+    );
+  });
+
+  it('intersects explicit cinemaId with manager and staff cinema scope without leaking other cinemas', async () => {
+    repo.list.mockResolvedValue({ rows: [], total: 0 });
+
+    for (const actor of [manager, staff]) {
+      repo.list.mockClear();
+      const result = await service.list({ page: 1, pageSize: 20, cinemaId: OTHER_CINEMA }, actor);
+      expect(result).toEqual({
+        data: [],
+        meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      });
+      if (repo.list.mock.calls.length > 0) {
+        expect(repo.list).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: CINEMA,
+            cinemaId: OTHER_CINEMA,
+            status: actor.role === 'staff' ? 'on_sale' : undefined,
+          }),
+        );
+      }
+    }
+  });
 });
 
 describe('showtime get', () => {

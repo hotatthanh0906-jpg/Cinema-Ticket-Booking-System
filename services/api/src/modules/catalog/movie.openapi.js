@@ -5,15 +5,26 @@ import {
   idParamsSchema,
   movieListQuerySchema,
   movieSchema,
+  suggestionQuerySchema,
   updateMovieSchema,
 } from './schema.js';
 
 const item = z.object({ data: movieSchema });
 const list = z.object({ data: z.array(movieSchema), meta: paginationMeta });
+const suggestion = z.object({
+  id: z.uuid({ error: 'Mã phim phải là UUID hợp lệ.' }),
+  title: z.string(),
+  posterUrl: z.string().nullable(),
+});
+const suggestions = z.object({ data: z.array(suggestion).max(8) });
 const missing = failure('Không tìm thấy phim (NOT_FOUND).');
 const invalidMovie = failure(
   'Dữ liệu không hợp lệ hoặc thể loại không tồn tại (VALIDATION_ERROR).',
 );
+const html = (description) => ({
+  description,
+  content: { 'text/html': { schema: z.string() } },
+});
 
 export function registerMoviePaths(registry) {
   const path = '/api/v1/movies';
@@ -98,6 +109,39 @@ export function registerMoviePaths(registry) {
       404: missing,
       422: invalid,
       409: failure('Không thể xóa phim đã có suất chiếu (INVALID_STATE).'),
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/search/suggestions',
+    security: [],
+    operationId: 'suggestMovies',
+    summary: 'Gợi ý tìm kiếm phim',
+    description:
+      'Tìm theo tên phim không phân biệt dấu trên mọi trạng thái. Trả tối đa 8 kết quả, sắp xếp theo tên chuẩn hóa rồi ID, không phân trang.',
+    request: { query: suggestionQuerySchema },
+    responses: {
+      200: {
+        description: 'Danh sách tối đa 8 gợi ý phim.',
+        content: json(suggestions),
+      },
+      422: invalid,
+    },
+  });
+  registry.registerPath({
+    method: 'get',
+    path: '/share/movies/{id}',
+    security: [],
+    operationId: 'getMovieSharePage',
+    summary: 'Trang chia sẻ phim render phía server',
+    description:
+      'Trả về HTML công khai ngoài /api/v1 kèm thẻ Open Graph và liên kết tới trang chi tiết phim trên SPA.',
+    request: { params: idParamsSchema },
+    responses: {
+      200: html('Trang HTML chia sẻ phim kèm thẻ Open Graph.'),
+      404: html('Trang HTML thông báo không tìm thấy phim.'),
+      422: html('Trang HTML thông báo mã phim không hợp lệ.'),
+      500: html('Trang HTML thông báo lỗi hệ thống kèm mã yêu cầu.'),
     },
   });
 }

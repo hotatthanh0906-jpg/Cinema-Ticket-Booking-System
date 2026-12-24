@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { genreIdSchema } from '../../../../../packages/shared/src/catalog/genre.schema.js';
 import { movieStatusSchema } from '../../../../../packages/shared/src/catalog/movie.schema.js';
-import { showtimeStatusSchema } from '../../../../../packages/shared/src/catalog/showtime.schema.js';
+import {
+  showtimeFormatSchema,
+  showtimeStatusSchema,
+} from '../../../../../packages/shared/src/catalog/showtime.schema.js';
+import { normalizeSearch } from './normalize-search.js';
 
 export {
   createGenreSchema,
@@ -85,13 +89,21 @@ export const genreListQuerySchema = z.strictObject(pagination, {
   error: 'Tham số truy vấn không hợp lệ.',
 });
 
+const noNul = (value) => !value.includes('\0');
+const nulError = 'Từ khóa không được chứa ký tự NUL.';
+
 export const movieListQuerySchema = z.strictObject(
   {
     ...pagination,
     q: z
       .string({ error: 'Từ khóa phải là chuỗi.' })
       .trim()
-      .min(1, 'Từ khóa không được để trống.')
+      .refine(noNul, nulError)
+      .refine(
+        (value) => Array.from(normalizeSearch(value)).length >= 1,
+        'Từ khóa không được để trống.',
+      )
+      .meta({ minLength: 1 })
       .optional(),
     genreId: genreIdSchema.optional(),
     status: movieStatusSchema.optional(),
@@ -104,15 +116,55 @@ export const movieListQuerySchema = z.strictObject(
   { error: 'Tham số truy vấn không hợp lệ.' },
 );
 
-export const showtimeListQuerySchema = z.strictObject(
+export const suggestionQuerySchema = z.strictObject(
   {
-    ...pagination,
-    status: showtimeStatusSchema.optional(),
-    sort: z
-      .enum(['startsAt:asc', 'startsAt:desc'], {
-        error: 'Chỉ sắp xếp theo thời gian bắt đầu với chiều asc hoặc desc.',
-      })
-      .optional(),
+    q: z
+      .string({ error: 'Từ khóa tìm kiếm là bắt buộc.' })
+      .trim()
+      .refine(noNul, nulError)
+      .refine(
+        (value) => Array.from(normalizeSearch(value)).length >= 2,
+        'Từ khóa tìm kiếm phải có ít nhất 2 ký tự.',
+      )
+      .meta({ minLength: 2 }),
   },
   { error: 'Tham số truy vấn không hợp lệ.' },
 );
+
+const showtimeDateSchema = z.iso
+  .date({ error: 'Ngày chiếu phải có dạng YYYY-MM-DD và là ngày hợp lệ.' })
+  .refine((value) => !value.startsWith('0000-'), 'Năm chiếu phải lớn hơn 0.');
+
+const timeError = 'Giờ phải có dạng HH:mm (từ 00:00 đến 23:59).';
+const showtimeTimeSchema = z
+  .string({ error: timeError })
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, timeError);
+
+export const showtimeListQuerySchema = z
+  .strictObject(
+    {
+      ...pagination,
+      movieId: z.uuid({ error: 'Mã phim phải là UUID hợp lệ.' }).toLowerCase().optional(),
+      cinemaId: z.uuid({ error: 'Mã cụm rạp phải là UUID hợp lệ.' }).toLowerCase().optional(),
+      date: showtimeDateSchema.optional(),
+      format: showtimeFormatSchema.optional(),
+      timeFrom: showtimeTimeSchema.optional(),
+      timeTo: showtimeTimeSchema.optional(),
+      status: showtimeStatusSchema.optional(),
+      sort: z
+        .enum(['startsAt:asc', 'startsAt:desc'], {
+          error: 'Chỉ sắp xếp theo thời gian bắt đầu với chiều asc hoặc desc.',
+        })
+        .optional(),
+    },
+    { error: 'Tham số truy vấn không hợp lệ.' },
+  )
+  .superRefine((data, context) => {
+    if (data.timeFrom !== undefined && data.timeTo !== undefined && data.timeFrom > data.timeTo) {
+      context.addIssue({
+        code: 'custom',
+        path: ['timeTo'],
+        message: 'Giờ kết thúc phải lớn hơn hoặc bằng giờ bắt đầu.',
+      });
+    }
+  });

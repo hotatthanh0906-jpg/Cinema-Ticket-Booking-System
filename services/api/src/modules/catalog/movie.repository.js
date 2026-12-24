@@ -1,3 +1,12 @@
+import { selectPageWithTotal } from './paginate.js';
+
+const SUGGESTION_LIMIT = 8;
+
+function toContainsLikePattern(term) {
+  // Treat LIKE wildcards and escape characters in the user's search as literal characters.
+  return `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+}
+
 function withGenres(db, query) {
   return query
     .leftJoin('movie_genres as mg', 'mg.movie_id', 'm.id')
@@ -31,9 +40,7 @@ export function createMovieRepository(db) {
     async list({ page, pageSize, q, genreId, status, sort = 'releaseDate:desc' }) {
       const query = db('movies as m');
       if (q !== undefined) {
-        // Treat LIKE wildcards in the user's search as literal characters.
-        const literal = q.replace(/[\\%_]/g, '\\$&');
-        query.where('m.title_search', 'like', `%${literal}%`);
+        query.where('m.title_search', 'like', toContainsLikePattern(q));
       }
       if (status) query.where('m.status', status);
       if (genreId) {
@@ -46,22 +53,37 @@ export function createMovieRepository(db) {
         );
       }
 
-      const count = await query.clone().count({ total: '*' }).first();
-      const total = Number(count.total);
-      const offset = (page - 1) * pageSize;
-      if (offset >= total) return { rows: [], total };
-      const [field, direction] = sort.split(':');
+      const [field, rawDirection] = sort.split(':');
+      const direction = rawDirection === 'asc' ? 'asc' : 'desc';
       const column = field === 'title' ? 'm.title' : 'm.release_date';
-      const rows = await withGenres(db, query)
-        .orderBy(column, direction === 'asc' ? 'asc' : 'desc', 'last')
+      const pageQuery = withGenres(db, query.clone())
+        .orderBy(column, direction, 'last')
         .orderBy('m.id')
         .limit(pageSize)
-        .offset(offset);
-      return { rows, total };
+        .offset((page - 1) * pageSize);
+      // Outer order uses projected columns; the ISO date text sorts like the DATE itself.
+      const outerColumn = field === 'title' ? 'p.title' : 'p.releaseDate';
+      return selectPageWithTotal(db, {
+        filtered: query,
+        pageQuery,
+        order: [
+          [outerColumn, direction, 'last'],
+          ['p.id', 'asc'],
+        ],
+      });
     },
 
     findById(id) {
       return withGenres(db, db('movies as m').where('m.id', id)).first();
+    },
+
+    suggest(q) {
+      return db('movies')
+        .where('title_search', 'like', toContainsLikePattern(q))
+        .orderBy('title_search', 'asc')
+        .orderBy('id', 'asc')
+        .limit(SUGGESTION_LIMIT)
+        .select('id', 'title', 'poster_url');
     },
 
     lockMovie(id) {
