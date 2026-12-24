@@ -208,5 +208,26 @@ export function createSeatHoldService({
     }
   }
 
-  return { createHold };
+  async function releaseHold({ holdId, actor = null }) {
+    if (
+      !actor ||
+      (actor.type === 'user' && (typeof actor.userId !== 'string' || actor.userId.length === 0)) ||
+      (actor.type === 'guest' &&
+        (typeof actor.guestTokenHash !== 'string' || actor.guestTokenHash.length === 0)) ||
+      (actor.type !== 'user' && actor.type !== 'guest')
+    ) {
+      throw new AppError(
+        'UNAUTHENTICATED',
+        401,
+        'Bạn cần đăng nhập hoặc cung cấp X-Guest-Token để nhả ghế.',
+      );
+    }
+
+    const deleted = await repository.deleteHoldByOwner(db, { holdId, owner: actor });
+    if (deleted === 0) {
+      throw new AppError('NOT_FOUND', 404, 'Không tìm thấy lần giữ ghế.');
+    }
+  }
+
+  return { createHold, releaseHold };
 }
