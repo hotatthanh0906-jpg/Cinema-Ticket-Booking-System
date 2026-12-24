@@ -1,26 +1,43 @@
-import { useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@/components/ui/dropdown-menu';
+import { useTheme } from '@/lib/use-theme';
+import { setTheme } from '@/lib/theme';
 
 export default function ThemeToggle() {
-  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
-
-  function toggleTheme() {
-    const nextIsDark = !document.documentElement.classList.contains('dark');
-    const scheme = nextIsDark ? 'dark' : 'light';
-    document.documentElement.classList.toggle('dark', nextIsDark);
-    document.documentElement.style.colorScheme = scheme;
-    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', scheme);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', nextIsDark ? '#0b0b0b' : '#ffffff');
-    setIsDark(nextIsDark);
-  }
+  const theme = useTheme();
 
   return (
-    <Button type="button" variant="outline" onClick={toggleTheme}>
-      {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-      {isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Chọn giao diện"
+          title="Chọn giao diện"
+        >
+          {theme === 'dark' ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label="Giao diện">
+        <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+          <DropdownMenuRadioItem value="light">
+            <Sun className="size-4" aria-hidden="true" />
+            Sáng
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark">
+            <Moon className="size-4" aria-hidden="true" />
+            Tối
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
