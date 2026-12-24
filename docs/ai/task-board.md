@@ -14,7 +14,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 1.2 | Đăng ký, xác thực email, đăng nhập, access token JWT; khung AppError, validate, error handler | 1 | BE | 4 | 1 | PHTA | Đang làm |
 | 1.3 | Refresh token: băm, cookie, xoay vòng, phát hiện dùng lại | 1 | BE | 4 | 2 | PHTA | Chờ review |
 | 1.4 | Đổi/quên mật khẩu, khóa tài khoản, đăng xuất | 1 | BE | 2 | 2 | PHTA | Chờ review |
-| 1.5 | Middleware authorize, scopeToCinema, kiểm tra quyền sở hữu | 1 | BE | 3 | 2 | | Chưa làm |
+| 1.5 | Middleware authorize, scopeToCinema, kiểm tra quyền sở hữu | 1 | BE | 3 | 2 | PHTA | Chờ review |
 | 1.6 | helmet, CORS, kiểm tra Origin, rate limit đăng nhập | 1 | BE | 1 | 2 | | Chưa làm |
 | 2.1 | Schema, migration, seed danh mục (cinemas, rooms, seats, genres, movies, showtimes, price_rules, combos) | 2 | BE | 2 | 1 | Duy Anh | Đang làm |
 | 2.2 | CRUD cụm rạp, phòng chiếu, sơ đồ ghế | 2 | BE | 3 | 1 | Duy Anh | Đang làm |

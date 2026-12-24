@@ -17,10 +17,10 @@ import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
 import { hashPassword, verifyPassword } from '../../src/utils/password.js';
 import { hashOpaqueToken } from '../../src/utils/opaque-token.js';
 import { createRefreshCookie } from '../../src/utils/refresh-cookie.js';
-import { verifyAccessToken } from '../../src/utils/access-token.js';
+import { createAuthenticate } from '../../src/middlewares/authenticate.js';
+import { createAuthorizationRepository } from '../../src/modules/auth/authorization.repository.js';
 import { requestId } from '../../src/middlewares/request-id.js';
 import { errorHandler } from '../../src/middlewares/error-handler.js';
-import { AppError } from '../../src/utils/app-error.js';
 import { JWT_CONFIG, ORIGIN, NOW } from '../helpers/refresh-fixture.js';
 
 const schema = `password_repo_test_${randomUUID().replaceAll('-', '')}`;
@@ -625,14 +625,12 @@ it('HTTP auth thật: khóa, quên/reset, đăng nhập, đổi mật khẩu và
   const app = express();
   app.use(requestId);
   app.use(express.json({ limit: '100kb' }));
-  // Test adapter only; production authenticate belongs to task 1.5.
-  const authenticate = async (req, _res, next) => {
-    const header = req.get('Authorization');
-    if (!header?.startsWith('Bearer '))
-      throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập');
-    req.user = await verifyAccessToken(header.slice(7), JWT_CONFIG);
-    next();
-  };
+  const authenticate = createAuthenticate({
+    jwtConfig: JWT_CONFIG,
+    repository: createAuthorizationRepository(db),
+    allowTemporaryLock: true,
+    now: () => clock,
+  });
   app.use(
     '/api/v1/auth',
     createAuthRouter({
@@ -668,11 +666,19 @@ it('HTTP auth thật: khóa, quên/reset, đăng nhập, đổi mật khẩu và
     .send({ email: user.email, password: NEW_PASSWORD })
     .expect(200);
   const cookie = login.headers['set-cookie'][0].split(';')[0];
+  // Recovery policy must work through the real middleware while temporarily locked.
+  await db('users')
+    .where({ id: user.id })
+    .update({ failedLoginCount: 5, lockedUntil: new Date(clock.getTime() + 900000) });
   await request(app)
     .post('/api/v1/auth/change-password')
     .set('Authorization', `Bearer ${login.body.data.accessToken}`)
     .send({ currentPassword: NEW_PASSWORD, newPassword: OLD_PASSWORD })
     .expect(204);
+  expect(await db('users').where({ id: user.id }).first()).toMatchObject({
+    failedLoginCount: 0,
+    lockedUntil: null,
+  });
   const revoked = await request(app)
     .post('/api/v1/auth/refresh')
     .set('Origin', ORIGIN)
