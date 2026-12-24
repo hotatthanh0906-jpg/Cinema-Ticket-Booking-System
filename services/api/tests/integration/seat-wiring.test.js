@@ -107,6 +107,13 @@ async function seedShowtimeFixture(db) {
   const [seatA2] = await db('seats')
     .insert({ roomId: room.id, rowLabel: 'A', seatNumber: 2, type: 'standard', colSpan: 1 })
     .returning('*');
+  await db('seats').insert({
+    roomId: room.id,
+    rowLabel: 'A',
+    seatNumber: 3,
+    type: 'standard',
+    colSpan: 1,
+  });
   const [movie] = await db('movies')
     .insert({
       title: 'Phim kiểm thử',
