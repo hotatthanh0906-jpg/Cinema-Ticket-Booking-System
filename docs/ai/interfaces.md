@@ -176,6 +176,16 @@ Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 - Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
 - Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
 
+### Hồ sơ cá nhân — backend phụ thuộc task 5.7
+
+`createUsersRepository(db)` → `createUsersService({ repository })` →
+`createUsersRouter({ service, authenticate })`, mount ở `/api/v1/users` sau JSON
+parser 100kb và middleware bảo mật chung. Dùng `createAuthenticate` mặc định,
+không bỏ qua khóa tạm. Router fail-closed nếu thiếu authenticate và kiểm tra lại
+req.user trước khi gọi service. `registerUsersPaths(registry)` đăng ký GET/PATCH
+`/api/v1/users/me` vào bộ sinh OpenAPI chung. DTO/quy tắc phone nằm trong API
+contract; không cần migration mới. Module không tự gắn endpoint của mảng khác.
+
 ## Front-end (apps/web)
 
 | Chủ sở hữu | Thành phần | Ghi chú |
