@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import {
   registerBodySchema,
   registerResponseSchema,
   loginBodySchema,
   loginResponseSchema,
+  refreshResponseSchema,
   verifyEmailBodySchema,
   resendVerificationBodySchema,
   authErrorResponseSchema,
@@ -27,19 +29,29 @@ const commonErrors = {
 };
 
 export function registerAuthPaths(registry) {
-  function registerPost({ path, operationId, summary, body, responses }) {
+  registry.registerComponent('securitySchemes', 'RefreshCookie', {
+    type: 'apiKey',
+    in: 'cookie',
+    name: 'refresh_token',
+  });
+  function registerPost({ path, operationId, summary, body, responses, headers, security = [] }) {
     registry.registerPath({
       method: 'post',
       path: `/api/v1/auth/${path}`,
       operationId,
       tags: ['Auth'],
       summary,
-      security: [],
+      security,
       request: {
-        body: {
-          required: true,
-          content: jsonContent(body),
-        },
+        ...(body
+          ? {
+              body: {
+                required: true,
+                content: jsonContent(body),
+              },
+            }
+          : {}),
+        ...(headers ? { headers } : {}),
       },
       responses: {
         ...commonErrors,
@@ -121,6 +133,40 @@ export function registerAuthPaths(registry) {
       401: errorResponse('INVALID_CREDENTIALS: Email hoặc mật khẩu không đúng.'),
       403: errorResponse(
         'EMAIL_NOT_VERIFIED: Email chưa xác thực; ' + 'ACCOUNT_LOCKED: Tài khoản đang bị khóa.',
+      ),
+    },
+  });
+
+  registerPost({
+    path: 'refresh',
+    operationId: 'authRefresh',
+    summary: 'Làm mới phiên đăng nhập',
+    security: [{ RefreshCookie: [] }],
+    headers: z.object({
+      Origin: z
+        .string()
+        .min(1)
+        .describe('Origin phải nằm trong ALLOWED_ORIGINS; thiếu hoặc null bị từ chối.'),
+    }),
+    responses: {
+      200: {
+        description:
+          'Trả access token và hồ sơ hiện tại; xoay vòng cookie refresh, không trả refresh token trong JSON.',
+        headers: {
+          'Set-Cookie': {
+            description:
+              'refresh_token: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure theo môi trường; hạn 7 ngày.',
+            schema: { type: 'string' },
+          },
+          'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+        },
+        content: jsonContent(refreshResponseSchema),
+      },
+      401: errorResponse(
+        'UNAUTHENTICATED: Thiếu cookie; INVALID_TOKEN: Token sai; TOKEN_EXPIRED: Hết hạn; REFRESH_REUSED: Đã thu hồi, thu hồi cả họ trước khi trả lỗi.',
+      ),
+      403: errorResponse(
+        'ORIGIN_NOT_ALLOWED: Origin thiếu, null hoặc không được phép; ACCOUNT_LOCKED: Tài khoản khóa; EMAIL_NOT_VERIFIED: Tài khoản chưa active/xác thực.',
       ),
     },
   });

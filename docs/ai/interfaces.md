@@ -29,7 +29,10 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
-Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Implementation của task 1.3 và 1.4 còn chờ tích hợp; bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
+Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
+`createRefreshTokenService` và `createRefreshCookie`; phần khởi tạo ứng dụng đầy đủ
+và các hook task 1.4 còn chờ tích hợp. Bản giả chỉ dùng trong test, không dùng làm
+giá trị mặc định trong mã chạy thật.
 
 | Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |
 | --- | --- | --- |
@@ -50,6 +53,34 @@ sai; mật khẩu đúng mới được trả 403 `ACCOUNT_LOCKED`. Sau khi qua 
 mật khẩu đúng mới kiểm tra email và phát hành token. Khóa tạm hết hạn và khóa
 quản trị phải được phân biệt nhất quán khi tích hợp task 1.4; kiểm thử với bản
 giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh thật.
+
+### Điểm nối refresh — task 1.3
+
+- `config/refresh-config.js`: `loadRefreshConfig(environment)` trả
+  `{ refreshTokenTtlDays, cookieSecure, allowedOrigins }`; kiểm tra ba biến
+  `REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE`, `ALLOWED_ORIGINS`. Khi ghép entrypoint,
+  gọi loader lúc khởi động cùng `loadJwtConfig`, không đọc lại config mỗi request.
+- `modules/auth/refresh-token.service.js`:
+  `createRefreshTokenService({ repository, jwtConfig, refreshTokenTtlDays, now? })`
+  trả `{ createRefreshSession, refresh }`. `createRefreshSession` giữ nguyên chữ ký
+  ở bảng trên; `refresh(token, { createdIp, userAgent, requestId }?)` trả nội bộ
+  `{ accessToken, expiresIn, user, refreshSession }`. Controller chỉ trả DTO công khai.
+- `utils/refresh-cookie.js`: `createRefreshCookie({ cookieSecure })` trả
+  `{ setRefreshCookie, clearRefreshCookie }`. Dùng cùng cấu hình và Path khi xóa.
+- `createAuthRouter` nhận thêm `refreshService`, `clearRefreshCookie`,
+  `allowedOrigins`; router tự cài `cookieParser()`. Tham số task 1.2 giữ nguyên.
+- `middlewares/verify-origin.js`: `createVerifyOrigin(allowedOrigins)` trả
+  middleware Express dùng lại cho logout ở task 1.4. Thiếu, null hoặc ngoài
+  danh sách đều trả 403 `ORIGIN_NOT_ALLOWED`.
+- `refresh-token.repository.js` xuất `createRefreshTokenRepository(db)`. Mọi
+  thao tác phải nằm trong `repository.transaction(callback)` để commit/rollback
+  đồng nhất. `revokeFamily(familyId, revokedAt)` và
+  `revokeAllForUser(userId, revokedAt)` giữ nguyên thời điểm thu hồi cũ.
+  Khi phối hợp với cập nhật mật khẩu/khóa tài khoản, tạo repository từ cùng Knex
+  transaction. Thứ tự khóa bắt buộc: dòng `users` trước, dòng token sau; cả xoay
+  vòng, tạo phiên và thu hồi dùng cùng khóa người dùng để không bỏ sót token con.
+- Schema `refreshResponseSchema` ở `@cinema/shared/auth` có cấu trúc giống login.
+  Các quyết định về Origin, response và mã lỗi đã ghi trong API contract.
 
 ### Trạng thái bàn giao middleware — task 1.5
 
