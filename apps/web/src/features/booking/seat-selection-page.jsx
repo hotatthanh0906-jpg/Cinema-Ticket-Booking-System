@@ -1,12 +1,12 @@
 /**
  * Trang chọn ghế cho suất chiếu (`showtimes/:showtimeId/seats`).
  * Đồng bộ `showtimeId` vào `BookingProvider`, polling sơ đồ ghế qua `useSeatMap`,
- * tự bỏ ghế đã mất khi dữ liệu mới về, và hiển thị tạm tính bằng `calculateTotals`.
- * Chưa gồm nút giữ ghế (bước sau).
+ * tự bỏ ghế đã mất khi dữ liệu mới về, hiển thị tạm tính bằng `calculateTotals`,
+ * và giữ ghế trước khi chuyển sang `/checkout`.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { calculateTotals } from '@cinema/shared/totals';
 import { Button } from '@/components/ui/button';
 import { formatVnd } from '@/lib/format.js';
@@ -34,8 +34,9 @@ function getSeatLabel(seatById, id) {
 
 export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
   const { showtimeId } = useParams();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { state, setShowtime, selectSeats, syncServerTime } = useBooking();
+  const { state, setShowtime, selectSeats, requestHold, syncServerTime } = useBooking();
 
   const useDevMock = import.meta.env.DEV && searchParams.get('mock') === '1';
   const mockFetcherRef = useRef(null);
@@ -48,9 +49,14 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
   }, [useDevMock, fetchSeatMap]);
 
   const [lostNotice, setLostNotice] = useState(null);
+  const [holdActionError, setHoldActionError] = useState(null);
+  const [isSeatSelectionValid, setIsSeatSelectionValid] = useState(true);
+  const isSubmittingHoldRef = useRef(false);
 
   useEffect(() => {
     setLostNotice(null);
+    setHoldActionError(null);
+    setIsSeatSelectionValid(true);
     if (showtimeId) {
       setShowtime(showtimeId);
     }
@@ -97,10 +103,78 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
         return;
       }
       setLostNotice(null);
+      setHoldActionError(null);
       selectSeats(nextSelectedSeatIds);
     },
     [isReady, selectSeats],
   );
+
+  const handleValidationChange = useCallback((result) => {
+    setIsSeatSelectionValid(Boolean(result?.valid));
+  }, []);
+
+  const isHolding = state.hold.status === 'requesting';
+
+  const handleHoldAndContinue = useCallback(async () => {
+    if (
+      !isReady ||
+      isHolding ||
+      isSubmittingHoldRef.current ||
+      state.selectedSeatIds.length === 0 ||
+      !isSeatSelectionValid
+    ) {
+      return;
+    }
+
+    isSubmittingHoldRef.current = true;
+    setHoldActionError(null);
+    try {
+      const outcome = await requestHold();
+      if (outcome?.ok) {
+        navigate('/checkout');
+        return;
+      }
+      const holdError = outcome?.error;
+      if (holdError?.status === 409) {
+        const detailLabels = Array.isArray(holdError.details)
+          ? holdError.details
+              .map((detail) =>
+                detail?.seatId ? getSeatLabel(seatById, detail.seatId) : detail?.message,
+              )
+              .filter(Boolean)
+          : [];
+        setHoldActionError(
+          detailLabels.length > 0
+            ? `Ghế bạn chọn không còn trống: ${detailLabels.join(', ')}. Vui lòng chọn lại.`
+            : holdError.message || 'Một số ghế vừa được người khác chọn. Vui lòng chọn lại.',
+        );
+        refetch();
+        return;
+      }
+      if (holdError?.status === 429) {
+        setHoldActionError('Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.');
+        return;
+      }
+      if (holdError?.status === 422) {
+        setHoldActionError(
+          holdError.message || 'Lựa chọn ghế không hợp lệ. Vui lòng kiểm tra lại.',
+        );
+        return;
+      }
+      setHoldActionError(holdError?.message || 'Không thể giữ ghế, vui lòng thử lại.');
+    } finally {
+      isSubmittingHoldRef.current = false;
+    }
+  }, [
+    isReady,
+    isHolding,
+    state.selectedSeatIds.length,
+    isSeatSelectionValid,
+    requestHold,
+    navigate,
+    seatById,
+    refetch,
+  ]);
 
   const selectedSeats = useMemo(
     () => (isReady ? state.selectedSeatIds.map((id) => seatById.get(id)).filter(Boolean) : []),
@@ -201,11 +275,21 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
         </p>
       ) : null}
 
+      {holdActionError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {holdActionError}
+        </p>
+      ) : null}
+
       <SeatMap
         rows={rows}
         seats={seats}
         selectedSeatIds={state.selectedSeatIds}
         onSelectionChange={handleSelectionChange}
+        onValidationChange={handleValidationChange}
       />
 
       <aside
@@ -218,9 +302,18 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
             {selectedLabels.length > 0 ? selectedLabels.join(', ') : 'Chưa chọn ghế nào'}
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-sm text-muted-foreground">Tạm tính</p>
-          <p className="text-lg font-bold">{formatVnd(totals?.totalAmount ?? 0)}</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="text-right">
+            <p className="text-sm text-muted-foreground">Tạm tính</p>
+            <p className="text-lg font-bold">{formatVnd(totals?.totalAmount ?? 0)}</p>
+          </div>
+          <Button
+            type="button"
+            disabled={selectedSeats.length === 0 || isHolding || !isSeatSelectionValid}
+            onClick={handleHoldAndContinue}
+          >
+            {isHolding ? 'Đang giữ ghế…' : 'Giữ ghế và tiếp tục'}
+          </Button>
         </div>
       </aside>
     </section>

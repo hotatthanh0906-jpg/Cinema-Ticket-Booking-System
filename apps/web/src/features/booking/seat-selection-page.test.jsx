@@ -38,6 +38,7 @@ function createDeps() {
 function renderSeatPage({
   initialEntry = '/showtimes/s1/seats',
   fetchSeatMap,
+  createHold = vi.fn(),
   initialShowtimeId = null,
   extraControls = null,
 }) {
@@ -49,6 +50,7 @@ function renderSeatPage({
     },
   });
   const deps = createDeps();
+  deps.bookingApi.createHold = createHold;
 
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -64,13 +66,14 @@ function renderSeatPage({
               path="/showtimes/:showtimeId/seats"
               element={<SeatSelectionPage fetchSeatMap={fetchSeatMap} />}
             />
+            <Route path="/checkout" element={<h1>Trang checkout</h1>} />
           </Routes>
         </MemoryRouter>
       </BookingProvider>
     </QueryClientProvider>,
   );
 
-  return { ...view, queryClient };
+  return { ...view, queryClient, bookingApi: deps.bookingApi };
 }
 
 describe('SeatSelectionPage', () => {
@@ -350,5 +353,204 @@ describe('SeatSelectionPage', () => {
     });
     expect(within(summary).getByText('Ghế đã chọn (1)')).toBeInTheDocument();
     expect(fetchSeatMap).toHaveBeenCalledTimes(3);
+  });
+
+  it('bấm Giữ ghế và tiếp tục thành công thì gọi createHold và chuyển sang /checkout', async () => {
+    const user = userEvent.setup();
+    const fetchSeatMap = vi.fn().mockResolvedValue(
+      makeSeatPayload('s1', [
+        {
+          id: 'a1',
+          row: 'A',
+          number: 1,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+      ]),
+    );
+    const createHold = vi.fn().mockResolvedValue({
+      holdId: 'hold-1',
+      seatIds: ['a1'],
+      expiresAt: '2026-12-20T12:40:00Z',
+    });
+
+    renderSeatPage({ fetchSeatMap, createHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' });
+    expect(button).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    expect(button).toBeEnabled();
+    await user.click(button);
+
+    expect(await screen.findByRole('heading', { name: 'Trang checkout' })).toBeInTheDocument();
+    expect(createHold).toHaveBeenCalledTimes(1);
+    expect(createHold).toHaveBeenCalledWith({ showtimeId: 's1', seatIds: ['a1'] });
+  });
+
+  it('bấm đúp nút giữ ghế khi request đang gửi chỉ gọi createHold 1 lần', async () => {
+    const user = userEvent.setup();
+    let resolveHold;
+    const createHold = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveHold = resolve;
+        }),
+    );
+    const fetchSeatMap = vi.fn().mockResolvedValue(
+      makeSeatPayload('s1', [
+        {
+          id: 'a1',
+          row: 'A',
+          number: 1,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+      ]),
+    );
+
+    renderSeatPage({ fetchSeatMap, createHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+
+    const button = screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' });
+    await user.dblClick(button);
+
+    expect(createHold).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Đang giữ ghế…' })).toBeDisabled();
+
+    resolveHold({
+      holdId: 'hold-1',
+      seatIds: ['a1'],
+      expiresAt: '2026-12-20T12:40:00Z',
+    });
+    expect(await screen.findByRole('heading', { name: 'Trang checkout' })).toBeInTheDocument();
+  });
+
+  it('giữ ghế lỗi 409 thì báo ghế bị mất theo details và gọi refetch', async () => {
+    const user = userEvent.setup();
+    const fetchSeatMap = vi.fn().mockResolvedValue(
+      makeSeatPayload('s1', [
+        {
+          id: 'a1',
+          row: 'A',
+          number: 1,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+        {
+          id: 'a2',
+          row: 'A',
+          number: 2,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+      ]),
+    );
+    const createHold = vi.fn().mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'SEAT_UNAVAILABLE',
+        message: 'Một số ghế vừa được người khác chọn',
+        details: [{ field: 'seatIds', seatId: 'a1', message: 'Ghế A1 đã được giữ' }],
+      }),
+    );
+
+    renderSeatPage({ fetchSeatMap, createHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    await user.click(screen.getByRole('button', { name: /Ghế A2/i }));
+    await user.click(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ghế bạn chọn không còn trống: A1. Vui lòng chọn lại.',
+    );
+    await waitFor(() => {
+      expect(fetchSeatMap).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('giữ ghế lỗi 429 thì hiển thị thông báo thao tác quá nhanh bằng tiếng Việt', async () => {
+    const user = userEvent.setup();
+    const fetchSeatMap = vi.fn().mockResolvedValue(
+      makeSeatPayload('s1', [
+        {
+          id: 'a1',
+          row: 'A',
+          number: 1,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+      ]),
+    );
+    const createHold = vi
+      .fn()
+      .mockRejectedValue(new ApiError({ status: 429, code: 'RATE_LIMITED', message: 'Too many' }));
+
+    renderSeatPage({ fetchSeatMap, createHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    await user.click(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.',
+    );
+  });
+
+  it('chọn ghế tạo khoảng trống ghế lẻ (không hợp lệ) thì khóa nút Giữ ghế và tiếp tục', async () => {
+    const user = userEvent.setup();
+    const fetchSeatMap = vi.fn().mockResolvedValue(
+      makeSeatPayload('s1', [
+        {
+          id: 'a1',
+          row: 'A',
+          number: 1,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+        {
+          id: 'a2',
+          row: 'A',
+          number: 2,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+        {
+          id: 'a3',
+          row: 'A',
+          number: 3,
+          colSpan: 1,
+          type: 'standard',
+          status: 'available',
+          price: 95000,
+        },
+      ]),
+    );
+
+    renderSeatPage({ fetchSeatMap });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    await user.click(screen.getByRole('button', { name: /Ghế A3/i }));
+
+    expect(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' })).toBeDisabled();
   });
 });

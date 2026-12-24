@@ -224,7 +224,7 @@ export function BookingProvider({
           ? error.message
           : 'Không thể giữ ghế, vui lòng thử lại';
       dispatch(holdFailed({ requestId, code, message }));
-      return { ok: false };
+      return { ok: false, error };
     }
   }, [dispatch]);
 

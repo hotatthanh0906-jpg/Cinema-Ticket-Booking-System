@@ -182,7 +182,13 @@ describe('BookingProvider & useBooking', () => {
       outcome = await result.current.requestHold();
     });
 
-    expect(outcome).toEqual({ ok: false });
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        code: 'SEAT_UNAVAILABLE',
+        message: 'Ghế đã được giữ',
+      },
+    });
     expect(result.current.state.hold.status).toBe('idle');
     expect(result.current.state.holdError).toEqual({
       code: 'SEAT_UNAVAILABLE',
