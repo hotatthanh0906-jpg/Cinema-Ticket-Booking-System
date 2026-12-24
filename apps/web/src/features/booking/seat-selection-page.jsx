@@ -72,10 +72,12 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
     return map;
   }, [seats]);
 
-  const isReady = isShowtimeSynced && !isLoading && !error;
+  const hasSeatData = rows.length > 0 || seats.length > 0;
+  const isReady = isShowtimeSynced && hasSeatData;
+  const canReconcileSeats = isReady && !isLoading && !error && seats.length > 0;
 
   useEffect(() => {
-    if (!isReady || seats.length === 0 || state.selectedSeatIds.length === 0) {
+    if (!canReconcileSeats || state.selectedSeatIds.length === 0) {
       return;
     }
     const lostIds = selectLostSeatIds(seats, state.selectedSeatIds);
@@ -87,7 +89,7 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
     const labels = lostIds.map((id) => getSeatLabel(seatById, id)).join(', ');
     selectSeats(remainingIds);
     setLostNotice(`Một số ghế bạn chọn không còn trống và đã được bỏ chọn: ${labels}.`);
-  }, [isReady, seats, state.selectedSeatIds, seatById, selectSeats]);
+  }, [canReconcileSeats, seats, state.selectedSeatIds, seatById, selectSeats]);
 
   const handleSelectionChange = useCallback(
     (nextSelectedSeatIds) => {
@@ -140,7 +142,7 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
     );
   }
 
-  if (error) {
+  if (error && !isReady) {
     return (
       <section aria-labelledby="seat-page-title" className="mx-auto max-w-4xl space-y-4 px-4 py-8">
         <h1 id="seat-page-title" className="text-2xl font-bold">
@@ -177,6 +179,18 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
         </h1>
         {roomName ? <p className="text-muted-foreground">{roomName}</p> : null}
       </header>
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <span>{error.message || 'Không thể làm mới sơ đồ ghế. Đang hiển thị dữ liệu cũ.'}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+            Thử lại
+          </Button>
+        </div>
+      ) : null}
 
       {lostNotice ? (
         <p

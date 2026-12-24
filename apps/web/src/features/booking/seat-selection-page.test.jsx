@@ -306,4 +306,49 @@ describe('SeatSelectionPage', () => {
     expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
     expect(fetchSeatMap).toHaveBeenCalledTimes(2);
   });
+
+  it('giữ sơ đồ và lựa chọn khi poll lỗi 500 rồi phục hồi khi bấm Thử lại', async () => {
+    const user = userEvent.setup();
+    const initialSeats = [
+      {
+        id: 'a1',
+        row: 'A',
+        number: 1,
+        colSpan: 1,
+        type: 'standard',
+        status: 'available',
+        price: 95000,
+      },
+    ];
+    const fetchSeatMap = vi
+      .fn()
+      .mockResolvedValueOnce(makeSeatPayload('s1', initialSeats))
+      .mockRejectedValueOnce(
+        new ApiError({ status: 500, code: 'INTERNAL_ERROR', message: 'Lỗi làm mới tạm thời' }),
+      )
+      .mockResolvedValueOnce(makeSeatPayload('s1', initialSeats, '2026-12-20T12:30:10Z'));
+
+    const { queryClient } = renderSeatPage({ fetchSeatMap });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    const summary = screen.getByRole('complementary', { name: 'Tóm tắt ghế đã chọn' });
+    expect(within(summary).getByText('Ghế đã chọn (1)')).toBeInTheDocument();
+
+    // Lần poll lỗi 500: vẫn giữ sơ đồ và ghế đang chọn, chỉ hiện cảnh báo nhỏ có nút Thử lại.
+    await queryClient.invalidateQueries({ queryKey: ['seat-map', 's1'] });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Lỗi làm mới tạm thời');
+    expect(screen.getByRole('button', { name: /Ghế A1/i })).toBeInTheDocument();
+    expect(within(summary).getByText('Ghế đã chọn (1)')).toBeInTheDocument();
+
+    // Bấm Thử lại thành công: cảnh báo biến mất và lựa chọn vẫn nguyên.
+    await user.click(within(alert).getByRole('button', { name: 'Thử lại' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(within(summary).getByText('Ghế đã chọn (1)')).toBeInTheDocument();
+    expect(fetchSeatMap).toHaveBeenCalledTimes(3);
+  });
 });
