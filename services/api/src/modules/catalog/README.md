@@ -47,9 +47,9 @@ Phòng 1 chiếu 2D. Phòng 2 xen kẽ 2D và 3D. Phòng IMAX luân phiên hai p
 
 Khi chạy lại, seed đối chiếu phòng và giờ bắt đầu, giữ ID, bỏ qua phòng ngừng hoạt động và các khung giờ trùng lịch. Seed giữ suất đã hủy, bổ sung ngày còn thiếu và không xóa lịch cũ. Suất nháp mẫu chuyển sang mở bán khi còn 1–6 ngày tới ngày chiếu. Suất mẫu đang bán hoặc đã bắt đầu trong 14 ngày trước chuyển thành `completed`. Vì lịch cũ được giữ lại, tổng số suất có thể vượt 504 khi chạy vào ngày khác.
 
-## Endpoint dự kiến
+## Phạm vi API
 
-Task 2.1 chưa cung cấp HTTP endpoint. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
+Task 2.2 triển khai router cho cụm rạp, phòng và sơ đồ ghế. Theo [hợp đồng API](../../../../../docs/spec/03-api-contract.md), các nhóm đường dẫn sau dùng tiền tố `/api/v1`.
 
 | Chức năng | Đường dẫn chính |
 | --- | --- |
@@ -59,7 +59,76 @@ Task 2.1 chưa cung cấp HTTP endpoint. Theo [hợp đồng API](../../../../..
 
 Trang chia sẻ phim `GET /share/movies/:id` nằm ngoài tiền tố này. Booking phụ trách `GET /api/v1/showtimes/:id/seats` để trả trạng thái ghế theo suất.
 
+## Cụm rạp
+
+Các đường dẫn dưới đây dùng tiền tố `/api/v1`. Một cụm rạp trả về các trường `id`, `name`, `address`, `city` và `phone`. Dữ liệu mẫu có thể chưa có địa chỉ hoặc số điện thoại.
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /cinemas` | Công khai | 200, danh sách trong `data` và thông tin phân trang trong `meta` |
+| `GET /cinemas/:id` | Công khai | 200, chi tiết một cụm rạp |
+| `POST /cinemas` | Admin | 201, cụm rạp vừa tạo và header `Location` |
+| `PATCH /cinemas/:id` | Admin | 200, cụm rạp sau khi cập nhật |
+| `DELETE /cinemas/:id` | Admin | 204, không có nội dung |
+
+Ví dụ, `GET /api/v1/cinemas?page=1&pageSize=20&sort=city:asc` lấy trang đầu theo thành phố. Mặc định sắp xếp theo `name:asc`, mỗi trang 20 mục, tối đa 100. Chỉ nhận `name` hoặc `city` với chiều `asc` hoặc `desc`. Nếu giá trị trùng nhau, API sắp xếp tiếp theo ID để giữ thứ tự giữa các trang.
+
+Khi tạo, gửi `name`, `address`, `city` và có thể thêm `phone` dạng chuỗi. Khi sửa, cần gửi ít nhất một trong bốn trường này. Không gửi `id` trong body.
+
+- Dữ liệu sai trả `422 VALIDATION_ERROR`. Cụm rạp không tồn tại trả `404 NOT_FOUND`.
+- Thao tác ghi cần đăng nhập và quyền admin. Thiếu xác thực trả 401, sai vai trò trả 403.
+- Tên trùng hoặc xóa rạp còn liên kết trả `409 INVALID_STATE`. PostgreSQL kiểm tra `cinemas.name` và khóa ngoại từ `rooms`, `users`, `price_rules` ngay trong câu lệnh ghi. API giữ nguyên dữ liệu liên kết.
+
+## Phòng chiếu
+
+| Phương thức và đường dẫn | Quyền | Kết quả |
+| --- | --- | --- |
+| `GET /cinemas/:cinemaId/rooms` | Manager của rạp, admin | 200, danh sách phòng phân trang |
+| `POST /cinemas/:cinemaId/rooms` | Admin | 201, phòng vừa tạo và header `Location` |
+| `GET /rooms/:id` | Manager của rạp, admin | 200, phòng và toàn bộ ghế |
+| `PATCH /rooms/:id` | Admin | 200, phòng sau cập nhật |
+| `DELETE /rooms/:id` | Admin | 204, xóa phòng và sơ đồ ghế khi chưa có suất chiếu |
+| `PUT /rooms/:id/seats` | Admin | 200, phòng và sơ đồ ghế đã lưu |
+
+Phòng gồm `id`, `cinemaId`, `name` và `status`. Danh sách cho phép sắp xếp theo `name` hoặc `status`, mặc định `name:asc`. Rạp chưa có phòng trả danh sách rỗng. Manager truy cập rạp khác nhận `404 NOT_FOUND` giống như khi tài nguyên không tồn tại.
+
+Khi tạo, truyền tên phòng trong `name`. Trạng thái mặc định là `active`. Khi sửa, gửi tên hoặc trạng thái (`active`, `inactive`) hoặc cả hai. Không thể đổi rạp của phòng qua PATCH. Trùng tên trong cùng một rạp hoặc xóa phòng đã có suất chiếu, kể cả suất nháp hay đã hủy, trả `409 INVALID_STATE`.
+
+Chi tiết phòng trả thêm `seats` theo hàng và số ghế tăng dần. Mỗi ghế có `id`, `row`, `number`, `type`, `colSpan`. Ghế đôi chiếm 2 ô. Trạng thái giữ ghế và giá theo suất thuộc API `GET /showtimes/:id/seats` của Booking.
+
+### Thay sơ đồ ghế
+
+Gửi toàn bộ sơ đồ tới `PUT /api/v1/rooms/:id/seats`. Ví dụ sau thay sơ đồ bằng hai ghế.
+
+```json
+{
+  "seats": [
+    { "row": "A", "number": 1, "type": "standard", "colSpan": 1 },
+    { "row": "H", "number": 1, "type": "couple", "colSpan": 2 }
+  ]
+}
+```
+
+Không gửi `id`, giá hay trạng thái giữ ghế. Hàng được chuẩn hóa thành chữ hoa. `number` là cột bắt đầu, tính từ 1. Ví dụ, ghế đôi H1 chiếm cột 1 và 2 nên ghế liền kề bên phải là H3. Có thể để trống cột làm lối đi. Sơ đồ rỗng, ghế chồng cột trong cùng hàng hoặc sai độ rộng trả `422 VALIDATION_ERROR`.
+
+Server giữ nguyên ID ở cùng hàng và số ghế, thêm vị trí mới và xóa vị trí bị bỏ khỏi danh sách. Đổi hàng hoặc số là xóa vị trí cũ và thêm vị trí mới. Các yêu cầu cùng phòng chạy lần lượt trong giao dịch. Nếu có lỗi, PostgreSQL hoàn tác toàn bộ thay đổi.
+
+API trả `409 INVALID_STATE` trong hai trường hợp sau.
+
+- Phòng có suất `on_sale` hoặc có vé `valid`, `checked_in` ở bất kỳ suất nào.
+- Sơ đồ xóa hoặc đổi loại, độ rộng của ghế vẫn được `seat_holds`, `booking_seats` hoặc `tickets` tham chiếu. Vé đã hủy vẫn bảo vệ ghế liên kết nhưng cho phép sửa vị trí khác.
+
+## Tích hợp với Core
+
+Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
+
+Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
+
+Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js) và [`registerRoomPaths(registry)`](./room.openapi.js) khi sinh OpenAPI 3.1. Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+
 ## Kiểm thử
+
+### Migration, seed và hàm dùng chung
 
 Chạy các lệnh từ `services/api` sau khi cài các gói của workspace. Unit test dùng dữ liệu giả cho lớp truy vấn giá và không cần PostgreSQL.
 
@@ -77,3 +146,19 @@ npm exec -- vitest run tests/integration/cinemas-migration.test.js tests/integra
 Test migration tạo schema riêng trong giao dịch để kiểm tra các bảng và chỉ mục. Test seed dùng bảng tạm và chạy lặp lại để đối chiếu ID, liên kết và lịch chiếu. Sau mỗi test, giao dịch được hoàn tác.
 
 Để nạp riêng dữ liệu mẫu vào CSDL phát triển đã migrate, chạy `npm exec -- knex seed:run --specific=01_catalog.js`. Xem [quy định về môi trường và seed](../../../../../docs/spec/05-env-and-seed.md).
+
+### Cụm rạp, phòng và sơ đồ ghế
+
+Từ `services/api`, sau khi cài các gói của workspace, chạy unit test bằng lệnh sau.
+
+```sh
+npm exec -- vitest run tests/unit/catalog-schema.test.js tests/unit/seat-layout.test.js tests/unit/seat-changes.test.js tests/unit/cinema.service.test.js tests/unit/room.service.test.js
+```
+
+Test HTTP dùng Supertest và PostgreSQL 17. CSDL riêng `cinema_core_test` cần có đủ `001_cinemas`, `002_users`, `003_catalog` và `004_booking`. Đặt `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL này và `DB_SCHEMA` trùng với schema đã chạy migration.
+
+[`createCatalogTestDb()`](../../../tests/helpers/catalog-test-db.js) dùng cấu hình `test` của [knexfile.js](../../../knexfile.js). Khi thiếu `TEST_DATABASE_URL`, hàm chỉ chấp nhận `DATABASE_URL` nếu tên CSDL là `cinema_core_test`. Mỗi test hoàn tác giao dịch riêng. [Ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền, kiểm tra đầu vào và xử lý lỗi trong lúc chờ middleware của Core.
+
+```sh
+npm exec -- vitest run tests/integration/cinema.test.js tests/integration/room.test.js
+```
