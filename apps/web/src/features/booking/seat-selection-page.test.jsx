@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,7 @@ function renderSeatPage({
   initialEntry = '/showtimes/s1/seats',
   fetchSeatMap,
   createHold = vi.fn(),
+  releaseHold = vi.fn(),
   initialShowtimeId = null,
   extraControls = null,
 }) {
@@ -51,6 +52,7 @@ function renderSeatPage({
   });
   const deps = createDeps();
   deps.bookingApi.createHold = createHold;
+  deps.bookingApi.releaseHold = releaseHold;
 
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -552,5 +554,251 @@ describe('SeatSelectionPage', () => {
     await user.click(screen.getByRole('button', { name: /Ghế A3/i }));
 
     expect(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' })).toBeDisabled();
+  });
+
+  it('polling trả held trong khi createHold đang chờ thì không đối soát, không gọi releaseHold và vẫn sang /checkout', async () => {
+    const user = userEvent.setup();
+    let resolvePoll;
+    let resolveHold;
+    const fetchSeatMap = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeSeatPayload('s1', [
+          {
+            id: 'a1',
+            row: 'A',
+            number: 1,
+            colSpan: 1,
+            type: 'standard',
+            status: 'available',
+            price: 95000,
+          },
+        ]),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePoll = resolve;
+          }),
+      );
+    const createHold = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveHold = resolve;
+        }),
+    );
+    const releaseHold = vi.fn().mockResolvedValue(undefined);
+
+    const { queryClient } = renderSeatPage({ fetchSeatMap, createHold, releaseHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+
+    // Bắt đầu một request polling trước khi gửi lệnh giữ ghế.
+    const pollPromise = queryClient.invalidateQueries({ queryKey: ['seat-map', 's1'] });
+    await waitFor(() => {
+      expect(fetchSeatMap).toHaveBeenCalledTimes(2);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' }));
+    expect(createHold).toHaveBeenCalledTimes(1);
+
+    // Poll cũ trả A1 đang held trong lúc createHold vẫn đang chờ.
+    await act(async () => {
+      resolvePoll(
+        makeSeatPayload(
+          's1',
+          [
+            {
+              id: 'a1',
+              row: 'A',
+              number: 1,
+              colSpan: 1,
+              type: 'standard',
+              status: 'held',
+              price: 95000,
+            },
+          ],
+          '2026-12-20T12:30:05Z',
+        ),
+      );
+      await pollPromise;
+    });
+    // Đợi React cập nhật sơ đồ ghế mới từ TanStack Query trước khi kiểm tra không đối soát.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Ghế A1.*đang được giữ/i })).toBeDisabled();
+    });
+
+    expect(screen.queryByText(/không còn trống/i)).not.toBeInTheDocument();
+    expect(releaseHold).not.toHaveBeenCalled();
+
+    // Hold thành công: vẫn chuyển sang /checkout và không gọi releaseHold.
+    await act(async () => {
+      resolveHold({
+        holdId: 'hold-1',
+        seatIds: ['a1'],
+        expiresAt: '2026-12-20T12:40:00Z',
+      });
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Trang checkout' })).toBeInTheDocument();
+    expect(releaseHold).not.toHaveBeenCalled();
+  });
+
+  it('polling gửi trước khi hold trả về nhưng resolve ngay sau khi createHold thành công thì không đối soát và không gọi releaseHold', async () => {
+    const user = userEvent.setup();
+    let resolvePoll;
+    let resolveHold;
+    const fetchSeatMap = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeSeatPayload('s1', [
+          {
+            id: 'a1',
+            row: 'A',
+            number: 1,
+            colSpan: 1,
+            type: 'standard',
+            status: 'available',
+            price: 95000,
+          },
+        ]),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePoll = resolve;
+          }),
+      );
+    const createHold = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveHold = resolve;
+        }),
+    );
+    const releaseHold = vi.fn().mockResolvedValue(undefined);
+
+    const { queryClient } = renderSeatPage({ fetchSeatMap, createHold, releaseHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+
+    // Bắt đầu poll trước khi createHold trả về.
+    const pollPromise = queryClient.invalidateQueries({ queryKey: ['seat-map', 's1'] });
+    await waitFor(() => {
+      expect(fetchSeatMap).toHaveBeenCalledTimes(2);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' }));
+    expect(createHold).toHaveBeenCalledTimes(1);
+
+    // Poll cũ trả về ngay sau khi createHold resolve.
+    await act(async () => {
+      resolveHold({
+        holdId: 'hold-1',
+        seatIds: ['a1'],
+        expiresAt: '2026-12-20T12:40:00Z',
+      });
+      resolvePoll(
+        makeSeatPayload(
+          's1',
+          [
+            {
+              id: 'a1',
+              row: 'A',
+              number: 1,
+              colSpan: 1,
+              type: 'standard',
+              status: 'held',
+              price: 95000,
+            },
+          ],
+          '2026-12-20T12:30:05Z',
+        ),
+      );
+      await pollPromise;
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Trang checkout' })).toBeInTheDocument();
+    expect(releaseHold).not.toHaveBeenCalled();
+  });
+
+  it('giữ ghế lỗi 409 thì refetch và vẫn đối soát bỏ chọn ghế đã bán như cũ', async () => {
+    const user = userEvent.setup();
+    const fetchSeatMap = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeSeatPayload('s1', [
+          {
+            id: 'a1',
+            row: 'A',
+            number: 1,
+            colSpan: 1,
+            type: 'standard',
+            status: 'available',
+            price: 95000,
+          },
+          {
+            id: 'a2',
+            row: 'A',
+            number: 2,
+            colSpan: 1,
+            type: 'standard',
+            status: 'available',
+            price: 95000,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        makeSeatPayload(
+          's1',
+          [
+            {
+              id: 'a1',
+              row: 'A',
+              number: 1,
+              colSpan: 1,
+              type: 'standard',
+              status: 'sold',
+              price: 95000,
+            },
+            {
+              id: 'a2',
+              row: 'A',
+              number: 2,
+              colSpan: 1,
+              type: 'standard',
+              status: 'available',
+              price: 95000,
+            },
+          ],
+          '2026-12-20T12:30:05Z',
+        ),
+      );
+    const createHold = vi.fn().mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'SEAT_UNAVAILABLE',
+        message: 'Một số ghế vừa được người khác chọn',
+        details: [{ field: 'seatIds', seatId: 'a1', message: 'Ghế A1 đã được bán' }],
+      }),
+    );
+
+    renderSeatPage({ fetchSeatMap, createHold });
+
+    expect(await screen.findByText('Phòng s1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Ghế A1/i }));
+    await user.click(screen.getByRole('button', { name: /Ghế A2/i }));
+    await user.click(screen.getByRole('button', { name: 'Giữ ghế và tiếp tục' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ghế bạn chọn không còn trống: A1. Vui lòng chọn lại.',
+    );
+    await waitFor(() => {
+      const summary = screen.getByRole('complementary', { name: 'Tóm tắt ghế đã chọn' });
+      expect(within(summary).getByText('Ghế đã chọn (1)')).toBeInTheDocument();
+      expect(within(summary).getByText('A2')).toBeInTheDocument();
+    });
+    expect(fetchSeatMap).toHaveBeenCalledTimes(2);
   });
 });
