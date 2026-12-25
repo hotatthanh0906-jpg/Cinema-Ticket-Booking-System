@@ -49,6 +49,7 @@ export function createNotificationClient({
   retryDelayMs = DEFAULT_RETRY_DELAY_MS,
   jitterRatio = 0.2,
   sleepImpl = sleep,
+  logger,
 } = {}) {
   const resolvedBaseUrl = baseUrl || process.env.NOTIFICATION_BASE_URL || '';
 
@@ -84,10 +85,19 @@ export function createNotificationClient({
         if (res.ok || res.status < 500 || attempt >= totalAttempts) {
           return res;
         }
+
+        logger?.warn(
+          { requestId: resolvedRequestId, path, status: res.status, attempt },
+          'Notification service returned 5xx; retrying',
+        );
       } catch (err) {
         if (attempt >= totalAttempts) {
           throw err;
         }
+        logger?.warn(
+          { requestId: resolvedRequestId, path, err: err?.message, attempt },
+          'Notification service request failed; retrying',
+        );
       }
 
       const baseDelay = retryDelayMs * 2 ** (attempt - 1);

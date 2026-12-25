@@ -87,7 +87,12 @@ export function createPaymentClient({
       return res.json();
     },
 
-    async simulatePayment(id, { outcome, failureReason, requestId } = {}) {
+    async simulatePayment(id, outcomeOrOptions, { requestId: optRequestId } = {}) {
+      const options =
+        typeof outcomeOrOptions === 'string'
+          ? { outcome: outcomeOrOptions }
+          : outcomeOrOptions || {};
+      const { outcome, failureReason, requestId = optRequestId } = options;
       const res = await fetchWithTimeout(
         fetchImpl,
         `${resolvedBaseUrl}/v1/payments/${id}/simulate`,
@@ -104,7 +109,10 @@ export function createPaymentClient({
       return res.json();
     },
 
-    async refundPayment(id, { amount, requestId } = {}) {
+    async refundPayment(id, amountOrOptions, { requestId: optRequestId } = {}) {
+      const options =
+        typeof amountOrOptions === 'number' ? { amount: amountOrOptions } : amountOrOptions || {};
+      const { amount, requestId = optRequestId } = options;
       const res = await fetchWithTimeout(
         fetchImpl,
         `${resolvedBaseUrl}/v1/payments/${id}/refund`,
