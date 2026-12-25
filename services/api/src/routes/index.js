@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
+import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
 import { createWebhookRepository } from '../modules/webhooks/payment.repository.js';
@@ -9,12 +10,14 @@ import { AppError } from '../utils/app-error.js';
 /**
  * Gắn toàn bộ router của Core API và handler 404 chuẩn REST.
  *
- * Trạng thái mount các module trên `main`:
+ * Trạng thái mount các module:
  * - `/internal/webhooks`: luôn mount (mặc định dùng repository thật nếu không truyền).
- * - `/api/v1/auth`: mount khi có `authRouter` hoặc cặp `{ authService, setRefreshCookie }`
- *   (chưa tự khởi tạo mặc định vì còn thiếu factory `authService` và email sender hoàn chỉnh).
- * - `/api/v1/showtimes/:id/seats`: mount khi có `seatStatusRouter` hoặc `seatStatusService`
- *   (chưa tự khởi tạo mặc định vì phụ thuộc `getShowtimeForSale` từ nhánh 2.4).
+ * - `/api/v1/auth`: mount khi có `authRouter` hoặc cặp `{ authService, setRefreshCookie }`.
+ * - `/api/v1/showtimes/:id/seats`: mount khi có `seatStatusRouter` hoặc `seatStatusService`.
+ * - `/api/v1/showtimes/:showtimeId/holds`, `/api/v1/holds/:holdId`: mount khi có
+ *   `seatHoldRouter` hoặc `seatHoldService`.
+ * - Lưu ý: middleware `optional-auth` (PR #34) chưa vào `main`, nên hiện tại hai route ghế
+ *   chỉ chạy luồng khách (`X-Guest-Token`). Không mount Catalog ở đây (Duy Anh tự nối).
  */
 export function mountRoutes(app, deps = {}) {
   const webhookRouter =
@@ -56,6 +59,18 @@ export function mountRoutes(app, deps = {}) {
       createSeatStatusRouter({
         seatStatusService: deps.seatStatusService,
         resolveActor: deps.resolveActor,
+      }),
+    );
+  }
+
+  if (deps.seatHoldRouter) {
+    apiRouter.use(deps.seatHoldRouter);
+  } else if (deps.seatHoldService) {
+    apiRouter.use(
+      createSeatHoldRouter({
+        seatHoldService: deps.seatHoldService,
+        resolveActor: deps.resolveActor,
+        rateLimit: deps.holdRateLimit,
       }),
     );
   }
