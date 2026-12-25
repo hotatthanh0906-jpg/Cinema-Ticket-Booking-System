@@ -69,6 +69,24 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
 
+### Hồ sơ cá nhân — phụ thuộc task 5.7
+
+`GET /users/me` và `PATCH /users/me` yêu cầu authenticate thật, cho mọi vai trò
+tài khoản đã active/xác thực theo bảng endpoint; trang FE `/me` vẫn chỉ cho
+customer theo quy ước route. Thành công trả 200:
+
+```json
+{ "data": { "id": "11111111-1111-4111-8111-111111111111", "email": "an@example.com", "fullName": "Nguyễn Văn An", "phone": null, "role": "customer", "cinemaId": null } }
+```
+
+DTO chỉ có sáu trường này; phone là chuỗi +84 hoặc null nếu chưa cung cấp.
+PATCH nhận ít nhất một trong fullName, phone và từ chối trường khác bằng 422.
+fullName theo quy tắc đăng ký. Bỏ phone giữ nguyên; gửi chuỗi rỗng/khoảng trắng
+xóa số (lưu NULL); null bị từ chối. Thành công trả hồ sơ mới. Không đổi email,
+role, cinemaId, status qua endpoint này. Không nhận userId từ body/query.
+Response luôn no-store; thiếu/sai/hết hạn JWT, khóa tài khoản và lỗi DB tuân theo
+middleware task 1.5. Nếu user biến mất sau authenticate, trả 401 INVALID_TOKEN.
+
 ### Mật khẩu, khóa đăng nhập và đăng xuất (task 1.4)
 
 - Mật khẩu mới dùng quy tắc đăng ký (ít nhất 8 ký tự, có chữ và số, tối đa
@@ -260,6 +278,14 @@ Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_a
 | `POST /me/bookings/:id/cancel` | C | Hủy theo chính sách. |
 | `GET /bookings` | M (rạp mình), A | Lọc `cinemaId`, `showtimeId`, `status`, `code`, `from`, `to`; phân trang. |
 | `POST /bookings/:id/cancel` | M (rạp mình), A | Hủy hộ khách. |
+
+### DTO lịch sử cá nhân dùng cho task 5.7
+
+`GET /me/bookings` trả `{ data: [...], meta: { page, pageSize, total, totalPages } }`.
+Mỗi phần tử có tối thiểu `id`, `code`, `status`, `totalAmount` (số nguyên VND),
+`createdAt` (ISO UTC). FE dùng pageSize 20, sort `createdAt:desc`; backend lọc theo
+userId đã xác thực, không nhận userId của người khác từ client. API do mảng 3
+triển khai; FE không tự suy ra lịch sử từ sessionStorage hay dữ liệu guest.
 
 ## 5. Core API: vận hành, báo cáo, nội bộ (mảng 4)
 
