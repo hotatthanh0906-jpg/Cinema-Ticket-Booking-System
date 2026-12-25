@@ -4,6 +4,27 @@ import { SignJWT, importPKCS8, importSPKI, jwtVerify } from 'jose';
 export const SERVICE_TOKEN_ISSUER = 'cinema-core';
 export const SERVICE_TOKEN_TTL_SECONDS = 60;
 
+const privateKeyCache = new Map();
+const publicKeyCache = new Map();
+
+async function getPrivateKey(pem) {
+  let cached = privateKeyCache.get(pem);
+  if (!cached) {
+    cached = await importPKCS8(pem, 'EdDSA');
+    privateKeyCache.set(pem, cached);
+  }
+  return cached;
+}
+
+async function getPublicKey(pem) {
+  let cached = publicKeyCache.get(pem);
+  if (!cached) {
+    cached = await importSPKI(pem, 'EdDSA');
+    publicKeyCache.set(pem, cached);
+  }
+  return cached;
+}
+
 /**
  * So sánh chuỗi an toàn thời gian bằng `crypto.timingSafeEqual`.
  * Tránh rò rỉ độ dài hoặc nội dung API key / bí mật qua timing attack.
@@ -63,7 +84,7 @@ export async function signEd25519ServiceToken({
   }
 
   const pem = decodePemFromEnv(privateKeyPem);
-  const privateKey = await importPKCS8(pem, 'EdDSA');
+  const privateKey = await getPrivateKey(pem);
 
   const normalizedScope = Array.isArray(scope) ? scope.join(' ') : scope;
 
@@ -114,7 +135,7 @@ export async function verifyEd25519ServiceToken({
 
   try {
     const pem = decodePemFromEnv(publicKeyPem);
-    const publicKey = await importSPKI(pem, 'EdDSA');
+    const publicKey = await getPublicKey(pem);
 
     const { payload } = await jwtVerify(token, publicKey, {
       algorithms: ['EdDSA'],

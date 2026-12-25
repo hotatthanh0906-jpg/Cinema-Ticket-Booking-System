@@ -158,7 +158,7 @@ export function createAuthService({
   }
 
   async function login({ email, password }, { requestId, ip, userAgent } = {}) {
-    const user = await repository.findUserByEmail(email);
+    let user = await repository.findUserByEmail(email);
 
     const passwordHash = user ? user.passwordHash : dummyPasswordHash;
 
@@ -192,7 +192,13 @@ export function createAuthService({
       throw new AppError('ACCOUNT_LOCKED', 403, 'Tài khoản đang bị khóa');
     }
 
-    await loginAttempts.recordSuccess(user.id, { requestId });
+    const latestUser = await loginAttempts.recordSuccess(user.id, { requestId });
+    if (latestUser) {
+      if (latestUser.passwordHash !== passwordHash) {
+        throw new AppError('INVALID_CREDENTIALS', 401, 'Email hoặc mật khẩu không đúng');
+      }
+      user = latestUser;
+    }
 
     if (user.status !== 'active' || user.emailVerifiedAt == null) {
       throw new AppError('EMAIL_NOT_VERIFIED', 403, 'Vui lòng xác thực email trước khi đăng nhập');
@@ -200,12 +206,18 @@ export function createAuthService({
 
     const accessToken = await signAccessToken(user, jwtConfig);
 
-    const refreshSession = await createRefreshSession({
+    const sessionInput = {
       userId: user.id,
       createdIp: ip,
       userAgent,
       requestId,
-    });
+    };
+    // Real task 1.4 hooks return the fresh account. The credential guard is
+    // rechecked under the session's user lock if reset races after recordSuccess.
+    // Older task 1.2 test doubles may still return undefined.
+    const refreshSession = latestUser
+      ? await createRefreshSession(sessionInput, { expectedPasswordHash: passwordHash })
+      : await createRefreshSession(sessionInput);
 
     return {
       accessToken,

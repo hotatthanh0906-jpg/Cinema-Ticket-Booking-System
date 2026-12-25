@@ -10,7 +10,74 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 - **Refresh token**: cookie `refresh_token`, `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, sống 7 ngày, xoay vòng mỗi lần dùng. Dùng lại token cũ thì trả 401 `REFRESH_REUSED` và thu hồi cả họ token. Khi tải lại trang, FE gọi `POST /auth/refresh` để lấy access token mới. FE gọi các endpoint `/auth/*` với `credentials: 'include'`.
 - **Danh tính khách vãng lai**: lần giữ ghế đầu tiên Core trả `guestToken` (chuỗi ngẫu nhiên). FE lưu trong `sessionStorage` và gửi lại ở header `X-Guest-Token` cho các lời gọi tiếp theo (giữ ghế, đặt chỗ, thanh toán, xem đặt chỗ). Server chỉ lưu bản băm của token này.
 
+### Middleware xác thực và phân quyền (task 1.5)
+
+- `authenticate` nhận Authorization dạng Bearer; thiếu header trả 401
+  `UNAUTHENTICATED`. Header có nhưng rỗng/sai scheme/thiếu token hoặc sai token
+  trả 401 `INVALID_TOKEN`; token hết hạn trả 401 `TOKEN_EXPIRED`.
+  `optionalAuthenticate` chỉ cho guest khi header hoàn toàn vắng mặt, xóa
+  `req.user` và phạm vi rạp cũ; header lỗi không được fallback sang guest.
+- JWT được verify bằng helper task 1.2. Sau đó đọc đúng các trường tài khoản
+  cần thiết từ DB; user không tồn tại trả 401 `INVALID_TOKEN`. Khóa quản trị
+  hoặc khóa tạm còn hạn trả 403 `ACCOUNT_LOCKED`; chưa active/xác thực trả 403
+  `EMAIL_NOT_VERIFIED`. Role/cinemaId khác claims trả 401 `INVALID_TOKEN` để
+  client refresh. UUID được đối chiếu theo giá trị, không phân biệt hoa thường.
+  Lỗi đọc DB truyền đến middleware lỗi dưới dạng 500, không đổi thành 401.
+- Factory xác thực có tùy chọn nội bộ `allowTemporaryLock: true` chỉ dành cho
+  route khôi phục bằng `change-password` của task 1.4. Nó không bỏ qua khóa
+  quản trị, xác thực email hay chữ ký JWT. Các route khác dùng mặc định false.
+- `req.user` chỉ có `{ id, role, cinemaId }`, không lấy quyền từ body/query hoặc
+  cookie refresh. `authorize(...roles)` yêu cầu user hợp lệ; thiếu trả 401,
+  sai role trả 403 `FORBIDDEN`. Danh sách rỗng/role ngoài bốn role tài khoản là
+  lỗi cấu hình lúc khởi tạo route. Route G,C dùng helper riêng chỉ cho guest
+  đã qua optional auth hoặc customer, chặn staff/manager/admin bằng 403.
+- `scopeToCinema` chỉ dùng cho staff/manager/admin: staff/manager bắt buộc có
+  cinemaId UUID hợp lệ, gán `req.cinemaScope` theo danh tính; admin gán null.
+  Customer trả 403; thiếu/sai danh tính trả 401. Không lấy scope từ request.
+  Repository phải áp scope vào cả SELECT/UPDATE/DELETE. Thiếu scope là lỗi
+  cấu hình, không được hiểu là admin. CinemaId tường minh ngoài phạm vi trả
+  404 `NOT_FOUND` cho cả danh sách và chi tiết, không bỏ qua bộ lọc hoặc trả dữ
+  liệu rạp khác. Validate query/params trước khi sử dụng giá trị này.
+- Helper quyền sở hữu chỉ cho customer khớp userId có giá trị hoặc guest khớp
+  guestTokenHash có giá trị. Guest token phải là chuỗi không chỉ gồm khoảng
+  trắng, giữ nguyên nội dung khi băm. Hash so sánh bằng timingSafeEqual trên
+  buffer hợp lệ cùng độ dài. Tài nguyên gắn userId không được mở bằng guest
+  header; khi có user đã xác thực không fallback sang guest. Sai chủ, thiếu
+  token hoặc tài nguyên không tồn tại đều cùng 404 `NOT_FOUND`.
+- Helper đọc booking cho phép thêm admin hoặc manager đúng phạm vi rạp theo
+  contract; staff trả 403. Nhánh quản trị này không áp dụng cho payment/hold;
+  helper quyền sở hữu mặc định không có ngoại lệ admin. cinemaId của booking
+  phải do repository suy ra qua showtime/room, không lấy từ client. Helper chỉ
+  kiểm tra truy cập; response vẫn phải dùng DTO để không trả guestTokenHash.
+
 ## 2. Core API: tài khoản và người dùng (mảng 1)
+
+### Bảo mật HTTP và giới hạn tần suất (task 1.6)
+
+- `/api/v1` giới hạn 300 request/phút/IP; riêng `POST /auth/login` thêm giới hạn
+  10 request/15 phút/IP, tính cả thành công và lỗi validation/nghiệp vụ. Limiter
+  đăng nhập chạy trước validate và service (bcrypt/DB). JSON sai cú pháp hoặc quá
+  lớn bị parser chung từ chối trước khi đến limiter đăng nhập, vẫn tính vào
+  giới hạn toàn cục. Đây là giới hạn theo IP, độc lập với khóa tài khoản sau 5 lần
+  sai mật khẩu của task 1.4.
+- Vượt ngưỡng trả 429 `RATE_LIMITED`, `Retry-After` là số giây nguyên cần chờ,
+  lỗi JSON chuẩn có `requestId`, `Cache-Control: no-store`. Các header `RateLimit`
+  và `RateLimit-Policy` mô tả hạn mức. Bộ đếm trong bộ nhớ riêng cho mỗi instance;
+  khởi động lại process sẽ reset và chưa chia sẻ giữa nhiều replica.
+- CORS chỉ áp dụng `/api/v1`, dùng `ALLOWED_ORIGINS`, bật credentials, không dùng
+  wildcard. Origin ngoài danh sách hoặc `null` không nhận header cho phép CORS;
+  middleware không tự biến chúng thành lỗi 500. Request server-to-server không
+  có Origin vẫn đi tiếp. Refresh/logout luôn có kiểm tra Origin riêng trả 403.
+- Preflight hợp lệ được trả 204 trước parser và limiter. Cho phép các header
+  `Authorization`, `Content-Type`, `X-Guest-Token`, `X-Request-Id`; expose
+  `X-Request-Id`, `Retry-After`, `RateLimit`, `RateLimit-Policy` cho trình duyệt.
+- Helmet gắn header bảo mật chung. `/docs` giữ CSP với script cùng origin,
+  style inline và ảnh data; chỉ tắt `upgrade-insecure-requests` riêng docs khi
+  chạy HTTP cục bộ. CSP chặt của `/share/movies/:id` được giữ nguyên.
+- JSON parser giới hạn 100kb chỉ nằm trong router `/api/v1`, sau nhánh webhook
+  dùng raw body. CORS và limiter API không áp dụng webhook, SSR, docs hay health.
+
+### Endpoint
 
 | Endpoint | Quyền | Mô tả |
 | :-- | :-- | :-- |
@@ -28,6 +95,98 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `GET /users` | A | Lọc `role`, `status`, `q`; phân trang. |
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
+
+### Hồ sơ cá nhân — phụ thuộc task 5.7
+
+`GET /users/me` và `PATCH /users/me` yêu cầu authenticate thật, cho mọi vai trò
+tài khoản đã active/xác thực theo bảng endpoint; trang FE `/me` vẫn chỉ cho
+customer theo quy ước route. Thành công trả 200:
+
+```json
+{ "data": { "id": "11111111-1111-4111-8111-111111111111", "email": "an@example.com", "fullName": "Nguyễn Văn An", "phone": null, "role": "customer", "cinemaId": null } }
+```
+
+DTO chỉ có sáu trường này; phone là chuỗi +84 hoặc null nếu chưa cung cấp.
+PATCH nhận ít nhất một trong fullName, phone và từ chối trường khác bằng 422.
+fullName theo quy tắc đăng ký. Bỏ phone giữ nguyên; gửi chuỗi rỗng/khoảng trắng
+xóa số (lưu NULL); null bị từ chối. Thành công trả hồ sơ mới. Không đổi email,
+role, cinemaId, status qua endpoint này. Không nhận userId từ body/query.
+Response luôn no-store; thiếu/sai/hết hạn JWT, khóa tài khoản và lỗi DB tuân theo
+middleware task 1.5. Nếu user biến mất sau authenticate, trả 401 INVALID_TOKEN.
+
+### Mật khẩu, khóa đăng nhập và đăng xuất (task 1.4)
+
+- Mật khẩu mới dùng quy tắc đăng ký (ít nhất 8 ký tự, có chữ và số, tối đa
+  72 byte UTF-8). `currentPassword` dùng quy tắc mật khẩu đăng nhập: chuỗi không
+  rỗng, tối đa 72 byte; không trim hay áp lại quy tắc tạo mật khẩu.
+- `forgot-password`: email hợp lệ luôn nhận 204 trong các nhánh nghiệp vụ.
+  Email không tồn tại hoặc tài khoản khóa quản trị (`status = locked`) không tạo
+  token và không gửi email. Tài khoản khác, kể cả đang khóa tạm hoặc chưa xác
+  thực, nhận token `password_reset` hạn 1 giờ, lưu băm. Link cũ chưa dùng còn
+  hiệu lực tới khi reset/đổi mật khẩu thành công. Gửi email sau commit; gửi lỗi
+  vẫn 204, log không chứa token/URL/nội dung lỗi SMTP. JSON/validation/lỗi DB
+  vẫn theo chuẩn REST. Link dùng `/reset-password?token=...` từ `WEB_BASE_URL`.
+- `reset-password`: token không tồn tại, sai purpose hoặc đã dùng trả 401
+  `INVALID_TOKEN`; kiểm tra các điều kiện đó trước hết hạn. Token chưa dùng có
+  `expires_at <= now` trả 401 `TOKEN_EXPIRED`. User khóa quản trị trả 403
+  `ACCOUNT_LOCKED`. Thành công cập nhật mật khẩu, đặt `used_at` cho tất cả token
+  `password_reset` chưa dùng và thu hồi mọi refresh token trong cùng transaction.
+  Xóa bộ đếm sai và khóa tạm, giữ nguyên `status` và `email_verified_at`.
+- `change-password`: yêu cầu Bearer token qua middleware `authenticate` thật,
+  không dùng Origin. Thiếu dependency middleware bị lỗi cấu hình 500, không được
+  bỏ qua bảo vệ; middleware không gán user hợp lệ bị 401 `UNAUTHENTICATED`.
+  Khóa quản trị trả 403 `ACCOUNT_LOCKED`; chưa active/xác thực trả 403
+  `EMAIL_NOT_VERIFIED`; sai mật khẩu hiện tại trả 401 `INVALID_CREDENTIALS`.
+  Cho phép người có access token hợp lệ khôi phục từ khóa tạm. Thành công cũng
+  xóa bộ đếm/khóa tạm, vô hiệu hóa reset token và thu hồi mọi refresh token.
+- `logout`: không cần JSON body. Origin thiếu/null/ngoài danh sách trả 403
+  `ORIGIN_NOT_ALLOWED` và không thay đổi cookie/phiên. Origin hợp lệ: thu hồi
+  họ của refresh token hiện tại, kể cả token đã hết hạn/thu hồi. Thiếu cookie,
+  cookie sai kiểu hoặc token không tồn tại đều 204; luôn xóa cookie khi thành công.
+  Không thu hồi họ khác của cùng user. Lỗi DB trả 500 và giữ cookie để thử lại.
+- Reset/đổi mật khẩu/logout thành công trả 204 không body, xóa refresh cookie
+  với Path/cờ như task 1.3. Mọi response của các route này có `Cache-Control: no-store`.
+- Sai 5 lần liên tiếp: transaction khóa dòng user, đặt khóa tạm 15 phút, thu hồi
+  mọi refresh token; commit trước khi hook `recordFailure` ném `ACCOUNT_LOCKED`.
+  HTTP login vẫn trả 401 `INVALID_CREDENTIALS` khi sai mật khẩu, kể cả lần 5.
+  Đang khóa thì không tăng bộ đếm/gia hạn khóa. Hết hạn khóa: lần sai kế tiếp là
+  lần 1 và xóa `locked_until`. Mật khẩu đúng khi còn khóa trả 403 `ACCOUNT_LOCKED`.
+  `recordSuccess` khóa và kiểm tra lại user trước khi xóa bộ đếm, không mở khóa
+  quản trị hoặc khóa tạm chưa hết hạn; trả user mới nhất cho bước cấp token.
+- Thứ tự khóa: user trước, sau đó token. Reset đọc sơ bộ token không khóa để lấy
+  userId, khóa user rồi khóa và kiểm tra lại token; hai reset token khác nhau
+  của cùng user không được gây deadlock. Phát hành phiên đăng nhập phải kiểm tra
+  lại bản băm mật khẩu đã xác nhận dưới khóa user để không tạo phiên từ mật khẩu
+  cũ khi reset/đổi mật khẩu xảy ra đồng thời.
+- Thu hồi refresh token không tự hủy access JWT đã cấp; JWT vẫn có giới hạn
+  15 phút theo hợp đồng. Kiểm tra tài khoản tại route bảo vệ thuộc task 1.5.
+
+### Làm mới phiên (task 1.3)
+
+`POST /auth/refresh` không yêu cầu JSON body. Cookie được đọc tại router auth,
+nên router có thể chạy độc lập với middleware cookie toàn cục.
+
+- Kiểm tra `Origin` trước khi xử lý phiên: phải khớp một origin trong
+  `ALLOWED_ORIGINS`. Thiếu header, `Origin: null` hoặc origin không được phép
+  đều trả 403 `ORIGIN_NOT_ALLOWED`, không thay đổi phiên hay cookie.
+- Thiếu cookie `refresh_token`: 401 `UNAUTHENTICATED`. Token không hợp lệ hoặc
+  không tìm thấy: 401 `INVALID_TOKEN`.
+- Token đã thu hồi được kiểm tra trước hạn dùng: thu hồi cả `family_id`, commit
+  transaction rồi trả 401 `REFRESH_REUSED`, kể cả khi token cũ đã hết hạn.
+- Token chưa thu hồi nhưng `expires_at <= now`: 401 `TOKEN_EXPIRED`.
+- Đọc tài khoản hiện tại từ `users`. Khóa quản trị hoặc khóa tạm chưa hết hạn:
+  403 `ACCOUNT_LOCKED`; chưa active hoặc chưa xác thực email:
+  403 `EMAIL_NOT_VERIFIED`. Không phát hành token mới cho các trường hợp này.
+- Thành công trả cùng cấu trúc với đăng nhập:
+  `{ "data": { "accessToken": "...", "expiresIn": 900, "user": { "id": "...", "email": "...", "fullName": "...", "role": "customer", "cinemaId": null } } }`.
+  Hồ sơ và claims lấy từ bản ghi người dùng mới nhất, chỉ trả các trường DTO này.
+- Token mới giữ nguyên `family_id`, lưu IP và User-Agent của request refresh,
+  có hạn 7 ngày từ khi cấp. Token cũ có `revoked_at` và `replaced_by` trỏ tới
+  token mới; mọi cập nhật nằm trong một transaction. Hai request dùng cùng token
+  chỉ có một lần xoay vòng; request còn lại phát hiện dùng lại và thu hồi cả họ.
+- Response luôn có `Cache-Control: no-store`. Thành công đặt cookie mới; lỗi
+  xác thực phiên hoặc trạng thái tài khoản xóa cookie với cùng Path và các cờ
+  cookie. Lỗi hạ tầng không tự xóa cookie. Refresh token gốc không trả trong JSON.
 
 ### Phản hồi đăng ký
 
@@ -146,6 +305,14 @@ Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_a
 | `POST /me/bookings/:id/cancel` | C | Hủy theo chính sách. |
 | `GET /bookings` | M (rạp mình), A | Lọc `cinemaId`, `showtimeId`, `status`, `code`, `from`, `to`; phân trang. |
 | `POST /bookings/:id/cancel` | M (rạp mình), A | Hủy hộ khách. |
+
+### DTO lịch sử cá nhân dùng cho task 5.7
+
+`GET /me/bookings` trả `{ data: [...], meta: { page, pageSize, total, totalPages } }`.
+Mỗi phần tử có tối thiểu `id`, `code`, `status`, `totalAmount` (số nguyên VND),
+`createdAt` (ISO UTC). FE dùng pageSize 20, sort `createdAt:desc`; backend lọc theo
+userId đã xác thực, không nhận userId của người khác từ client. API do mảng 3
+triển khai; FE không tự suy ra lịch sử từ sessionStorage hay dữ liệu guest.
 
 ## 5. Core API: vận hành, báo cáo, nội bộ (mảng 4)
 

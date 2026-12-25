@@ -65,6 +65,19 @@ describe('Notification service-to-server auth (X-API-Key + Ed25519)', () => {
       .send({});
     expect(badAudRes.status).toBe(401);
     expect(badAudRes.body.error.code).toBe('INVALID_TOKEN');
+
+    const wrongScopeToken = await signEd25519ServiceToken({
+      privateKeyPem,
+      aud: 'notification',
+      scope: 'payments:create',
+    });
+    const badScopeRes = await request(app)
+      .post('/v1/notifications/email-verification')
+      .set('X-API-Key', apiKey)
+      .set('Authorization', `Bearer ${wrongScopeToken}`)
+      .send({});
+    expect(badScopeRes.status).toBe(401);
+    expect(badScopeRes.body.error.code).toBe('INVALID_TOKEN');
   });
 
   it('trả về 202 khi đủ X-API-Key và token Ed25519 aud=notification', async () => {
