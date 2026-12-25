@@ -52,21 +52,38 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
   const [holdActionError, setHoldActionError] = useState(null);
   const [isSeatSelectionValid, setIsSeatSelectionValid] = useState(true);
   const isSubmittingHoldRef = useRef(false);
+  const pollRequestSeqRef = useRef(0);
+  const lastResolvedPollSeqRef = useRef(0);
+  const minPollSeqForReconcileRef = useRef(0);
 
   useEffect(() => {
     setLostNotice(null);
     setHoldActionError(null);
     setIsSeatSelectionValid(true);
+    minPollSeqForReconcileRef.current = 0;
+    lastResolvedPollSeqRef.current = 0;
     if (showtimeId) {
       setShowtime(showtimeId);
     }
   }, [showtimeId, setShowtime]);
 
+  const trackedFetchSeatMap = useCallback(
+    async (args) => {
+      const seq = (pollRequestSeqRef.current += 1);
+      const payload = await activeFetchSeatMap(args);
+      if (!args?.signal?.aborted && seq > lastResolvedPollSeqRef.current) {
+        lastResolvedPollSeqRef.current = seq;
+      }
+      return payload;
+    },
+    [activeFetchSeatMap],
+  );
+
   const isShowtimeSynced = Boolean(showtimeId) && state.showtimeId === showtimeId;
 
   const { rows, seats, roomName, error, isLoading, refetch } = useSeatMap({
     showtimeId,
-    fetchSeatMap: activeFetchSeatMap,
+    fetchSeatMap: trackedFetchSeatMap,
     onServerTime: syncServerTime,
   });
 
@@ -80,13 +97,19 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
 
   const hasSeatData = rows.length > 0 || seats.length > 0;
   const isReady = isShowtimeSynced && hasSeatData;
-  const canReconcileSeats = isReady && !isLoading && !error && seats.length > 0;
+  const canReconcileSeats =
+    isReady && !isLoading && !error && seats.length > 0 && state.hold.status !== 'requesting';
 
   useEffect(() => {
     if (!canReconcileSeats || state.selectedSeatIds.length === 0) {
       return;
     }
-    const lostIds = selectLostSeatIds(seats, state.selectedSeatIds);
+    if (lastResolvedPollSeqRef.current < minPollSeqForReconcileRef.current) {
+      return;
+    }
+    const ownHeldSet = state.hold.status === 'active' ? new Set(state.hold.seatIds) : null;
+    const rawLostIds = selectLostSeatIds(seats, state.selectedSeatIds);
+    const lostIds = ownHeldSet ? rawLostIds.filter((id) => !ownHeldSet.has(id)) : rawLostIds;
     if (lostIds.length === 0) {
       return;
     }
@@ -95,7 +118,15 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
     const labels = lostIds.map((id) => getSeatLabel(seatById, id)).join(', ');
     selectSeats(remainingIds);
     setLostNotice(`Một số ghế bạn chọn không còn trống và đã được bỏ chọn: ${labels}.`);
-  }, [canReconcileSeats, seats, state.selectedSeatIds, seatById, selectSeats]);
+  }, [
+    canReconcileSeats,
+    seats,
+    state.selectedSeatIds,
+    state.hold.status,
+    state.hold.seatIds,
+    seatById,
+    selectSeats,
+  ]);
 
   const handleSelectionChange = useCallback(
     (nextSelectedSeatIds) => {
@@ -127,9 +158,12 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
     }
 
     isSubmittingHoldRef.current = true;
+    // Bỏ qua mọi response polling bắt đầu trước khi lệnh giữ ghế hoàn tất.
+    minPollSeqForReconcileRef.current = pollRequestSeqRef.current + 1;
     setHoldActionError(null);
     try {
       const outcome = await requestHold();
+      minPollSeqForReconcileRef.current = pollRequestSeqRef.current + 1;
       if (outcome?.ok) {
         navigate('/checkout');
         return;
