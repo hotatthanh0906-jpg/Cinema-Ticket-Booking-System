@@ -27,11 +27,13 @@ function responseSchema(name, status) {
 }
 
 describe('OpenAPI của auth', () => {
-  it('có đủ bốn endpoint công khai và yêu cầu body', () => {
+  it('có bốn endpoint có body và endpoint refresh dùng cookie', () => {
     const names = ['register', 'verify-email', 'resend-verification', 'login'];
 
     expect(Object.keys(document.paths).sort()).toEqual(
-      names.map((name) => `/api/v1/auth/${name}`).sort(),
+      [...names, 'refresh', 'forgot-password', 'reset-password', 'change-password', 'logout']
+        .map((name) => `/api/v1/auth/${name}`)
+        .sort(),
     );
 
     for (const name of names) {
@@ -39,6 +41,47 @@ describe('OpenAPI của auth', () => {
       expect(operation(name).requestBody.required).toBe(true);
       expect(requestSchema(name).type).toBe('object');
     }
+  });
+
+  it('task 1.4 mô tả schema, Bearer, logout không body và response 204', () => {
+    for (const name of ['forgot-password', 'reset-password', 'change-password', 'logout']) {
+      expect(operation(name).responses[204].content).toBeUndefined();
+    }
+    expect(operation('logout').requestBody).toBeUndefined();
+    expect(operation('logout').parameters).toContainEqual(
+      expect.objectContaining({ name: 'Origin', required: true }),
+    );
+    expect(operation('logout').security).toEqual([{ RefreshCookie: [] }, {}]);
+    expect(operation('change-password').security).toEqual([{ BearerAuth: [] }]);
+    expect(document.components.securitySchemes.BearerAuth).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
+    });
+    const current = requestSchema('change-password').properties.currentPassword;
+    expect(current.minLength).toBe(1);
+    expect(current.pattern).toBeUndefined();
+    expect(current.description).toContain('72 byte');
+    expect(requestSchema('change-password').properties.newPassword.minLength).toBe(8);
+    expect(requestSchema('reset-password').required).toEqual(['token', 'newPassword']);
+  });
+
+  it('refresh không có requestBody, yêu cầu Origin và trả DTO giống login', () => {
+    const refresh = operation('refresh');
+    expect(refresh.requestBody).toBeUndefined();
+    expect(refresh.security).toEqual([{ RefreshCookie: [] }]);
+    expect(document.components.securitySchemes.RefreshCookie).toMatchObject({
+      type: 'apiKey',
+      in: 'cookie',
+      name: 'refresh_token',
+    });
+    expect(refresh.parameters).toContainEqual(
+      expect.objectContaining({ name: 'Origin', in: 'header', required: true }),
+    );
+    expect(responseSchema('refresh', 200)).toEqual(responseSchema('login', 200));
+    expect(refresh.responses[200].headers['Set-Cookie']).toBeDefined();
+    expect(refresh.responses[200].headers['Cache-Control'].schema.const).toBe('no-store');
+    expect(refresh.responses[401].description).toContain('REFRESH_REUSED');
+    expect(refresh.responses[403].description).toContain('ORIGIN_NOT_ALLOWED');
   });
 
   it('mô tả email và quy tắc mật khẩu đăng ký đúng', () => {

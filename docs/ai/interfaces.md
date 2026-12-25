@@ -29,7 +29,10 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
-Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Implementation của task 1.3 và 1.4 còn chờ tích hợp; bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
+Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
+`createRefreshTokenService` và `createRefreshCookie`; task 1.4 cung cấp hook
+`createLoginAttemptsService`. Phần khởi tạo ứng dụng đầy đủ còn chờ tích hợp.
+Bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
 
 | Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |
 | --- | --- | --- |
@@ -51,21 +54,104 @@ mật khẩu đúng mới kiểm tra email và phát hành token. Khóa tạm h�
 quản trị phải được phân biệt nhất quán khi tích hợp task 1.4; kiểm thử với bản
 giả không thay thế kiểm thử cơ chế khóa thật và cookie refresh thật.
 
+### Điểm nối refresh — task 1.3
+
+- `config/refresh-config.js`: `loadRefreshConfig(environment)` trả
+  `{ refreshTokenTtlDays, cookieSecure, allowedOrigins }`; kiểm tra ba biến
+  `REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE`, `ALLOWED_ORIGINS`. Khi ghép entrypoint,
+  gọi loader lúc khởi động cùng `loadJwtConfig`, không đọc lại config mỗi request.
+- `modules/auth/refresh-token.service.js`:
+  `createRefreshTokenService({ repository, jwtConfig, refreshTokenTtlDays, now? })`
+  trả `{ createRefreshSession, refresh }`. `createRefreshSession` giữ nguyên chữ ký
+  ở bảng trên; `refresh(token, { createdIp, userAgent, requestId }?)` trả nội bộ
+  `{ accessToken, expiresIn, user, refreshSession }`. Controller chỉ trả DTO công khai.
+- `utils/refresh-cookie.js`: `createRefreshCookie({ cookieSecure })` trả
+  `{ setRefreshCookie, clearRefreshCookie }`. Dùng cùng cấu hình và Path khi xóa.
+- `createAuthRouter` nhận thêm `refreshService`, `clearRefreshCookie`,
+  `allowedOrigins`; router tự cài `cookieParser()`. Tham số task 1.2 giữ nguyên.
+- `middlewares/verify-origin.js`: `createVerifyOrigin(allowedOrigins)` trả
+  middleware Express dùng lại cho logout ở task 1.4. Thiếu, null hoặc ngoài
+  danh sách đều trả 403 `ORIGIN_NOT_ALLOWED`.
+- `refresh-token.repository.js` xuất `createRefreshTokenRepository(db)`. Mọi
+  thao tác phải nằm trong `repository.transaction(callback)` để commit/rollback
+  đồng nhất. `revokeFamily(familyId, revokedAt)` và
+  `revokeAllForUser(userId, revokedAt)` giữ nguyên thời điểm thu hồi cũ.
+  Khi phối hợp với cập nhật mật khẩu/khóa tài khoản, tạo repository từ cùng Knex
+  transaction. Thứ tự khóa bắt buộc: dòng `users` trước, dòng token sau; cả xoay
+  vòng, tạo phiên và thu hồi dùng cùng khóa người dùng để không bỏ sót token con.
+- Schema `refreshResponseSchema` ở `@cinema/shared/auth` có cấu trúc giống login.
+  Các quyết định về Origin, response và mã lỗi đã ghi trong API contract.
+
+### Điểm nối mật khẩu và đăng nhập — task 1.4
+
+- `createPasswordRepository(db)` dùng cùng kết nối/schema của Core. Các thao tác
+  đặt mật khẩu, dùng token và thu hồi phiên nhận cùng Knex transaction; không
+  cập nhật chúng qua các transaction riêng.
+- `createLoginAttemptsService({ repository, now? })` trả `recordFailure` và
+  `recordSuccess` với chữ ký context `requestId` giữ nguyên. `recordFailure`
+  commit khóa/thu hồi trước khi ném `ACCOUNT_LOCKED`. `recordSuccess` khóa và đọc
+  lại user, từ chối khóa còn hiệu lực, trả bản ghi user hiện tại sau khi xóa bộ
+  đếm. Bản ghi gồm hash nội bộ, không dùng làm response hay ghi log.
+- `createRefreshSession(input, { expectedPasswordHash }?)`: tham số `input` và
+  kết quả của task 1.3 giữ nguyên. Task 1.4 truyền guard nội bộ ở tham số thứ hai
+  khi hook thật đã trả user; hàm tạo phiên so lại hash dưới khóa user. Nhờ đó
+  login dùng mật khẩu cũ không tạo được phiên sau reset/đổi mật khẩu đồng thời.
+  Các mock cũ trả `undefined` vẫn được hỗ trợ cho test task 1.2; runtime dùng
+  hook task 1.4 thật để bảo đảm guard này có hiệu lực.
+- `createPasswordService({ repository, sendPasswordReset, webBaseUrl, logger, now? })`
+  trả `forgotPassword(input, { requestId }?)`, `resetPassword(input)`,
+  `changePassword(userId, input)`, `logout(refreshToken)`. `sendPasswordReset`
+  theo interface Notification hiện có, không có mặc định giả trong runtime.
+- `createAuthRouter` nhận thêm `passwordService` và `authenticate`.
+  `/change-password` mới sử dụng `authenticate`; thiếu dependency gây 500 khi
+  gọi route, không làm hỏng khởi tạo các route 1.2/1.3. Sau middleware, router
+  kiểm tra `req.user` hợp lệ trước khi validate body và chạy controller.
+- Cả login/reset/change/logout dùng khóa user trước token. Reset loại token
+  sai purpose ngay ở lần đọc sơ bộ, tránh chờ khóa token xác thực email; token
+  hợp lệ vẫn được đọc/kiểm tra lại dưới khóa sau khi khóa user.
+- `PASSWORD_RESET_TTL_SECONDS`, `MAX_FAILED_LOGIN_ATTEMPTS`, `ACCOUNT_LOCK_SECONDS`
+  và schema forgot/reset/change ở `@cinema/shared/auth`. Hành vi khóa tạm,
+  khóa quản trị, thu hồi phiên và mã lỗi xem API contract mục task 1.4.
+
 ### Trạng thái bàn giao middleware — task 1.5
 
-- Dự kiến hoàn thành và bàn giao middleware của task 1.5 vào khoảng thứ Hai
-  tuần sau (28/12/2026). PR task 1.2 chưa triển khai các middleware này.
-- Chữ ký đã có trong bảng: `authenticate(req, res, next)` là middleware Express,
-  gán `req.user` sau khi xác thực; `authorize(...roles)` trả middleware kiểm tra
-  vai trò. `scopeToCinema(req, res, next)` gán phạm vi rạp như bảng trên.
-- Luồng guest cần chế độ xác thực không bắt buộc: đề xuất không có Authorization
-  thì đi tiếp với `req.user` chưa được gán; nếu có token thì vẫn xác thực đầy đủ,
-  token sai/hết hạn trả 401. Tên export/chữ ký của chế độ này cần chốt với mảng 3
-  trong PR task 1.5 trước khi dùng; hiện chưa có implementation hay stub chạy thật.
-- Mảng 3 xây dựng service đặt vé độc lập middleware, nhận `actor` là user hoặc
-  guest do lớp controller chuẩn hóa. Khi task 1.5 sẵn sàng, controller sẽ chuyển
-  ngữ cảnh đã xác thực sang `actor`; cấu trúc/chữ ký `actor` cụ thể do PR của
-  mảng 3 chốt, PR task 1.2 không định nghĩa thêm hợp đồng này.
+- `middlewares/authenticate.js` xuất hai factory:
+  `createAuthenticate({ jwtConfig, repository, allowTemporaryLock = false, now? })`
+  và `createOptionalAuthenticate(options)`. Cả hai trả middleware Express
+  `(req, res, next)`; `repository.findUserForAuth(userId)` do
+  `createAuthorizationRepository(db)` cung cấp, chỉ đọc sáu trường xác thực.
+- Middleware verify JWT, đọc user hiện tại, gán đúng `{ id, role, cinemaId }`;
+  không có user/claims cũ trả 401, khóa/chưa xác thực trả 403, lỗi DB giữ 500.
+  `optionalAuthenticate` chỉ guest khi Authorization hoàn toàn vắng; luôn xóa
+  user/scope cũ và không fallback từ header có nhưng rỗng/sai/hết hạn.
+- `allowTemporaryLock: true` chỉ dùng cho `change-password` của 1.4, không bỏ qua
+  khóa quản trị hay email chưa xác thực. Tham số này là cấu hình server, không
+  đọc từ body/query. Test 1.4 đã thay adapter bằng middleware này; test riêng
+  middleware gán req.user sai vẫn được giữ để kiểm tra guard của router.
+- `authorize(...roles)` xuất trực tiếp từ `middlewares/authorize.js`. Danh sách
+  rỗng/role lạ throw khi tạo route; thiếu user trả 401, sai vai trò trả 403.
+  Cùng file có `allowGuestOrCustomer(req, res, next)`: dùng sau optional auth
+  trên route G,C; staff/manager/admin không được dùng guest header để đi qua.
+- `scopeToCinema(req, res, next)` xuất từ `middlewares/scope-to-cinema.js`:
+  staff/manager bắt buộc cinemaId UUID, admin scope null tường minh, customer
+  bị 403. Scope chỉ từ danh tính đã xác thực, không từ request.
+- `utils/resource-access.js` xuất `assertCinemaScope(scope, targetCinemaId)`
+  (target ngoài scope trả 404) và `applyCinemaScope(query, scope, column)`.
+  Cột là hằng do repository sở hữu, không lấy từ client; scope undefined/sai
+  là lỗi cấu hình, không đồng nghĩa admin. Dùng cho SELECT/UPDATE/DELETE và kiểm
+  tra cinemaId tường minh trước khi chạy cả truy vấn danh sách lẫn chi tiết.
+- `assertResourceOwner(req, resource)` dành cho hold/payment và chủ đơn:
+  resource có `userId`, `guestTokenHash` như DB. Chỉ customer đúng userId hoặc
+  guest có token khớp hash được đi qua; không có ngoại lệ admin. Mọi lỗi quyền
+  sở hữu cùng trả 404; helper không phải DTO, không serialize hash ra response.
+- `assertBookingReadAccess(req, booking)` chỉ dành cho đọc chi tiết booking:
+  thêm admin và manager đúng scope; staff trả 403. Nhánh manager/admin phải chạy
+  scopeToCinema trước (gắn có điều kiện trên route hỗn hợp guest/customer/quản trị).
+  `booking.cinemaId` do repository join showtime/room, không lấy từ client.
+- Mảng 3 tiếp tục sở hữu cấu trúc `actor` trong service booking. Middleware
+  không gán actor mới hay thay cấu trúc này. Chủ các mảng 2/3/4 cần gắn bộ
+  middleware/helper trên vào router/repository của mình; test bàn giao không
+  thay thế kiểm chứng endpoint thực tế sau tích hợp.
 
 ## Dùng chung (packages/shared)
 

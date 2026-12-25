@@ -43,6 +43,11 @@ export function mountRoutes(app, deps = {}) {
       createAuthRouter({
         authService: deps.authService,
         setRefreshCookie: deps.setRefreshCookie,
+        clearRefreshCookie: deps.clearRefreshCookie,
+        refreshService: deps.refreshService,
+        allowedOrigins: deps.allowedOrigins,
+        passwordService: deps.passwordService,
+        authenticate: deps.authenticate,
       }),
     );
   }

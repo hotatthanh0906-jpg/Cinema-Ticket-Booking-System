@@ -297,4 +297,35 @@ describe('auth service: login', () => {
 
     await expect(service.login(LOGIN_INPUT)).rejects.toBe(sessionError);
   });
+
+  it('dùng role và hồ sơ mới nhất từ recordSuccess, truyền guard mật khẩu khi cấp phiên', async () => {
+    const { service, repository, loginAttempts, createRefreshSession } = createFixture();
+    const previous = await repository.findUserByEmail(LOGIN_INPUT.email);
+    const latest = { ...previous, role: 'admin', fullName: 'Tên mới' };
+    loginAttempts.recordSuccess.mockResolvedValue(latest);
+    const result = await service.login(LOGIN_INPUT);
+    expect(result.user).toMatchObject({ role: 'admin', fullName: 'Tên mới' });
+    expect(await verifyAccessToken(result.accessToken, JWT_CONFIG)).toMatchObject({
+      role: 'admin',
+    });
+    expect(createRefreshSession).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      { expectedPasswordHash: passwordHash },
+    );
+    expect(result.user).not.toHaveProperty('passwordHash');
+  });
+
+  it('không cấp token nếu mật khẩu đổi trong lúc bcrypt kiểm tra snapshot cũ', async () => {
+    const { service, repository, loginAttempts, createRefreshSession } = createFixture();
+    const previous = await repository.findUserByEmail(LOGIN_INPUT.email);
+    loginAttempts.recordSuccess.mockResolvedValue({
+      ...previous,
+      passwordHash: 'test-only-different-hash',
+    });
+    await expect(service.login(LOGIN_INPUT)).rejects.toMatchObject({
+      code: 'INVALID_CREDENTIALS',
+      status: 401,
+    });
+    expect(createRefreshSession).not.toHaveBeenCalled();
+  });
 });
