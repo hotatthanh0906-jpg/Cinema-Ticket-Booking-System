@@ -7,9 +7,7 @@ import { checkDbHealth, db as defaultDb } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
 import { createMovieShareRouter } from './modules/catalog/movie-share.routes.js';
 import { errorHandler } from './middlewares/error-handler.js';
-import { createPaymentWebhookController } from './modules/webhooks/payment.controller.js';
-import { createWebhookRepository } from './modules/webhooks/payment.repository.js';
-import { createWebhookRoutes } from './modules/webhooks/payment.routes.js';
+import { mountRoutes } from './routes/index.js';
 
 function resolveDefaultWebBaseUrl() {
   const configured = process.env.WEB_BASE_URL?.trim();
@@ -29,6 +27,7 @@ export function createApp({
   webhookRepository,
   bookingService,
   webhookSecret,
+  ...routeDeps
 } = {}) {
   const app = express();
   app.set('trust proxy', Number.isNaN(trustProxy) ? 0 : trustProxy);
@@ -83,13 +82,12 @@ export function createApp({
 
   app.use('/share/movies', createMovieShareRouter({ db, webBaseUrl }));
 
-  const resolvedWebhookRepository = webhookRepository || createWebhookRepository();
-  const paymentWebhookController = createPaymentWebhookController({
-    webhookRepository: resolvedWebhookRepository,
+  mountRoutes(app, {
+    webhookRepository,
     bookingService,
-    getSecret: () => webhookSecret ?? process.env.WEBHOOK_HMAC_SECRET ?? '',
+    webhookSecret,
+    ...routeDeps,
   });
-  app.use('/internal/webhooks', createWebhookRoutes(paymentWebhookController));
 
   app.use(errorHandler);
 
