@@ -99,6 +99,18 @@ export function createApp({
     ? createServiceAuthMiddleware(serviceAuthConfig)
     : () => (_req, _res, next) => next();
 
+  if (requireServiceAuth && !serviceAuthConfig) {
+    const missing = [];
+    if (!process.env.PAYMENT_API_KEY) missing.push('PAYMENT_API_KEY');
+    if (!process.env.SERVICE_TOKEN_PUBLIC_KEY) missing.push('SERVICE_TOKEN_PUBLIC_KEY');
+    if (missing.length > 0) {
+      logger.warn(
+        { missing },
+        'Payment service auth env not configured; /v1/payments/* will reject',
+      );
+    }
+  }
+
   app.use(
     '/v1/payments',
     createPaymentRoutes(paymentController, { requireServiceAuth: authGuard }),

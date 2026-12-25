@@ -16,7 +16,6 @@ export function createApp({
   const app = express();
 
   app.use(helmet());
-  app.use(express.json({ limit: '100kb' }));
 
   app.use((req, res, next) => {
     const incomingId = req.header('X-Request-Id');
@@ -46,11 +45,25 @@ export function createApp({
     });
   });
 
+  if (requireServiceAuth && !serviceAuthConfig) {
+    const missing = [];
+    if (!process.env.NOTIFICATION_API_KEY) missing.push('NOTIFICATION_API_KEY');
+    if (!process.env.SERVICE_TOKEN_PUBLIC_KEY) missing.push('SERVICE_TOKEN_PUBLIC_KEY');
+    if (missing.length > 0) {
+      logger.warn({ missing }, 'Notification service auth env not configured; /v1/* will reject');
+    }
+  }
+
   const authGuard = requireServiceAuth
     ? createServiceAuthMiddleware(serviceAuthConfig)
     : () => (_req, _res, next) => next();
 
-  app.use('/v1', authGuard(), v1Router || ((_req, _res, next) => next()));
+  app.use(
+    '/v1',
+    authGuard('notifications:send'),
+    express.json({ limit: '100kb' }),
+    v1Router || ((_req, _res, next) => next()),
+  );
 
   app.use((_req, _res, next) => {
     next(new AppError('NOT_FOUND', 404, 'Không tìm thấy tài nguyên'));

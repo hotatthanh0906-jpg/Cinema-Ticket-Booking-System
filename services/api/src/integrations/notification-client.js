@@ -1,114 +1,146 @@
 import crypto from 'node:crypto';
 import { signServiceToken } from './service-token.js';
 
-const TIMEOUT_MS = 5000;
-const MAX_RETRIES = 3;
+const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_RETRY_DELAY_MS = 100;
 
-async function authHeader(scope) {
-  const token = await signServiceToken({
-    aud: 'notification',
-    scope,
-  });
-  return `Bearer ${token}`;
+function sleep(ms) {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function baseHeaders() {
-  return {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    'X-API-Key': process.env.NOTIFICATION_API_KEY || '',
-    'X-Request-Id': crypto.randomUUID(),
-  };
-}
-
-async function fetchWithTimeout(url, init) {
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await fetchImpl(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function postWithRetry(url, init, attempt = 1) {
-  const res = await fetchWithTimeout(url, init);
-  if (res.ok || res.status < 500 || attempt >= MAX_RETRIES) {
-    return res;
+async function toClientError(res, fallbackPrefix) {
+  let payload = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
   }
-  return postWithRetry(url, init, attempt + 1);
+  const serverError = payload?.error;
+  const message = serverError?.message || `${fallbackPrefix}: ${res.status}`;
+  const error = new Error(message);
+  error.status = res.status;
+  error.code = serverError?.code;
+  error.details = serverError?.details;
+  return error;
 }
 
-export function createNotificationClient({ baseUrl } = {}) {
+export function createNotificationClient({
+  baseUrl,
+  apiKey,
+  getApiKey = () => apiKey ?? process.env.NOTIFICATION_API_KEY ?? '',
+  tokenSigner = signServiceToken,
+  fetchImpl = fetch,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxRetries = DEFAULT_MAX_RETRIES,
+  retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+  jitterRatio = 0.2,
+  sleepImpl = sleep,
+} = {}) {
   const resolvedBaseUrl = baseUrl || process.env.NOTIFICATION_BASE_URL || '';
 
+  async function postWithRetry(path, body, { requestId } = {}) {
+    const resolvedRequestId = requestId || crypto.randomUUID();
+    const url = `${resolvedBaseUrl}${path}`;
+    const totalAttempts = 1 + maxRetries;
+
+    for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+      const token = await tokenSigner({
+        aud: 'notification',
+        scope: 'notifications:send',
+      });
+
+      try {
+        const res = await fetchWithTimeout(
+          fetchImpl,
+          url,
+          {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'X-API-Key': getApiKey(),
+              'X-Request-Id': resolvedRequestId,
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(body),
+          },
+          timeoutMs,
+        );
+
+        if (res.ok || res.status < 500 || attempt >= totalAttempts) {
+          return res;
+        }
+      } catch (err) {
+        if (attempt >= totalAttempts) {
+          throw err;
+        }
+      }
+
+      const baseDelay = retryDelayMs * 2 ** (attempt - 1);
+      const jitter = Math.round(baseDelay * jitterRatio * Math.random());
+      await sleepImpl(baseDelay + jitter);
+    }
+
+    throw new Error('Notification retry loop exhausted unexpectedly');
+  }
+
+  async function sendAndParse(path, body, errorLabel, options) {
+    const res = await postWithRetry(path, body, options);
+    if (!res.ok) {
+      throw await toClientError(res, errorLabel);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
   return {
-    async sendEmailVerification({ to, fullName, verifyUrl }) {
-      const res = await postWithRetry(`${resolvedBaseUrl}/v1/notifications/email-verification`, {
-        method: 'POST',
-        headers: {
-          ...baseHeaders(),
-          Authorization: await authHeader('notifications:send'),
-        },
-        body: JSON.stringify({ to, fullName, verifyUrl }),
-      });
-      if (!res.ok) {
-        const error = new Error(`Send email verification failed: ${res.status}`);
-        error.status = res.status;
-        throw error;
-      }
-      return res.status === 204 ? null : res.json();
+    sendEmailVerification({ to, fullName, verifyUrl, requestId } = {}) {
+      return sendAndParse(
+        '/v1/notifications/email-verification',
+        { to, fullName, verifyUrl },
+        'Send email verification failed',
+        { requestId },
+      );
     },
 
-    async sendPasswordReset({ to, fullName, resetUrl }) {
-      const res = await postWithRetry(`${resolvedBaseUrl}/v1/notifications/password-reset`, {
-        method: 'POST',
-        headers: {
-          ...baseHeaders(),
-          Authorization: await authHeader('notifications:send'),
-        },
-        body: JSON.stringify({ to, fullName, resetUrl }),
-      });
-      if (!res.ok) {
-        const error = new Error(`Send password reset failed: ${res.status}`);
-        error.status = res.status;
-        throw error;
-      }
-      return res.status === 204 ? null : res.json();
+    sendPasswordReset({ to, fullName, resetUrl, requestId } = {}) {
+      return sendAndParse(
+        '/v1/notifications/password-reset',
+        { to, fullName, resetUrl },
+        'Send password reset failed',
+        { requestId },
+      );
     },
 
-    async sendBookingConfirmation({ to, booking, tickets }) {
-      const res = await postWithRetry(`${resolvedBaseUrl}/v1/notifications/booking-confirmation`, {
-        method: 'POST',
-        headers: {
-          ...baseHeaders(),
-          Authorization: await authHeader('notifications:send'),
-        },
-        body: JSON.stringify({ to, booking, tickets }),
-      });
-      if (!res.ok) {
-        const error = new Error(`Send booking confirmation failed: ${res.status}`);
-        error.status = res.status;
-        throw error;
-      }
-      return res.status === 204 ? null : res.json();
+    sendBookingConfirmation({ to, booking, tickets, requestId } = {}) {
+      return sendAndParse(
+        '/v1/notifications/booking-confirmation',
+        { to, booking, tickets },
+        'Send booking confirmation failed',
+        { requestId },
+      );
     },
 
-    async sendBookingCancellation({ to, booking, refundAmount }) {
-      const res = await postWithRetry(`${resolvedBaseUrl}/v1/notifications/booking-cancellation`, {
-        method: 'POST',
-        headers: {
-          ...baseHeaders(),
-          Authorization: await authHeader('notifications:send'),
-        },
-        body: JSON.stringify({ to, booking, refundAmount }),
-      });
-      if (!res.ok) {
-        const error = new Error(`Send booking cancellation failed: ${res.status}`);
-        error.status = res.status;
-        throw error;
-      }
-      return res.status === 204 ? null : res.json();
+    sendBookingCancellation({ to, booking, refundAmount, requestId } = {}) {
+      return sendAndParse(
+        '/v1/notifications/booking-cancellation',
+        { to, booking, refundAmount },
+        'Send booking cancellation failed',
+        { requestId },
+      );
     },
   };
 }
