@@ -229,6 +229,7 @@ export function createBookingService({
         cinemaId: showtime.cinemaId,
         format: showtime.format,
         startsAt: showtime.startsAt,
+        trx,
       });
 
       const activeCombos = await repository.findActiveCombosByIds(trx, comboIds);
