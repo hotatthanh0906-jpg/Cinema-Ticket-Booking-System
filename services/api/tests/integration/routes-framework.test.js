@@ -99,5 +99,128 @@ describe('Route mounting framework & OpenAPI registry', () => {
     expect(res.status).toBe(200);
     expect(res.body.openapi).toBe('3.1.0');
     expect(res.body.paths['/api/v1/showtimes/{id}/seats']).toBeDefined();
+    expect(res.body.paths['/api/v1/auth/refresh']).toBeDefined();
+    expect(res.body.paths['/api/v1/auth/logout']).toBeDefined();
+    expect(res.body.paths['/api/v1/auth/change-password']).toBeDefined();
+  });
+
+  it('parser JSON ở /api/v1 xử lý hợp lệ, sai cú pháp (400) và quá lớn (413)', async () => {
+    const authService = {
+      login: vi.fn().mockResolvedValue({
+        accessToken: 'token-123',
+        expiresIn: 900,
+        user: {
+          id: SHOWTIME_ID,
+          email: 'user@example.com',
+          fullName: 'Test User',
+          role: 'customer',
+          cinemaId: null,
+        },
+        refreshSession: { token: 'refresh-123', expiresAt: new Date('2026-12-30T00:00:00.000Z') },
+      }),
+    };
+    const app = createApp({
+      dbCheck: async () => true,
+      authService,
+      setRefreshCookie: vi.fn(),
+    });
+
+    const okRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'user@example.com', password: 'password123' });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.data.accessToken).toBe('token-123');
+
+    const badJsonRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{"email":');
+    expect(badJsonRes.status).toBe(400);
+    expect(badJsonRes.body.error.code).toBe('BAD_REQUEST');
+
+    const tooLargeRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'user@example.com', password: 'a'.repeat(110 * 1024) });
+    expect(tooLargeRes.status).toBe(413);
+    expect(tooLargeRes.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('chuyển đủ refreshService, clearRefreshCookie, allowedOrigins, passwordService và authenticate vào createAuthRouter', async () => {
+    const userId = '33333333-3333-4333-8333-333333333333';
+    const setRefreshCookie = vi.fn();
+    const clearRefreshCookie = vi.fn();
+    const refreshService = {
+      refresh: vi.fn().mockResolvedValue({
+        accessToken: 'new-access-token',
+        expiresIn: 900,
+        user: {
+          id: userId,
+          email: 'user@example.com',
+          fullName: 'Test User',
+          role: 'customer',
+          cinemaId: null,
+        },
+        refreshSession: { token: 'new-refresh', expiresAt: new Date('2026-12-30T00:00:00.000Z') },
+      }),
+    };
+    const passwordService = {
+      forgotPassword: vi.fn().mockResolvedValue(undefined),
+      resetPassword: vi.fn().mockResolvedValue(undefined),
+      changePassword: vi.fn().mockResolvedValue(undefined),
+      logout: vi.fn().mockResolvedValue(undefined),
+    };
+    const authenticate = vi.fn((req, _res, next) => {
+      req.user = { id: userId, role: 'customer', cinemaId: null };
+      next();
+    });
+
+    const app = createApp({
+      dbCheck: async () => true,
+      authService: {},
+      setRefreshCookie,
+      clearRefreshCookie,
+      refreshService,
+      allowedOrigins: ['http://localhost:5173'],
+      passwordService,
+      authenticate,
+    });
+
+    const blockedRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'http://evil.example.com')
+      .set('Cookie', ['refresh_token=old-token']);
+    expect(blockedRefresh.status).toBe(403);
+    expect(blockedRefresh.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
+
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'http://localhost:5173')
+      .set('Cookie', ['refresh_token=old-token']);
+    expect(refreshRes.status).toBe(200);
+    expect(refreshRes.body.data.accessToken).toBe('new-access-token');
+    expect(refreshService.refresh).toHaveBeenCalledWith(
+      'old-token',
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(setRefreshCookie).toHaveBeenCalledTimes(1);
+
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', 'http://localhost:5173')
+      .set('Cookie', ['refresh_token=old-token']);
+    expect(logoutRes.status).toBe(204);
+    expect(passwordService.logout).toHaveBeenCalledWith('old-token');
+    expect(clearRefreshCookie).toHaveBeenCalledTimes(1);
+
+    const changePwdRes = await request(app)
+      .post('/api/v1/auth/change-password')
+      .send({ currentPassword: 'OldPassword123!', newPassword: 'NewPassword456!' });
+    expect(changePwdRes.status).toBe(204);
+    expect(authenticate).toHaveBeenCalledTimes(1);
+    expect(passwordService.changePassword).toHaveBeenCalledWith(userId, {
+      currentPassword: 'OldPassword123!',
+      newPassword: 'NewPassword456!',
+    });
+    expect(clearRefreshCookie).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
@@ -29,6 +29,8 @@ export function mountRoutes(app, deps = {}) {
   app.use('/internal/webhooks', webhookRouter);
 
   const apiRouter = Router();
+  // Đặt express.json ở /api/v1 (sau /internal/webhooks) để không phá raw body HMAC của webhook.
+  apiRouter.use(express.json({ limit: '100kb' }));
 
   if (deps.authRouter) {
     apiRouter.use('/auth', deps.authRouter);
@@ -38,6 +40,11 @@ export function mountRoutes(app, deps = {}) {
       createAuthRouter({
         authService: deps.authService,
         setRefreshCookie: deps.setRefreshCookie,
+        clearRefreshCookie: deps.clearRefreshCookie,
+        refreshService: deps.refreshService,
+        allowedOrigins: deps.allowedOrigins,
+        passwordService: deps.passwordService,
+        authenticate: deps.authenticate,
       }),
     );
   }
