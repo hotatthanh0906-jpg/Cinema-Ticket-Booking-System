@@ -57,6 +57,10 @@ services:
       SEED_ON_START: ${SEED_ON_START:-true}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-Demo@12345}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:?Cần cấu hình JWT_SECRET trong .env}
+      JWT_ISSUER: ${JWT_ISSUER:-cinema-core}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cinema-web}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:8080}
       PAYMENT_BASE_URL: http://payment:3002
       NOTIFICATION_BASE_URL: http://notification:3003

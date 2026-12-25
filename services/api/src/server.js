@@ -6,6 +6,11 @@ import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
 import { createSeatStatusService } from './modules/booking/seat-status.service.js';
 import { getPriceMap } from './modules/catalog/pricing.service.js';
 import { getShowtimeForSale } from './modules/catalog/showtime.service.js';
+import { loadJwtConfig } from './config/jwt-config.js';
+import { createAuthenticate } from './middlewares/authenticate.js';
+import { createAuthorizationRepository } from './modules/auth/authorization.repository.js';
+import { createUsersRepository } from './modules/users/users.repository.js';
+import { createUsersService } from './modules/users/users.service.js';
 
 const logger = pino({ level: env.LOG_LEVEL });
 const seatStatusService = createSeatStatusService({
@@ -18,7 +23,12 @@ const seatHoldService = createSeatHoldService({
   getShowtimeForSale,
   getPriceMap,
 });
-const app = createApp({ logger, seatStatusService, seatHoldService });
+const authenticate = createAuthenticate({
+  jwtConfig: loadJwtConfig(),
+  repository: createAuthorizationRepository(db),
+});
+const usersService = createUsersService({ repository: createUsersRepository(db) });
+const app = createApp({ logger, seatStatusService, seatHoldService, usersService, authenticate });
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'API service listening');

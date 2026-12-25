@@ -87,7 +87,10 @@ export const routes = [
           {
             ...(path ? { path } : { index: true }),
             handle: { title: label },
-            lazy: () => import('./pages/placeholder-page.jsx'),
+            lazy:
+              path === 'users'
+                ? () => import('@/features/admin/users/users-page')
+                : () => import('./pages/placeholder-page.jsx'),
           },
         ],
       })),

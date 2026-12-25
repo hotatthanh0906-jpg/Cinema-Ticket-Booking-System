@@ -1,6 +1,7 @@
 import { loadSecurityConfig } from '../config/security-config.js';
 import { createApiSecurity } from '../middlewares/security.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
+import { createUsersRouter } from '../modules/users/users.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
@@ -52,6 +53,18 @@ export function mountRoutes(app, deps = {}) {
         allowedOrigins,
         passwordService: deps.passwordService,
         authenticate: deps.authenticate,
+      }),
+    );
+  }
+
+  if (deps.usersRouter) {
+    apiRouter.use('/users', deps.usersRouter);
+  } else if (deps.usersService) {
+    apiRouter.use(
+      '/users',
+      createUsersRouter({
+        service: deps.usersService,
+        authenticate: deps.authenticate ?? deps.auth?.authenticate,
       }),
     );
   }
