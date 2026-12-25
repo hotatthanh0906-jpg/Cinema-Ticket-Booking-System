@@ -1,12 +1,11 @@
 import CustomerLayout from './layouts/customer-layout.jsx';
 import AdminLayout from './layouts/admin-layout.jsx';
 import RouteErrorPage from './pages/route-error-page.jsx';
+import BookingLayout from '../features/booking/booking-layout.jsx';
 
 const CUSTOMER_PAGES = [
   { path: 'movies', title: 'Phim' },
   { path: 'movies/:movieId', title: 'Chi tiết phim' },
-  { path: 'showtimes/:showtimeId/seats', title: 'Chọn ghế' },
-  { path: 'checkout', title: 'Bắp nước và thông tin liên hệ' },
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
   { path: 'login', title: 'Đăng nhập' },
@@ -57,6 +56,21 @@ export const routes = [
         handle: { title },
         lazy: () => import('./pages/placeholder-page.jsx'),
       })),
+      {
+        Component: BookingLayout,
+        children: [
+          {
+            path: 'showtimes/:showtimeId/seats',
+            handle: { title: 'Chọn ghế' },
+            lazy: () => import('../features/booking/seat-selection-page.jsx'),
+          },
+          {
+            path: 'checkout',
+            handle: { title: 'Bắp nước và thông tin liên hệ' },
+            lazy: () => import('./pages/placeholder-page.jsx'),
+          },
+        ],
+      },
       {
         path: '*',
         lazy: () => import('./pages/not-found-page.jsx'),
