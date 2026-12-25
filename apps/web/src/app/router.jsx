@@ -3,8 +3,6 @@ import AdminLayout from './layouts/admin-layout.jsx';
 import RouteErrorPage from './pages/route-error-page.jsx';
 
 const CUSTOMER_PAGES = [
-  { path: 'movies', title: 'Phim' },
-  { path: 'movies/:movieId', title: 'Chi tiết phim' },
   { path: 'showtimes/:showtimeId/seats', title: 'Chọn ghế' },
   { path: 'checkout', title: 'Bắp nước và thông tin liên hệ' },
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
@@ -50,7 +48,17 @@ export const routes = [
       {
         index: true,
         handle: { title: 'Phim đang chiếu' },
-        lazy: () => import('./pages/placeholder-page.jsx'),
+        lazy: () => import('@/features/catalog/pages/home-page.jsx'),
+      },
+      {
+        path: 'movies',
+        handle: { title: 'Phim' },
+        lazy: () => import('@/features/catalog/pages/movies-page.jsx'),
+      },
+      {
+        path: 'movies/:movieId',
+        handle: { title: 'Chi tiết phim' },
+        lazy: () => import('@/features/catalog/pages/movie-detail-page.jsx'),
       },
       ...CUSTOMER_PAGES.map(({ path, title }) => ({
         path,
