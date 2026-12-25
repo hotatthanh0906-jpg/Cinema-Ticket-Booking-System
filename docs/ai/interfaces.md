@@ -225,3 +225,17 @@ contract; không cần migration mới. Module không tự gắn endpoint của 
 | Mảng 4 | `features/operations/QrTicket` | Hiển thị vé và mã QR từ `ticketCode` |
 
 Mọi component dùng `lib/api.js` và `lib/format.js`, không tự gọi `fetch` hay tự định dạng tiền, ngày.
+
+### Route guard quản trị — task 6.1
+
+`features/auth/require-role.jsx` xuất mặc định `RequireRole({ roles, children? })`.
+Chờ khôi phục phiên và hồ sơ từ `useAuth`; guest chuyển đến `/login` với
+`state.from` chứa pathname, search và hash; lỗi hồ sơ có nút refetch; sai vai trò
+hiển thị từ chối truy cập. Khi hợp lệ render children hoặc Outlet. RequireCustomer
+dùng lại guard này. Không suy ra quyền từ URL hay dữ liệu lưu trong trình duyệt.
+
+AdminLayout bọc toàn bộ shell bằng guard staff/manager/admin, kể cả route `*`.
+`features/admin/admin-navigation.js` cung cấp ADMIN_NAV_ITEMS và ADMIN_ROUTE_ITEMS
+cho cả menu lẫn guard từng trang theo bảng route trong 01-conventions.md. Trang
+phòng có guard admin dù không có mục sidebar. Header tái sử dụng AccountNavigation
+và luồng đăng xuất 5.7. Các mảng thêm trang quản trị giữ lại guard server của API.
