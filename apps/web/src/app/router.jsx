@@ -67,7 +67,7 @@ export const routes = [
           {
             path: 'checkout',
             handle: { title: 'Bắp nước và thông tin liên hệ' },
-            lazy: () => import('./pages/placeholder-page.jsx'),
+            lazy: () => import('../features/booking/checkout-page.jsx'),
           },
         ],
       },
