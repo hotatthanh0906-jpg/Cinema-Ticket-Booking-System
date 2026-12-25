@@ -107,6 +107,31 @@ export const resendVerificationBodySchema = z.object(
 
 export const EMAIL_VERIFICATION_TTL_SECONDS = 24 * 60 * 60;
 
+export const PASSWORD_RESET_TTL_SECONDS = 60 * 60;
+export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+export const ACCOUNT_LOCK_SECONDS = 15 * 60;
+
+export const forgotPasswordBodySchema = z.object({ email: emailSchema });
+export const resetPasswordBodySchema = z.object({
+  token: verifyEmailBodySchema.shape.token,
+  newPassword: passwordSchema,
+});
+export const changePasswordBodySchema = z.object({
+  currentPassword: loginBodySchema.shape.password,
+  newPassword: passwordSchema,
+});
+
+export const authenticatedUserSchema = z
+  .object({
+    id: z.uuid(),
+    role: z.enum(['customer', 'staff', 'manager', 'admin']),
+    cinemaId: z.uuid().nullable().optional(),
+  })
+  .refine((user) => ['staff', 'manager'].includes(user.role) === (user.cinemaId != null), {
+    path: ['cinemaId'],
+    message: 'Cụm rạp không phù hợp với vai trò',
+  });
+
 export const authUserSchema = z.strictObject({
   id: z.uuid(),
   email: z.email(),
@@ -130,6 +155,8 @@ export const loginResponseSchema = z.strictObject({
     user: authUserSchema,
   }),
 });
+
+export const refreshResponseSchema = loginResponseSchema;
 
 export const authErrorResponseSchema = z.strictObject({
   error: z.strictObject({

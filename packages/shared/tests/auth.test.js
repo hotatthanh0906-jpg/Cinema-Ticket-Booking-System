@@ -6,7 +6,126 @@ import {
   registerBodySchema,
   verifyEmailBodySchema,
   resendVerificationBodySchema,
+  refreshResponseSchema,
+  forgotPasswordBodySchema,
+  resetPasswordBodySchema,
+  changePasswordBodySchema,
+  authenticatedUserSchema,
 } from '@cinema/shared/auth';
+
+describe('task 1.4 request schemas', () => {
+  it('forgot chuẩn hóa email', () => {
+    expect(forgotPasswordBodySchema.parse({ email: ' AN@EXAMPLE.TEST ' })).toEqual({
+      email: 'an@example.test',
+    });
+  });
+  it.each([{}, { email: '' }, { email: null }, { email: 123 }, { email: 'not-email' }])(
+    'forgot từ chối email không hợp lệ',
+    (input) => {
+      expect(forgotPasswordBodySchema.safeParse(input).success).toBe(false);
+    },
+  );
+  it.each(['x', ' short ', 'a'.repeat(72), 'á'.repeat(36)])(
+    'currentPassword dùng quy tắc login và giữ nguyên %s',
+    (currentPassword) => {
+      expect(
+        changePasswordBodySchema.parse({ currentPassword, newPassword: 'NewPass123' })
+          .currentPassword,
+      ).toBe(currentPassword);
+    },
+  );
+  it.each([undefined, null, '', 123, 'a'.repeat(73), 'á'.repeat(37)])(
+    'currentPassword từ chối kiểu/rỗng/quá 72 byte',
+    (currentPassword) => {
+      const result = changePasswordBodySchema.safeParse({
+        currentPassword,
+        newPassword: 'NewPass123',
+      });
+      expect(result.success).toBe(false);
+      expect(result.error.issues.some((issue) => issue.path[0] === 'currentPassword')).toBe(true);
+    },
+  );
+  it.each(['short1', 'abcdefgh', '12345678', 'a'.repeat(72) + '1', null])(
+    'newPassword áp quy tắc tạo mới ở cả change/reset',
+    (newPassword) => {
+      expect(
+        changePasswordBodySchema.safeParse({ currentPassword: 'x', newPassword }).success,
+      ).toBe(false);
+      expect(resetPasswordBodySchema.safeParse({ token: 'test-token', newPassword }).success).toBe(
+        false,
+      );
+    },
+  );
+  it('reset giữ nguyên token và chỉ lấy trường hợp đồng', () => {
+    expect(
+      resetPasswordBodySchema.parse({
+        token: ' test-only-token ',
+        newPassword: 'NewPass123',
+        userId: 'ignored',
+      }),
+    ).toEqual({ token: ' test-only-token ', newPassword: 'NewPass123' });
+  });
+  it.each([undefined, null, '', 123])('reset token bắt buộc là chuỗi không rỗng', (token) => {
+    expect(resetPasswordBodySchema.safeParse({ token, newPassword: 'NewPass123' }).success).toBe(
+      false,
+    );
+  });
+  it.each([
+    [{ id: '11111111-1111-4111-8111-111111111111', role: 'customer' }, true],
+    [{ id: '11111111-1111-4111-8111-111111111111', role: 'admin', cinemaId: null }, true],
+    [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        role: 'manager',
+        cinemaId: '22222222-2222-4222-8222-222222222222',
+      },
+      true,
+    ],
+    [undefined, false],
+    [{}, false],
+    [{ id: 'wrong', role: 'customer' }, false],
+    [{ id: '11111111-1111-4111-8111-111111111111', role: 'guest' }, false],
+    [{ id: '11111111-1111-4111-8111-111111111111', role: 'staff' }, false],
+    [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        role: 'customer',
+        cinemaId: '22222222-2222-4222-8222-222222222222',
+      },
+      false,
+    ],
+  ])('kiểm tra danh tính req.user %j', (user, expected) => {
+    expect(authenticatedUserSchema.safeParse(user).success).toBe(expected);
+  });
+});
+
+describe('refreshResponseSchema', () => {
+  const data = {
+    accessToken: 'test-only-access-token',
+    expiresIn: 900,
+    user: {
+      id: '11111111-1111-4111-8111-111111111111',
+      email: 'an@example.test',
+      fullName: 'Nguyễn Văn An',
+      role: 'customer',
+      cinemaId: null,
+    },
+  };
+  it('chấp nhận cấu trúc refresh có hồ sơ', () => {
+    expect(refreshResponseSchema.parse({ data })).toEqual({ data });
+  });
+  it.each([
+    { ...data, accessToken: '' },
+    { ...data, expiresIn: 901 },
+    { ...data, refreshSession: { token: 'test-only-refresh-token' } },
+    { ...data, user: { ...data.user, passwordHash: 'test-only-hash' } },
+    { ...data, user: { ...data.user, tokenHash: 'test-only-hash' } },
+    { ...data, user: undefined },
+    { ...data, user: { ...data.user, role: 'guest' } },
+  ])('từ chối DTO sai hoặc trường nội bộ', (input) => {
+    expect(refreshResponseSchema.safeParse({ data: input }).success).toBe(false);
+  });
+});
 
 describe('loginBodySchema', () => {
   const validInput = {
