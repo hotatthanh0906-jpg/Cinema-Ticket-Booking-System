@@ -10,7 +10,8 @@
     "./auth": "./src/auth.js",
     "./seat-rules": "./src/seat-rules.js",
     "./totals": "./src/totals.js",
-    "./webhooks": "./src/webhooks.js"
+    "./webhooks": "./src/webhooks.js",
+    "./operations": "./src/operations.js"
   },
   "scripts": {
     "lint": "eslint .",

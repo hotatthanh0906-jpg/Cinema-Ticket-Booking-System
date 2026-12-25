@@ -14,3 +14,10 @@ export {
   signWebhookPayload,
   verifyWebhookSignature,
 } from './webhooks.js';
+export {
+  checkInBodySchema,
+  checkInSchema,
+  showtimeAttendeesParamsSchema,
+  showtimeAttendeesQuerySchema,
+  showtimeAttendeesSchema,
+} from './operations.js';
