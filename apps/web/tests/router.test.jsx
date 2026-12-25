@@ -40,14 +40,18 @@ describe('Các route khung khách hàng', () => {
   it.each([
     ['/checkout', 'Bắp nước và thông tin liên hệ'],
     ['/payment/demo-booking', 'Thanh toán và vé'],
-    ['/me', 'Hồ sơ cá nhân'],
-    ['/me/bookings', 'Lịch sử đặt vé'],
   ])('hiển thị placeholder tại %s', async (path, title) => {
     renderRoute(path);
 
     expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
 
     expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
+  });
+  it.each(['/me', '/me/bookings'])('guest tại %s được chuyển đến đăng nhập', async (path) => {
+    const router = renderRoute(path);
+    await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' });
+    expect(router.state.location.pathname).toBe('/login');
+    expect(router.state.location.state.from).toBe(path);
   });
 });
 
