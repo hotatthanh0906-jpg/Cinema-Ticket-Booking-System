@@ -17,7 +17,7 @@ Trong lúc mảng chủ sở hữu chưa xong, mảng khác dùng bản giả (s
 | Mảng 2 | `modules/catalog/showtime.service` | `getShowtimeForSale(showtimeId)` trả suất kèm phòng, `cinemaId`, `startsAt`, `endsAt`, `format`, `status`; ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không `on_sale` |
 | Mảng 3 | `modules/booking/booking.service` | `confirmPayment({ bookingId, paymentId, amount })` chuyển `confirmed`, tạo vé, gọi Notification; `markPaymentFailed({ bookingId, paymentId })`; `markRefunded({ bookingId, paymentId })`. Phải idempotent |
 | Mảng 4 | `integrations/service-token` | `signServiceToken({ aud, scope })` trả JWT Ed25519 hạn 60 giây |
-| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount })`, `simulatePayment(paymentId, outcome)`, `refundPayment(paymentId, amount)`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
+| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount, requestId })`, `simulatePayment(paymentId, { outcome, failureReason, requestId })`, `refundPayment(paymentId, { amount, requestId })`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
 | Mảng 4 | `integrations/notification-client` | `sendEmailVerification`, `sendPasswordReset`, `sendBookingConfirmation`, `sendBookingCancellation`; có retry tối đa 3 lần; lỗi gửi email không làm hỏng giao dịch chính |
 | Mảng 4 | `modules/webhooks/payment.controller` | Xác thực HMAC, timestamp, event id rồi gọi `booking.service` của mảng 3 |
 
