@@ -539,7 +539,9 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
     });
     const p2a = randomUUID();
     const p2b = randomUUID();
-    await testDb('bookings').where({ id: booking2.id }).update({ status: 'confirmed' });
+    await testDb('bookings')
+      .where({ id: booking2.id })
+      .update({ status: 'confirmed', confirmedAt: new Date('2026-12-25T12:01:00Z') });
     await testDb('booking_payments').insert([
       {
         bookingId: booking2.id,
@@ -683,5 +685,85 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
       expect.any(String),
     );
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('secret-token');
+  });
+
+  it('retryPendingRefunds không tự hoàn tiền vé đã confirmed rồi cancelled; nếu có payment thừa thì chỉ hoàn cái thừa', async () => {
+    await setupIsolatedPool();
+    const {
+      booking,
+      payment,
+      actor2,
+      showtime,
+      seats,
+      paymentClient,
+      holdService,
+      bookingService,
+    } = await createBaseFixture();
+
+    // Booking 1: đã confirmed (confirmed_at NOT NULL) rồi khách hủy (cancelled) với đúng 1 payment succeeded.
+    await testDb('bookings')
+      .where({ id: booking.id })
+      .update({
+        status: 'cancelled',
+        confirmedAt: new Date('2026-12-25T12:00:30Z'),
+        cancelledAt: new Date('2026-12-25T12:05:00Z'),
+      });
+    await testDb('booking_payments')
+      .where({ paymentId: payment.paymentId })
+      .update({ status: 'succeeded', updatedAt: new Date('2026-12-25T12:00:30Z') });
+
+    const singlePaymentRun = await bookingService.retryPendingRefunds();
+    expect(singlePaymentRun).toEqual({ attempted: 0, succeeded: 0, failed: 0 });
+    expect(paymentClient.refundPayment).not.toHaveBeenCalled();
+
+    // Booking 2: đã confirmed (confirmed_at NOT NULL) rồi cancelled, có 2 payment succeeded (p2a sớm hơn p2b).
+    const hold2 = await holdService.createHold({
+      showtimeId: showtime.id,
+      seatIds: [seats[2].id, seats[3].id],
+      actor: actor2,
+    });
+    const { booking: booking2 } = await bookingService.createBooking({
+      holdId: hold2.holdId,
+      contact: CONTACT,
+      combos: [],
+      actor: actor2,
+    });
+    const p2a = randomUUID();
+    const p2b = randomUUID();
+    await testDb('bookings')
+      .where({ id: booking2.id })
+      .update({
+        status: 'cancelled',
+        confirmedAt: new Date('2026-12-25T12:01:00Z'),
+        cancelledAt: new Date('2026-12-25T12:06:00Z'),
+      });
+    await testDb('booking_payments').insert([
+      {
+        bookingId: booking2.id,
+        paymentId: p2a,
+        amount: booking2.totalAmount,
+        status: 'succeeded',
+        updatedAt: new Date('2026-12-25T12:01:00Z'),
+      },
+      {
+        bookingId: booking2.id,
+        paymentId: p2b,
+        amount: booking2.totalAmount,
+        status: 'succeeded',
+        updatedAt: new Date('2026-12-25T12:02:00Z'),
+      },
+    ]);
+
+    const excessRun = await bookingService.retryPendingRefunds();
+    expect(excessRun).toEqual({ attempted: 1, succeeded: 1, failed: 0 });
+    expect(paymentClient.refundPayment).toHaveBeenCalledTimes(1);
+    expect(paymentClient.refundPayment).toHaveBeenCalledWith(p2b, {
+      amount: booking2.totalAmount,
+    });
+    expect(paymentClient.refundPayment).not.toHaveBeenCalledWith(p2a, expect.anything());
+    expect(paymentClient.refundPayment).not.toHaveBeenCalledWith(
+      payment.paymentId,
+      expect.anything(),
+    );
   });
 });

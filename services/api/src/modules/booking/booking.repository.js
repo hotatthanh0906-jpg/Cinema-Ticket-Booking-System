@@ -287,12 +287,12 @@ export function createBookingRepository() {
              ) AS rn
            FROM booking_payments bp
            JOIN bookings b ON b.id = bp.booking_id
-           WHERE bp.status = 'succeeded' AND b.status = 'confirmed'
+           WHERE bp.status = 'succeeded' AND b.confirmed_at IS NOT NULL
          )
          SELECT bp.booking_id AS "bookingId", bp.payment_id AS "paymentId", bp.amount, b.status AS "bookingStatus"
          FROM booking_payments bp
          JOIN bookings b ON b.id = bp.booking_id
-         WHERE bp.status = 'succeeded' AND b.status <> 'confirmed'
+         WHERE bp.status = 'succeeded' AND b.confirmed_at IS NULL AND b.status <> 'confirmed'
          UNION ALL
          SELECT "bookingId", "paymentId", amount, "bookingStatus"
          FROM ranked_confirmed
