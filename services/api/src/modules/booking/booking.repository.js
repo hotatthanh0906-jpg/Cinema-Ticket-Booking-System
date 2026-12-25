@@ -147,5 +147,41 @@ export function createBookingRepository() {
         .where({ bookingId })
         .orderBy('seat_label', 'asc');
     },
+
+    findBookingForPayment(conn, bookingId) {
+      return conn('bookings')
+        .select('id', 'user_id', 'guest_token_hash', 'status', 'total_amount', 'expires_at')
+        .where({ id: bookingId })
+        .first();
+    },
+
+    findPendingPaymentByBookingId(conn, bookingId) {
+      return conn('booking_payments')
+        .select('id', 'booking_id', 'payment_id', 'amount', 'status', 'created_at')
+        .where({ bookingId, status: 'pending' })
+        .orderBy('created_at', 'desc')
+        .first();
+    },
+
+    findBookingPaymentById(conn, bookingId, paymentId) {
+      return conn('booking_payments')
+        .select('id', 'booking_id', 'payment_id', 'amount', 'status')
+        .where({ bookingId, paymentId })
+        .first();
+    },
+
+    async insertBookingPayment(conn, { bookingId, paymentId, amount, status = 'pending' }) {
+      const [row] = await conn('booking_payments')
+        .insert({
+          bookingId,
+          paymentId,
+          amount,
+          status,
+        })
+        .onConflict('payment_id')
+        .ignore()
+        .returning('*');
+      return row ?? null;
+    },
   };
 }

@@ -81,20 +81,22 @@ function compareSeatOrder(a, b) {
 }
 
 /**
- * Tạo booking service (bước 3.5a+b: `createBooking`, `getBookingById`).
+ * Tạo booking service (3.5a+b+c: `createBooking`, `getBookingById`, `createPayment`, `simulatePayment`).
  *
  * Thứ tự khóa trong `createBooking`:
  * `showtimes (FOR SHARE)` -> `seats của hold (ORDER BY id, FOR KEY SHARE)` -> `seat_holds (FOR UPDATE)`.
  *
  * @param {Object} deps
  * @param {import('knex').Knex} deps.db
- * @param {(params: { cinemaId: string, format: string, startsAt: Date | string }) => Promise<Record<string, number>>} deps.getPriceMap
+ * @param {(params: { cinemaId: string, format: string, startsAt: Date | string, trx?: import('knex').Knex.Transaction }) => Promise<Record<string, number>>} deps.getPriceMap
+ * @param {{ createPayment: Function, simulatePayment: Function } | null} [deps.paymentClient]
  * @param {() => Date} [deps.now]
  * @param {() => string} [deps.codeGenerator]
  */
 export function createBookingService({
   db,
   getPriceMap,
+  paymentClient = null,
   now = () => new Date(),
   codeGenerator = generateBookingCode,
 }) {
@@ -391,5 +393,137 @@ export function createBookingService({
     return toBookingDto(header, seats, combos, tickets);
   }
 
-  return { createBooking, getBookingById };
+  function assertPaymentClientMethod(method) {
+    if (!paymentClient || typeof paymentClient[method] !== 'function') {
+      throw new AppError('INTERNAL_ERROR', 500, 'Dịch vụ thanh toán chưa được cấu hình.');
+    }
+  }
+
+  /**
+   * Khởi tạo giao dịch thanh toán theo 3 pha, KHÔNG gọi HTTP trong transaction
+   * và KHÔNG tự động retry `paymentClient.createPayment`.
+   * Trả `{ payment: { paymentId, status }, created }`: `created = true` (201), `created = false` (200).
+   */
+  async function createPayment({ bookingId, actor = null }) {
+    if (!isValidCustomerOrGuestActor(actor)) {
+      throw new AppError(
+        'UNAUTHENTICATED',
+        401,
+        'Bạn cần đăng nhập hoặc cung cấp X-Guest-Token để thanh toán.',
+      );
+    }
+    assertPaymentClientMethod('createPayment');
+
+    // Pha 1: Đọc nhanh ngoài transaction để kiểm tra quyền, trạng thái, hạn và tái dùng payment đang pending.
+    const booking = await repository.findBookingForPayment(db, bookingId);
+    if (!booking || !isOwnedByActor(booking, actor)) {
+      throw new AppError('NOT_FOUND', 404, 'Không tìm thấy đặt chỗ.');
+    }
+    if (booking.status !== 'pending_payment') {
+      throw new AppError('INVALID_STATE', 409, 'Đặt chỗ không còn ở trạng thái chờ thanh toán.');
+    }
+    if (new Date(booking.expiresAt).getTime() <= now().getTime()) {
+      throw new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.');
+    }
+
+    const existingPending = await repository.findPendingPaymentByBookingId(db, bookingId);
+    if (existingPending) {
+      return {
+        payment: { paymentId: existingPending.paymentId, status: existingPending.status },
+        created: false,
+      };
+    }
+
+    // Pha 2: Gọi Payment service bên ngoài transaction, không retry để tránh tạo payment trùng.
+    let paymentResponse;
+    try {
+      paymentResponse = await paymentClient.createPayment({
+        bookingId,
+        amount: Number(booking.totalAmount),
+        currency: 'VND',
+      });
+    } catch {
+      throw new AppError(
+        'INTERNAL_ERROR',
+        502,
+        'Không thể khởi tạo thanh toán. Vui lòng thử lại sau.',
+      );
+    }
+
+    const payload = paymentResponse?.data ?? paymentResponse;
+    const paymentId = payload?.paymentId;
+    if (typeof paymentId !== 'string' || paymentId.length === 0) {
+      throw new AppError(
+        'INTERNAL_ERROR',
+        502,
+        'Không thể khởi tạo thanh toán. Vui lòng thử lại sau.',
+      );
+    }
+
+    // Pha 3: Ghi ngắn vào booking_payments (ON CONFLICT payment_id DO NOTHING).
+    await repository.insertBookingPayment(db, {
+      bookingId,
+      paymentId,
+      amount: Number(booking.totalAmount),
+      status: 'pending',
+    });
+
+    return {
+      payment: { paymentId, status: 'pending' },
+      created: true,
+    };
+  }
+
+  /**
+   * Mô phỏng kết quả thanh toán (success/failed) bên ngoài transaction.
+   * Luôn giữ `status: 'pending'` vì kết quả chính thức chỉ được xác nhận qua webhook.
+   */
+  async function simulatePayment({ bookingId, paymentId, outcome, actor = null }) {
+    if (!isValidCustomerOrGuestActor(actor)) {
+      throw new AppError(
+        'UNAUTHENTICATED',
+        401,
+        'Bạn cần đăng nhập hoặc cung cấp X-Guest-Token để thanh toán.',
+      );
+    }
+    assertPaymentClientMethod('simulatePayment');
+
+    const booking = await repository.findBookingForPayment(db, bookingId);
+    if (!booking || !isOwnedByActor(booking, actor)) {
+      throw new AppError('NOT_FOUND', 404, 'Không tìm thấy đặt chỗ.');
+    }
+
+    const payment = await repository.findBookingPaymentById(db, bookingId, paymentId);
+    if (!payment) {
+      throw new AppError('NOT_FOUND', 404, 'Không tìm thấy giao dịch thanh toán.');
+    }
+
+    if (booking.status !== 'pending_payment') {
+      throw new AppError('INVALID_STATE', 409, 'Đặt chỗ không còn ở trạng thái chờ thanh toán.');
+    }
+    if (new Date(booking.expiresAt).getTime() <= now().getTime()) {
+      throw new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.');
+    }
+
+    try {
+      await paymentClient.simulatePayment(paymentId, { outcome });
+    } catch (error) {
+      if (error?.status === 409) {
+        throw new AppError(
+          'INVALID_STATE',
+          409,
+          'Giao dịch thanh toán không còn ở trạng thái chờ.',
+        );
+      }
+      throw new AppError(
+        'INTERNAL_ERROR',
+        502,
+        'Không thể mô phỏng thanh toán. Vui lòng thử lại sau.',
+      );
+    }
+
+    return { paymentId, status: 'pending' };
+  }
+
+  return { createBooking, getBookingById, createPayment, simulatePayment };
 }
