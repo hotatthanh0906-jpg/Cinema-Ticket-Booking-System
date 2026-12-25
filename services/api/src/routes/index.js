@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
+import { createBookingRouter } from '../modules/booking/booking.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
@@ -71,6 +72,19 @@ export function mountRoutes(app, deps = {}) {
         seatHoldService: deps.seatHoldService,
         resolveActor: deps.resolveActor,
         rateLimit: deps.holdRateLimit,
+      }),
+    );
+  }
+
+  if (deps.bookingRouter) {
+    apiRouter.use(deps.bookingRouter);
+  } else if (deps.bookingService) {
+    apiRouter.use(
+      createBookingRouter({
+        bookingService: deps.bookingService,
+        resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
+        rateLimit: deps.bookingRateLimit,
       }),
     );
   }
