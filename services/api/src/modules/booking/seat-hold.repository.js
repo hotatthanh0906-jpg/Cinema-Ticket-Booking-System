@@ -72,5 +72,13 @@ export function createSeatHoldRepository() {
     insertHolds(trx, rows) {
       return trx('seat_holds').insert(rows);
     },
+
+    deleteHoldByOwner(db, { holdId, owner }) {
+      const query = db('seat_holds').where({ holdId }).whereNull('booking_id');
+      if (owner.type === 'user') {
+        return query.andWhere({ userId: owner.userId }).del();
+      }
+      return query.andWhere({ guestTokenHash: owner.guestTokenHash }).del();
+    },
   };
 }
