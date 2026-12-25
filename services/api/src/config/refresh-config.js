@@ -20,18 +20,20 @@ const originSchema = z.string().transform((value, context) => {
   }
 });
 
+export const allowedOriginsSchema = z
+  .string()
+  .transform((value) =>
+    value
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(originSchema).min(1));
+
 const refreshEnvSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().pipe(z.literal(7)),
   COOKIE_SECURE: z.enum(['true', 'false']).transform((value) => value === 'true'),
-  ALLOWED_ORIGINS: z
-    .string()
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    )
-    .pipe(z.array(originSchema).min(1)),
+  ALLOWED_ORIGINS: allowedOriginsSchema,
 });
 
 export function loadRefreshConfig(environment = process.env) {

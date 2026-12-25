@@ -27,6 +27,32 @@ Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ng
 
 PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
 
+### Điểm nối bảo mật HTTP — task 1.6
+
+- `loadSecurityConfig(environment?)` ở `config/security-config.js` trả
+  `{ allowedOrigins }`, dùng cùng schema parse origin với `loadRefreshConfig`.
+  Production bắt buộc `ALLOWED_ORIGINS`; development/test mặc định hai origin
+  cục bộ 5173 và 8080. Cấu hình sai làm khởi tạo ứng dụng thất bại.
+- `createSecurityHeaders()` và `createDocsCsp()` ở `middlewares/security.js`
+  dùng cho header toàn app và CSP riêng Swagger UI. SSR đặt CSP riêng như trước.
+- `createApiSecurity({ allowedOrigins })` trả Express Router đã gắn CORS,
+  limiter toàn cục 300 request/phút/IP và JSON parser 100kb. Gắn các router
+  nghiệp vụ lên router trả về, rồi mount đúng một lần tại `/api/v1`, sau webhook.
+  `mountRoutes` tái sử dụng factory này cho mọi router API;
+  không gắn lại một limiter/parser thứ hai.
+- `createApp({ allowedOrigins?, auth?, ... })` nhận `auth` là object dependency
+  đầy đủ của `createAuthRouter` (service, cookie và authenticate). App ghi đè
+  `auth.allowedOrigins` bằng `allowedOrigins` chung để CORS và Origin thống nhất.
+  Khung route vẫn nhận các dependency auth dạng tham số riêng như trước;
+  cả hai cách dùng chung CORS, limiter và JSON parser ở apiRouter.
+  Các module nghiệp vụ khác và composition service thật vẫn thuộc khung mount
+  route của nhóm; không có service giả mặc định để thay thế khâu tích hợp.
+- `createRateLimit({ windowMs, limit })`, `createGlobalRateLimit()` và
+  `createLoginRateLimit()` ở `middlewares/rate-limit.js` tạo instance/store mới
+  mỗi lần gọi. Auth router tự gắn login limiter 10 request/15 phút/IP, trước
+  validate/service, kể cả khi được mount độc lập. Không gắn thêm limiter đăng
+  nhập lần hai tại khung route. Hạn mức khác dùng factory theo task sở hữu.
+
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
 Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
