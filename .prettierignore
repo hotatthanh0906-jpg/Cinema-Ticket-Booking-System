@@ -11,3 +11,4 @@ AGENTS.md
 CLAUDE.md
 README.md
 *.md
+services/api/openapi.json
