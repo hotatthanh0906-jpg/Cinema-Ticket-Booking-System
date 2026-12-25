@@ -132,8 +132,8 @@ export function BookingProvider({
   }, []);
 
   useEffect(() => {
-    // Không dispatch khi prop vắng mặt để tránh reset state khi sang route không có showtimeId.
-    if (typeof showtimeId !== 'string') {
+    // Không dispatch khi prop vắng mặt hoặc rỗng để tránh reset state khi sang route không có showtimeId.
+    if (typeof showtimeId !== 'string' || showtimeId.length === 0) {
       return;
     }
     dispatch(showtimeChanged(showtimeId));
@@ -170,7 +170,11 @@ export function BookingProvider({
 
   const requestHold = useCallback(async () => {
     const current = stateRef.current;
-    if (current.selectedSeatIds.length === 0 || current.hold.status === 'requesting') {
+    if (
+      !current.showtimeId ||
+      current.selectedSeatIds.length === 0 ||
+      current.hold.status === 'requesting'
+    ) {
       return { ok: false };
     }
 
