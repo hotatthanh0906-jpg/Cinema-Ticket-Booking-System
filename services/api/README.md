@@ -36,10 +36,12 @@ giữa nhiều replica. `TRUST_PROXY` phải là số lớp proxy tin cậy theo
 (cục bộ 0, cloud theo cấu hình triển khai); không dùng `true` hoặc tin IP từ header
 không kiểm chứng.
 
-Trên main hiện chưa có khung mount đầy đủ của mọi module. `createApp({ auth })`
-cho phép truyền dependency auth thật hoặc dependency test; không tự tạo service
-giả. Khi tích hợp khung route, dùng `createApiSecurity` làm apiRouter và chuyển đủ
-dependency cho `createAuthRouter`; không gắn trùng limiter hoặc JSON parser.
+`createApp` dùng `mountRoutes` để gắn webhook và các router API. Khung route dùng
+`createApiSecurity` làm apiRouter chung, áp dụng bảo mật trước auth, seat-status
+và seat-hold; không gắn trùng limiter hoặc JSON parser. Có thể truyền dependency
+auth qua `createApp({ auth })` hoặc các tham số `authService`, `setRefreshCookie`,
+`refreshService`, `passwordService`, `clearRefreshCookie`, `authenticate` hiện có;
+cả hai dùng chung `allowedOrigins`. Không tự tạo service giả.
 Chi tiết chữ ký nằm trong `docs/ai/interfaces.md`.
 
 Kiểm thử bảo mật HTTP bằng Supertest, không cần DB cho riêng bộ này:

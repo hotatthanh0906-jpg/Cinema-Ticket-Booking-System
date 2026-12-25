@@ -38,11 +38,13 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 - `createApiSecurity({ allowedOrigins })` trả Express Router đã gắn CORS,
   limiter toàn cục 300 request/phút/IP và JSON parser 100kb. Gắn các router
   nghiệp vụ lên router trả về, rồi mount đúng một lần tại `/api/v1`, sau webhook.
-  Khi tích hợp khung route, tái sử dụng factory này thay cho `Router()` trống;
+  `mountRoutes` tái sử dụng factory này cho mọi router API;
   không gắn lại một limiter/parser thứ hai.
 - `createApp({ allowedOrigins?, auth?, ... })` nhận `auth` là object dependency
   đầy đủ của `createAuthRouter` (service, cookie và authenticate). App ghi đè
   `auth.allowedOrigins` bằng `allowedOrigins` chung để CORS và Origin thống nhất.
+  Khung route vẫn nhận các dependency auth dạng tham số riêng như trước;
+  cả hai cách dùng chung CORS, limiter và JSON parser ở apiRouter.
   Các module nghiệp vụ khác và composition service thật vẫn thuộc khung mount
   route của nhóm; không có service giả mặc định để thay thế khâu tích hợp.
 - `createRateLimit({ windowMs, limit })`, `createGlobalRateLimit()` và
@@ -199,6 +201,16 @@ Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 - Quy tắc FE/BE: phía BE phải dựng `seats` từ DB và `combos` từ bảng `combos`, truyền `priceMap` từ `getPriceMap`, không dùng giá do client gửi (từ request chỉ lấy id và số lượng). Phía FE gọi không có `priceMap` và dùng `price` từ API chỉ để hiển thị ước tính; server luôn tính lại.
 - Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
 - Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
+
+### Hồ sơ cá nhân — backend phụ thuộc task 5.7
+
+`createUsersRepository(db)` → `createUsersService({ repository })` →
+`createUsersRouter({ service, authenticate })`, mount ở `/api/v1/users` sau JSON
+parser 100kb và middleware bảo mật chung. Dùng `createAuthenticate` mặc định,
+không bỏ qua khóa tạm. Router fail-closed nếu thiếu authenticate và kiểm tra lại
+req.user trước khi gọi service. `registerUsersPaths(registry)` đăng ký GET/PATCH
+`/api/v1/users/me` vào bộ sinh OpenAPI chung. DTO/quy tắc phone nằm trong API
+contract; không cần migration mới. Module không tự gắn endpoint của mảng khác.
 
 ## Front-end (apps/web)
 

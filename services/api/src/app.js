@@ -7,12 +7,9 @@ import { checkDbHealth, db as defaultDb } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
 import { createMovieShareRouter } from './modules/catalog/movie-share.routes.js';
 import { errorHandler } from './middlewares/error-handler.js';
-import { createPaymentWebhookController } from './modules/webhooks/payment.controller.js';
-import { createWebhookRepository } from './modules/webhooks/payment.repository.js';
-import { createWebhookRoutes } from './modules/webhooks/payment.routes.js';
-import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { loadSecurityConfig } from './config/security-config.js';
-import { createApiSecurity, createDocsCsp, createSecurityHeaders } from './middlewares/security.js';
+import { createDocsCsp, createSecurityHeaders } from './middlewares/security.js';
+import { mountRoutes } from './routes/index.js';
 
 function resolveDefaultWebBaseUrl() {
   const configured = process.env.WEB_BASE_URL?.trim();
@@ -34,6 +31,7 @@ export function createApp({
   webhookSecret,
   allowedOrigins = loadSecurityConfig().allowedOrigins,
   auth,
+  ...routeDeps
 } = {}) {
   const app = express();
   app.set('trust proxy', Number.isNaN(trustProxy) ? 0 : trustProxy);
@@ -90,20 +88,14 @@ export function createApp({
 
   app.use('/share/movies', createMovieShareRouter({ db, webBaseUrl }));
 
-  const resolvedWebhookRepository = webhookRepository || createWebhookRepository();
-  const paymentWebhookController = createPaymentWebhookController({
-    webhookRepository: resolvedWebhookRepository,
+  mountRoutes(app, {
+    webhookRepository,
     bookingService,
-    getSecret: () => webhookSecret ?? process.env.WEBHOOK_HMAC_SECRET ?? '',
+    webhookSecret,
+    ...routeDeps,
+    allowedOrigins,
+    auth,
   });
-  app.use('/internal/webhooks', createWebhookRoutes(paymentWebhookController));
-
-  // Scope JSON parsing to the public API so webhook signatures see raw bytes.
-  const apiRouter = createApiSecurity({ allowedOrigins });
-  if (auth) {
-    apiRouter.use('/auth', createAuthRouter({ ...auth, allowedOrigins }));
-  }
-  app.use('/api/v1', apiRouter);
 
   app.use(errorHandler);
 
