@@ -569,4 +569,196 @@ describe('BookingProvider & useBooking', () => {
     expect(bookingApi.createHold).toHaveBeenCalledTimes(3);
     expect(result.current.state.hold.holdId).toBe('hold-3');
   });
+
+  it('19. initializes showtimeId as null when omitted and requestHold returns ok:false without calling API', async () => {
+    const deps = createDeps({ initialToken: 'guest-init' });
+    const { result } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    expect(result.current.state.showtimeId).toBeNull();
+    expect(result.current.state.guestToken).toBe('guest-init');
+
+    let outcome;
+    await act(async () => {
+      outcome = await result.current.requestHold();
+    });
+    expect(outcome).toEqual({ ok: false });
+    expect(deps.bookingApi.createHold).not.toHaveBeenCalled();
+  });
+
+  it('20. setShowtime sets showtimeId from page and keeps stable callback reference', () => {
+    const deps = createDeps();
+    const { result } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+    const initialSetShowtime = result.current.setShowtime;
+    expect(result.current.state.showtimeId).toBeNull();
+
+    act(() => {
+      result.current.setShowtime('s1');
+    });
+
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.setShowtime).toBe(initialSetShowtime);
+  });
+
+  it('21. calling setShowtime with the same id keeps the exact same state reference', () => {
+    const { result } = renderBooking({ showtimeId: 's1' });
+    const beforeState = result.current.state;
+
+    act(() => {
+      result.current.setShowtime('s1');
+    });
+
+    expect(result.current.state).toBe(beforeState);
+  });
+
+  it('22. setShowtime to a different showtime resets selection while preserving guestToken', () => {
+    const { result } = renderBooking({ showtimeId: 's1', initialToken: 'guest-keep' });
+
+    act(() => {
+      result.current.selectSeats(['A1', 'A2']);
+      result.current.setComboQuantity('combo-1', 1);
+    });
+    expect(result.current.state.selectedSeatIds).toEqual(['A1', 'A2']);
+
+    act(() => {
+      result.current.setShowtime('s2');
+    });
+
+    expect(result.current.state.showtimeId).toBe('s2');
+    expect(result.current.state.selectedSeatIds).toEqual([]);
+    expect(result.current.state.combos).toEqual({});
+    expect(result.current.state.guestToken).toBe('guest-keep');
+  });
+
+  it('23. rerendering without showtimeId prop does not reset state', () => {
+    const deps = createDeps({ initialToken: 'guest-stay' });
+    const { result, rerender } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.setShowtime('s1');
+      result.current.selectSeats(['A1']);
+    });
+
+    rerender();
+    rerender();
+
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1']);
+    expect(result.current.state.guestToken).toBe('guest-stay');
+  });
+
+  it('24. changing showtimeId prop from s1 to undefined preserves showtimeId and selected seats', () => {
+    const deps = createDeps({ initialToken: 'guest-stay' });
+    let currentShowtimeId = 's1';
+    const { result, rerender } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          showtimeId={currentShowtimeId}
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.selectSeats(['A1', 'A2']);
+    });
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1', 'A2']);
+
+    currentShowtimeId = undefined;
+    rerender();
+
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1', 'A2']);
+  });
+
+  it('25. requestHold returns ok:false without calling createHold when showtimeId is null even with selected seats', async () => {
+    const deps = createDeps();
+    const { result } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          showtimeId={null}
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.selectSeats(['A1']);
+    });
+    expect(result.current.state.showtimeId).toBeNull();
+    expect(result.current.state.selectedSeatIds).toEqual(['A1']);
+
+    let outcome;
+    await act(async () => {
+      outcome = await result.current.requestHold();
+    });
+
+    expect(outcome).toEqual({ ok: false });
+    expect(deps.bookingApi.createHold).not.toHaveBeenCalled();
+  });
+
+  it('26. empty string showtimeId prop does not reset existing state', () => {
+    const deps = createDeps({ initialToken: 'guest-stay' });
+    let currentShowtimeId = 's1';
+    const { result, rerender } = renderHook(() => useBooking(), {
+      wrapper: ({ children }) => (
+        <BookingProvider
+          showtimeId={currentShowtimeId}
+          bookingApi={deps.bookingApi}
+          guestTokenStore={deps.guestTokenStore}
+          now={deps.now}
+        >
+          {children}
+        </BookingProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.selectSeats(['A1']);
+    });
+
+    currentShowtimeId = '';
+    rerender();
+
+    expect(result.current.state.showtimeId).toBe('s1');
+    expect(result.current.state.selectedSeatIds).toEqual(['A1']);
+  });
 });
