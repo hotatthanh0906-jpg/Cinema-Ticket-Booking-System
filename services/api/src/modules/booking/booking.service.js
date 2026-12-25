@@ -1,6 +1,6 @@
 import { calculateTotals } from '@cinema/shared/totals';
 import { AppError } from '../../utils/app-error.js';
-import { generateBookingCode } from './booking-codes.js';
+import { generateBookingCode, generateTicketCode } from './booking-codes.js';
 import { createBookingRepository } from './booking.repository.js';
 
 const UNIQUE_VIOLATION = '23505';
@@ -80,25 +80,43 @@ function compareSeatOrder(a, b) {
   return Number(a.seatNumber) - Number(b.seatNumber);
 }
 
+function describeError(error) {
+  return {
+    errorName: error instanceof Error ? error.name : 'UnknownError',
+    errorCode: error?.code ?? null,
+    errorStatus: error?.status ?? null,
+  };
+}
+
 /**
- * Tạo booking service (3.5a+b+c: `createBooking`, `getBookingById`, `createPayment`, `simulatePayment`).
+ * Tạo booking service (3.5a+b+c+d: `createBooking`, `getBookingById`, `createPayment`,
+ * `simulatePayment`, `confirmPayment`, `markPaymentFailed`, `markRefunded`, `retryPendingRefunds`).
  *
  * Thứ tự khóa trong `createBooking`:
  * `showtimes (FOR SHARE)` -> `seats của hold (ORDER BY id, FOR KEY SHARE)` -> `seat_holds (FOR UPDATE)`.
  *
+ * Thứ tự khóa trong `confirmPayment`:
+ * `bookings (FOR UPDATE)` -> `showtimes (FOR SHARE)` -> `seats (ORDER BY id, FOR UPDATE)` -> `seat_holds (FOR UPDATE)`.
+ *
  * @param {Object} deps
  * @param {import('knex').Knex} deps.db
  * @param {(params: { cinemaId: string, format: string, startsAt: Date | string, trx?: import('knex').Knex.Transaction }) => Promise<Record<string, number>>} deps.getPriceMap
- * @param {{ createPayment: Function, simulatePayment: Function } | null} [deps.paymentClient]
+ * @param {{ createPayment?: Function, simulatePayment?: Function, refundPayment?: Function } | null} [deps.paymentClient]
+ * @param {{ sendBookingConfirmation?: Function } | null} [deps.notificationClient]
+ * @param {{ info?: Function, warn?: Function, error?: Function } | null} [deps.logger]
  * @param {() => Date} [deps.now]
  * @param {() => string} [deps.codeGenerator]
+ * @param {() => string} [deps.ticketCodeGenerator]
  */
 export function createBookingService({
   db,
   getPriceMap,
   paymentClient = null,
+  notificationClient = null,
+  logger = null,
   now = () => new Date(),
   codeGenerator = generateBookingCode,
+  ticketCodeGenerator = generateTicketCode,
 }) {
   const repository = createBookingRepository();
 
@@ -442,7 +460,11 @@ export function createBookingService({
         amount: Number(booking.totalAmount),
         currency: 'VND',
       });
-    } catch {
+    } catch (error) {
+      logger?.error(
+        { bookingId, ...describeError(error) },
+        'Failed to create payment via payment service',
+      );
       throw new AppError(
         'INTERNAL_ERROR',
         502,
@@ -508,6 +530,10 @@ export function createBookingService({
     try {
       await paymentClient.simulatePayment(paymentId, { outcome });
     } catch (error) {
+      logger?.error(
+        { bookingId, paymentId, outcome, ...describeError(error) },
+        'Failed to simulate payment via payment service',
+      );
       if (error?.status === 409) {
         throw new AppError(
           'INVALID_STATE',
@@ -525,5 +551,335 @@ export function createBookingService({
     return { paymentId, status: 'pending' };
   }
 
-  return { createBooking, getBookingById, createPayment, simulatePayment };
+  async function triggerRefund({ bookingId, paymentId, amount }) {
+    if (!paymentClient || typeof paymentClient.refundPayment !== 'function') {
+      logger?.error(
+        { bookingId, paymentId },
+        'Cannot refund payment: paymentClient.refundPayment is not configured',
+      );
+      return false;
+    }
+
+    try {
+      await paymentClient.refundPayment(paymentId, { amount: Number(amount) });
+      return true;
+    } catch (error) {
+      logger?.error(
+        { bookingId, paymentId, ...describeError(error) },
+        'Failed to refund payment via payment service',
+      );
+      return false;
+    }
+  }
+
+  async function insertTicketsWithUniqueCodes(trx, booking, bookingSeats) {
+    for (let attempt = 1; attempt <= MAX_CODE_ATTEMPTS; attempt += 1) {
+      const savepoint = `sp_confirm_tickets_${attempt}`;
+      await trx.raw(`SAVEPOINT ${savepoint}`);
+      try {
+        const rows = bookingSeats.map((seat) => ({
+          bookingId: booking.id,
+          showtimeId: booking.showtimeId,
+          seatId: seat.seatId,
+          ticketCode: ticketCodeGenerator(),
+          seatLabel: seat.seatLabel,
+          price: Number(seat.price),
+          status: 'valid',
+        }));
+        const inserted = await repository.insertTickets(trx, rows);
+        await trx.raw(`RELEASE SAVEPOINT ${savepoint}`);
+        return { outcome: 'inserted', tickets: inserted };
+      } catch (error) {
+        await trx.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await trx.raw(`RELEASE SAVEPOINT ${savepoint}`);
+        if (error?.code === UNIQUE_VIOLATION) {
+          if (error?.constraint === 'uq_tickets_active_seat') {
+            return { outcome: 'seat_lost' };
+          }
+          if (attempt < MAX_CODE_ATTEMPTS) {
+            continue;
+          }
+        }
+        throw error;
+      }
+    }
+    throw new AppError('INTERNAL_ERROR', 500, 'Không thể sinh mã vé duy nhất');
+  }
+
+  /**
+   * Xử lý webhook `payment.succeeded` (idempotent).
+   * Thứ tự khóa: `bookings (FOR UPDATE)` -> `showtimes (FOR SHARE)` -> `seats (FOR UPDATE)` -> `seat_holds (FOR UPDATE)`.
+   * Mọi lời gọi `paymentClient.refundPayment` và `notificationClient.sendBookingConfirmation` đều chạy sau khi commit.
+   */
+  async function confirmPayment({ bookingId, paymentId, amount }) {
+    const result = await db.transaction(async (trx) => {
+      // 1. Khóa bookings FOR UPDATE.
+      const booking = await repository.lockBookingForUpdate(trx, bookingId);
+      if (!booking) {
+        logger?.warn({ bookingId, paymentId }, 'Booking not found for payment confirmation');
+        return { status: 'booking_not_found' };
+      }
+
+      // 2. Khóa showtimes FOR SHARE.
+      const showtime = await repository.lockShowtimeForShare(trx, booking.showtimeId);
+      if (!showtime) {
+        logger?.warn(
+          { bookingId, paymentId, showtimeId: booking.showtimeId },
+          'Showtime not found for payment confirmation',
+        );
+        return { status: 'showtime_not_found' };
+      }
+
+      // 3. Khóa seats (ORDER BY id FOR UPDATE).
+      const bookingSeats = await repository.findBookingSeatsWithIds(trx, bookingId);
+      const sortedSeatIds = [...new Set(bookingSeats.map((seat) => seat.seatId))].sort();
+      await repository.lockSeatsForUpdate(trx, sortedSeatIds);
+
+      // 4. Khóa seat_holds liên quan (ORDER BY id FOR UPDATE).
+      const lockedHolds = await repository.lockHoldsForShowtimeSeats(
+        trx,
+        booking.showtimeId,
+        sortedSeatIds,
+      );
+
+      // Kiểm tra hoặc tạo dòng booking_payments (phòng Pha 3 của createPayment bị lỗi sau khi Payment đã tạo).
+      let payment = await repository.findPaymentByPaymentIdForUpdate(trx, paymentId);
+      if (!payment) {
+        await repository.insertBookingPayment(trx, {
+          bookingId,
+          paymentId,
+          amount: Number(amount),
+          status: 'pending',
+        });
+        payment = await repository.findPaymentByPaymentIdForUpdate(trx, paymentId);
+      }
+
+      if (!payment || payment.bookingId !== bookingId) {
+        logger?.error({ bookingId, paymentId }, 'Payment does not belong to booking');
+        return { status: 'payment_booking_mismatch' };
+      }
+
+      if (payment.status === 'succeeded' || payment.status === 'refunded') {
+        return { status: 'already_processed' };
+      }
+
+      if (Number(amount) !== Number(booking.totalAmount)) {
+        logger?.error(
+          {
+            bookingId,
+            paymentId,
+            expectedAmount: Number(booking.totalAmount),
+            receivedAmount: Number(amount),
+          },
+          'Payment amount mismatch; booking will not be confirmed',
+        );
+        return { status: 'amount_mismatch' };
+      }
+
+      // Nhánh A: booking đã confirmed bởi thanh toán khác -> ghi succeeded và hoàn tiền payment thừa.
+      if (booking.status === 'confirmed') {
+        await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+        return {
+          status: 'already_confirmed',
+          refundNeeded: { bookingId, paymentId, amount: Number(amount) },
+        };
+      }
+
+      // Nhánh B: booking đã cancelled -> ghi succeeded, không tạo vé, hoàn tiền.
+      if (booking.status === 'cancelled') {
+        await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+        return {
+          status: 'booking_cancelled',
+          refundNeeded: { bookingId, paymentId, amount: Number(amount) },
+        };
+      }
+
+      // Nhánh C: pending_payment hoặc expired.
+      if (showtime.status === 'cancelled') {
+        await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+        if (booking.status === 'pending_payment') {
+          await repository.updateBookingStatus(trx, bookingId, { status: 'expired' });
+        }
+        return {
+          status: 'showtime_cancelled',
+          refundNeeded: { bookingId, paymentId, amount: Number(amount) },
+        };
+      }
+
+      const currentTime = now();
+      const activeTickets = await repository.findActiveTicketsForSeats(
+        trx,
+        booking.showtimeId,
+        sortedSeatIds,
+      );
+      const hasConflictingHold = lockedHolds.some(
+        (hold) =>
+          hold.bookingId !== bookingId &&
+          new Date(hold.expiresAt).getTime() > currentTime.getTime(),
+      );
+
+      if (activeTickets.length > 0 || hasConflictingHold) {
+        await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+        if (booking.status === 'pending_payment') {
+          await repository.updateBookingStatus(trx, bookingId, { status: 'expired' });
+        }
+        return {
+          status: 'seat_lost',
+          refundNeeded: { bookingId, paymentId, amount: Number(amount) },
+        };
+      }
+
+      const ticketInsert = await insertTicketsWithUniqueCodes(trx, booking, bookingSeats);
+      if (ticketInsert.outcome === 'seat_lost') {
+        await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+        if (booking.status === 'pending_payment') {
+          await repository.updateBookingStatus(trx, bookingId, { status: 'expired' });
+        }
+        return {
+          status: 'seat_lost',
+          refundNeeded: { bookingId, paymentId, amount: Number(amount) },
+        };
+      }
+
+      await repository.updateBookingStatus(trx, bookingId, {
+        status: 'confirmed',
+        confirmedAt: trx.fn.now(),
+      });
+      await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
+      await repository.deleteHoldsByBookingId(trx, bookingId);
+
+      const bookingDto = await loadBookingDto(trx, bookingId);
+      return {
+        status: 'confirmed',
+        booking: bookingDto,
+        notificationPayload: {
+          to: booking.contactEmail,
+          booking: bookingDto,
+          tickets: ticketInsert.tickets.map((ticket) => ({
+            ticketCode: ticket.ticketCode,
+            seatLabel: ticket.seatLabel,
+            status: ticket.status,
+          })),
+        },
+      };
+    });
+
+    // Gọi service bên ngoài sau khi transaction đã commit.
+    if (result.refundNeeded) {
+      await triggerRefund(result.refundNeeded);
+    }
+
+    if (
+      result.notificationPayload &&
+      notificationClient &&
+      typeof notificationClient.sendBookingConfirmation === 'function'
+    ) {
+      try {
+        await notificationClient.sendBookingConfirmation(result.notificationPayload);
+      } catch (error) {
+        logger?.error(
+          { bookingId, paymentId, ...describeError(error) },
+          'Failed to send booking confirmation email',
+        );
+      }
+    }
+
+    return {
+      status: result.status,
+      ...(result.booking ? { booking: result.booking } : {}),
+    };
+  }
+
+  /**
+   * Xử lý webhook `payment.failed`.
+   * Chỉ cập nhật khi payment còn `pending`; không ghi đè `succeeded`/`refunded`
+   * và giữ booking ở `pending_payment` để khách thử lại trước khi hết hạn.
+   */
+  async function markPaymentFailed({ bookingId, paymentId }) {
+    const updatedCount = await repository.markPaymentFailedIfPending(db, bookingId, paymentId);
+    return { updated: updatedCount > 0 };
+  }
+
+  /**
+   * Xử lý webhook `payment.refunded` (idempotent).
+   * Không cộng `refund_amount` nếu booking đang `confirmed` (hoàn payment thừa).
+   * Gọi trùng không cộng hai lần.
+   */
+  async function markRefunded({ bookingId, paymentId, amount }) {
+    return db.transaction(async (trx) => {
+      const booking = await repository.lockBookingForUpdate(trx, bookingId);
+      if (!booking) {
+        logger?.warn({ bookingId, paymentId }, 'Booking not found for refund confirmation');
+        return { status: 'booking_not_found', refundAdded: 0 };
+      }
+
+      const payment = await repository.findPaymentByPaymentIdForUpdate(trx, paymentId);
+      if (!payment || payment.bookingId !== bookingId) {
+        logger?.warn({ bookingId, paymentId }, 'Payment not found for refund confirmation');
+        return { status: 'payment_not_found', refundAdded: 0 };
+      }
+
+      if (payment.status === 'refunded') {
+        return { status: 'already_refunded', refundAdded: 0 };
+      }
+
+      await repository.updatePaymentStatus(trx, paymentId, 'refunded');
+
+      if (booking.status === 'confirmed') {
+        return { status: 'refunded', refundAdded: 0 };
+      }
+
+      const refundToAdd =
+        amount !== undefined && amount !== null ? Number(amount) : Number(payment.amount);
+      const currentRefund = Number(booking.refundAmount);
+      const nextRefund = Math.min(Number(booking.totalAmount), currentRefund + refundToAdd);
+
+      await repository.updateBookingStatus(trx, bookingId, {
+        refundAmount: nextRefund,
+      });
+
+      return { status: 'refunded', refundAdded: nextRefund - currentRefund };
+    });
+  }
+
+  /**
+   * Thử hoàn tiền lại cho mọi payment `succeeded` của booking không `confirmed`
+   * và mọi payment thừa của booking `confirmed` (giữ bản `succeeded` sớm nhất theo `updated_at`).
+   * Một lỗi không chặn các dòng còn lại. Chưa gắn timer.
+   */
+  async function retryPendingRefunds() {
+    const pendingRefunds = await repository.findPendingRefundPayments(db);
+    let succeeded = 0;
+    let failed = 0;
+
+    for (const row of pendingRefunds) {
+      const ok = await triggerRefund({
+        bookingId: row.bookingId,
+        paymentId: row.paymentId,
+        amount: row.amount,
+      });
+      if (ok) {
+        succeeded += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    return {
+      attempted: pendingRefunds.length,
+      succeeded,
+      failed,
+    };
+  }
+
+  return {
+    createBooking,
+    getBookingById,
+    createPayment,
+    simulatePayment,
+    confirmPayment,
+    markPaymentFailed,
+    markRefunded,
+    retryPendingRefunds,
+  };
 }
