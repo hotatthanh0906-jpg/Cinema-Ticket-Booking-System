@@ -2,6 +2,7 @@ import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-ope
 import { registerAuthPaths } from '../modules/auth/auth.openapi.js';
 import { registerSeatHoldOpenApi } from '../modules/booking/seat-hold.openapi.js';
 import { registerSeatStatusOpenApi } from '../modules/booking/seat-status.openapi.js';
+import { registerReportsOpenApi } from '../modules/operations/reports.openapi.js';
 
 function registerSystemPaths(registry) {
   registry.registerPath({
@@ -33,6 +34,7 @@ export function createOpenApiRegistry(registrars = []) {
   registerAuthPaths(registry);
   registerSeatStatusOpenApi(registry);
   registerSeatHoldOpenApi(registry);
+  registerReportsOpenApi(registry);
 
   for (const register of registrars) {
     if (typeof register === 'function') {

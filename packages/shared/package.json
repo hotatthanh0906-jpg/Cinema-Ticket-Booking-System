@@ -11,6 +11,7 @@
     "./seat-rules": "./src/seat-rules.js",
     "./totals": "./src/totals.js",
     "./webhooks": "./src/webhooks.js",
+    "./reports": "./src/reports.js",
     "./service-auth": "./src/service-auth.js"
   },
   "scripts": {

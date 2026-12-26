@@ -3,6 +3,8 @@ import { createApiSecurity } from '../middlewares/security.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
+import { createReportsController } from '../modules/operations/reports.controller.js';
+import { createReportsRouter } from '../modules/operations/reports.routes.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
 import { createWebhookRepository } from '../modules/webhooks/payment.repository.js';
 import { createWebhookRoutes } from '../modules/webhooks/payment.routes.js';
@@ -75,6 +77,17 @@ export function mountRoutes(app, deps = {}) {
         seatHoldService: deps.seatHoldService,
         resolveActor: deps.resolveActor,
         rateLimit: deps.holdRateLimit,
+      }),
+    );
+  }
+
+  if (deps.reportsRouter) {
+    apiRouter.use(deps.reportsRouter);
+  } else if (deps.reportsService && deps.authenticate) {
+    apiRouter.use(
+      createReportsRouter({
+        authenticate: deps.authenticate,
+        reportsController: createReportsController(deps.reportsService),
       }),
     );
   }
