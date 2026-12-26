@@ -744,6 +744,7 @@ export function createBookingService({
       await repository.updateBookingStatus(trx, bookingId, {
         status: 'confirmed',
         confirmedAt: trx.fn.now(),
+        confirmedPaymentId: paymentId,
       });
       await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
       await repository.deleteHoldsByBookingId(trx, bookingId);
@@ -825,7 +826,10 @@ export function createBookingService({
 
       await repository.updatePaymentStatus(trx, paymentId, 'refunded');
 
-      if (booking.status === 'confirmed') {
+      const isExcessRefund =
+        booking.status === 'confirmed' ||
+        (booking.confirmedPaymentId != null && booking.confirmedPaymentId !== paymentId);
+      if (isExcessRefund) {
         return { status: 'refunded', refundAdded: 0 };
       }
 
