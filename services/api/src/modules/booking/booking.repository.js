@@ -290,5 +290,40 @@ export function createBookingRepository() {
       );
       return result.rows;
     },
+
+    async expirePendingBookings(conn, currentTime) {
+      const result = await conn.raw(
+        `WITH candidates AS (
+           SELECT id
+           FROM bookings
+           WHERE status = 'pending_payment' AND expires_at <= ?
+           ORDER BY id ASC
+           FOR UPDATE SKIP LOCKED
+         )
+         UPDATE bookings b
+         SET status = 'expired', updated_at = now()
+         FROM candidates c
+         WHERE b.id = c.id`,
+        [currentTime],
+      );
+      return result.rowCount ?? 0;
+    },
+
+    async deleteExpiredSeatHolds(conn, currentTime) {
+      const result = await conn.raw(
+        `WITH candidates AS (
+           SELECT id
+           FROM seat_holds
+           WHERE expires_at <= ?
+           ORDER BY id ASC
+           FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM seat_holds sh
+         USING candidates c
+         WHERE sh.id = c.id`,
+        [currentTime],
+      );
+      return result.rowCount ?? 0;
+    },
   };
 }
