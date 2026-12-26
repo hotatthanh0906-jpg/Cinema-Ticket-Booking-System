@@ -183,5 +183,112 @@ export function createBookingRepository() {
         .returning('*');
       return row ?? null;
     },
+
+    lockBookingForUpdate(trx, bookingId) {
+      return trx('bookings').select('*').where({ id: bookingId }).forUpdate().first();
+    },
+
+    findBookingSeatsWithIds(trx, bookingId) {
+      return trx('booking_seats')
+        .select('id', 'seat_id', 'seat_label', 'seat_type', 'price')
+        .where({ bookingId })
+        .orderBy('seat_id', 'asc');
+    },
+
+    async lockSeatsForUpdate(trx, seatIds) {
+      if (seatIds.length === 0) {
+        return [];
+      }
+      const result = await trx.raw(
+        `SELECT id, row_label AS "rowLabel", seat_number AS "seatNumber", type, col_span AS "colSpan"
+         FROM seats
+         WHERE id = ANY(?::uuid[])
+         ORDER BY id ASC
+         FOR UPDATE`,
+        [seatIds],
+      );
+      return result.rows;
+    },
+
+    async lockHoldsForShowtimeSeats(trx, showtimeId, seatIds) {
+      if (seatIds.length === 0) {
+        return [];
+      }
+      const result = await trx.raw(
+        `SELECT id, hold_id AS "holdId", showtime_id AS "showtimeId", seat_id AS "seatId",
+                booking_id AS "bookingId", expires_at AS "expiresAt"
+         FROM seat_holds
+         WHERE showtime_id = ? AND seat_id = ANY(?::uuid[])
+         ORDER BY id ASC
+         FOR UPDATE`,
+        [showtimeId, seatIds],
+      );
+      return result.rows;
+    },
+
+    async findActiveTicketsForSeats(trx, showtimeId, seatIds) {
+      if (seatIds.length === 0) {
+        return [];
+      }
+      return trx('tickets')
+        .select('id', 'seat_id', 'status')
+        .where({ showtimeId })
+        .whereIn('seat_id', seatIds)
+        .whereNot('status', 'cancelled');
+    },
+
+    findPaymentByPaymentIdForUpdate(trx, paymentId) {
+      return trx('booking_payments').select('*').where({ paymentId }).forUpdate().first();
+    },
+
+    updatePaymentStatus(trx, paymentId, status) {
+      return trx('booking_payments').where({ paymentId }).update({
+        status,
+        updatedAt: trx.fn.now(),
+      });
+    },
+
+    markPaymentFailedIfPending(conn, bookingId, paymentId) {
+      return conn('booking_payments').where({ bookingId, paymentId, status: 'pending' }).update({
+        status: 'failed',
+        updatedAt: conn.fn.now(),
+      });
+    },
+
+    updateBookingStatus(trx, bookingId, patch) {
+      return trx('bookings')
+        .where({ id: bookingId })
+        .update({
+          ...patch,
+          updatedAt: trx.fn.now(),
+        });
+    },
+
+    insertTickets(trx, rows) {
+      return trx('tickets').insert(rows).returning('*');
+    },
+
+    deleteHoldsByBookingId(trx, bookingId) {
+      return trx('seat_holds').where({ bookingId }).del();
+    },
+
+    async findPendingRefundPayments(conn) {
+      const result = await conn.raw(
+        `SELECT
+           bp.booking_id AS "bookingId",
+           bp.payment_id AS "paymentId",
+           bp.amount,
+           b.status AS "bookingStatus"
+         FROM booking_payments bp
+         JOIN bookings b ON b.id = bp.booking_id
+         WHERE bp.status = 'succeeded'
+           AND (
+             (b.confirmed_at IS NULL AND b.status <> 'confirmed')
+             OR (b.confirmed_payment_id IS NOT NULL AND bp.payment_id <> b.confirmed_payment_id)
+           )
+         ORDER BY bp.booking_id ASC, bp.payment_id ASC`,
+      );
+      return result.rows;
+    },
   };
 }
