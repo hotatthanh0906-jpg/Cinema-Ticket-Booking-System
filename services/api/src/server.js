@@ -1,34 +1,21 @@
 import pino from 'pino';
 import { env } from './config/env.js';
-import { createApp } from './app.js';
+import { loadJwtConfig } from './config/jwt-config.js';
+import { createServerApp } from './create-server-app.js';
 import { db } from './db.js';
 import { startBookingExpiryJob } from './modules/booking/booking-expiry-job.js';
-import { createBookingService } from './modules/booking/booking.service.js';
-import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
-import { createSeatStatusService } from './modules/booking/seat-status.service.js';
-import { getPriceMap } from './modules/catalog/pricing.service.js';
-import { getShowtimeForSale } from './modules/catalog/showtime.service.js';
 
 const logger = pino({ level: env.LOG_LEVEL });
-const seatStatusService = createSeatStatusService({
-  db,
-  getShowtimeForSale,
-  getPriceMap,
-});
-const seatHoldService = createSeatHoldService({
-  db,
-  getShowtimeForSale,
-  getPriceMap,
-});
+const jwtConfig = loadJwtConfig(process.env);
+
 // PR #44 (payment-client & notification-client) chưa merge vào main -> tạm để null.
-const bookingService = createBookingService({
+const { app, bookingService } = createServerApp({
   db,
-  getPriceMap,
+  logger,
+  jwtConfig,
   paymentClient: null,
   notificationClient: null,
-  logger,
 });
-const app = createApp({ logger, seatStatusService, seatHoldService, bookingService });
 
 const stopBookingExpiryJob = startBookingExpiryJob({
   db,

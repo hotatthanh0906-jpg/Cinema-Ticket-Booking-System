@@ -57,6 +57,8 @@ function buildHoldRateLimiters(resolveActor, options = {}) {
   return [ipLimiter, actorLimiter];
 }
 
+const passthroughMiddleware = (_req, _res, next) => next();
+
 /**
  * Tạo router cho các endpoint giữ/nhả ghế (tiền tố `/api/v1` do app gắn):
  * - `POST /showtimes/:showtimeId/holds`
@@ -65,6 +67,7 @@ function buildHoldRateLimiters(resolveActor, options = {}) {
 export function createSeatHoldRouter({
   seatHoldService,
   resolveActor = defaultResolveActor,
+  optionalAuthenticate = passthroughMiddleware,
   rateLimit: rateLimitOptions,
 }) {
   const router = Router();
@@ -72,6 +75,7 @@ export function createSeatHoldRouter({
 
   router.post(
     '/showtimes/:showtimeId/holds',
+    optionalAuthenticate,
     ...holdRateLimiters,
     validate(createHoldRequestSchema),
     async (req, res) => {
@@ -86,21 +90,26 @@ export function createSeatHoldRouter({
     },
   );
 
-  router.delete('/holds/:holdId', validate(releaseHoldParamsSchema), async (req, res) => {
-    const { holdId } = res.locals.validated.params;
-    const actor = resolveActor(req);
+  router.delete(
+    '/holds/:holdId',
+    optionalAuthenticate,
+    validate(releaseHoldParamsSchema),
+    async (req, res) => {
+      const { holdId } = res.locals.validated.params;
+      const actor = resolveActor(req);
 
-    if (!actor) {
-      throw new AppError(
-        'UNAUTHENTICATED',
-        401,
-        'Bạn cần đăng nhập hoặc cung cấp X-Guest-Token để nhả ghế.',
-      );
-    }
+      if (!actor) {
+        throw new AppError(
+          'UNAUTHENTICATED',
+          401,
+          'Bạn cần đăng nhập hoặc cung cấp X-Guest-Token để nhả ghế.',
+        );
+      }
 
-    await seatHoldService.releaseHold({ holdId, actor });
-    res.status(204).end();
-  });
+      await seatHoldService.releaseHold({ holdId, actor });
+      res.status(204).end();
+    },
+  );
 
   return router;
 }

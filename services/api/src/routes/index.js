@@ -60,6 +60,7 @@ export function mountRoutes(app, deps = {}) {
       createSeatStatusRouter({
         seatStatusService: deps.seatStatusService,
         resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
       }),
     );
   }
@@ -71,6 +72,7 @@ export function mountRoutes(app, deps = {}) {
       createSeatHoldRouter({
         seatHoldService: deps.seatHoldService,
         resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
         rateLimit: deps.holdRateLimit,
       }),
     );
