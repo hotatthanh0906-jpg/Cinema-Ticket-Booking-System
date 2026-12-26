@@ -22,7 +22,9 @@
     "migrate": "npm --workspace=services/api run migrate && npm --workspace=services/payment run migrate",
     "migrate:rollback": "npm --workspace=services/api run migrate:rollback && npm --workspace=services/payment run migrate:rollback",
     "seed": "npm --workspace=services/api run seed",
-    "db:test:reset": "npm --workspace=services/api run db:test:reset"
+    "db:test:reset": "npm --workspace=services/api run db:test:reset",
+    "openapi:generate": "npm run openapi:generate -w services/api",
+    "openapi:lint": "npm run openapi:lint -w services/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

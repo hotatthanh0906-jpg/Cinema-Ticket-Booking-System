@@ -28,6 +28,17 @@ const commonErrors = {
   400: errorResponse('BAD_REQUEST: JSON không đúng cú pháp.'),
   413: errorResponse('PAYLOAD_TOO_LARGE: Body vượt giới hạn.'),
   422: errorResponse('VALIDATION_ERROR: Dữ liệu không hợp lệ.'),
+  429: {
+    ...errorResponse(
+      'RATE_LIMITED: Vượt 300 request/phút/IP cho API hoặc 10 request/15 phút/IP cho đăng nhập.',
+    ),
+    headers: {
+      'Retry-After': {
+        description: 'Số giây cần chờ trước khi thử lại.',
+        schema: { type: 'integer', minimum: 0 },
+      },
+    },
+  },
   500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
 };
 

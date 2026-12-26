@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { initializeAuth } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { AuthRecoveryContext } from '@/features/auth/auth-recovery-context';
+import { getAuthVersion, subscribeAuthChange } from '@/lib/auth';
 
 export default function AuthBootstrap({ children }) {
   const [attempt, setAttempt] = useState(0);
@@ -9,17 +11,26 @@ export default function AuthBootstrap({ children }) {
     hasSettled: false,
   });
 
+  useEffect(
+    () =>
+      subscribeAuthChange(() => {
+        setState({ status: 'ready', hasSettled: true });
+      }),
+    [],
+  );
+
   useEffect(() => {
     let active = true;
+    const version = getAuthVersion();
 
     initializeAuth().then(
       () => {
-        if (active) {
+        if (active && getAuthVersion() === version) {
           setState({ status: 'ready', hasSettled: true });
         }
       },
       () => {
-        if (active) {
+        if (active && getAuthVersion() === version) {
           setState({ status: 'error', hasSettled: true });
         }
       },
@@ -44,7 +55,7 @@ export default function AuthBootstrap({ children }) {
   }
 
   return (
-    <>
+    <AuthRecoveryContext.Provider value={{ status: state.status, retry }}>
       {state.status === 'error' && (
         <section
           role="alert"
@@ -66,6 +77,6 @@ export default function AuthBootstrap({ children }) {
       )}
 
       {children}
-    </>
+    </AuthRecoveryContext.Provider>
   );
 }

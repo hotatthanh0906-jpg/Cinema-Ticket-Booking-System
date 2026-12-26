@@ -68,7 +68,11 @@ Inter. `font-variant-numeric: tabular-nums` được kế thừa từ body để
 
 ## Token màu dùng chung
 
-Thanh đầu trang khách hàng và quản trị có nút chuyển giao diện sáng/tối tạm thời.
+Thanh đầu trang khách hàng và quản trị có nút icon mở dropdown chọn Sáng/Tối.
+Menu hiển thị lựa chọn hiện tại và hỗ trợ bàn phím, Escape, trả focus về nút.
+Logo tự đổi giữa `lumia_logo_dark.png` và `lumia_logo_light.png` theo mode,
+kể cả khi đổi mode mà không remount layout. `lib/theme.js` giữ thao tác cập nhật
+class, màu trình duyệt và subscription dùng chung cho logo/nút.
 Lựa chọn giữ nguyên khi điều hướng trong SPA; tải lại trang sẽ trở về nền tối.
 Nút không lưu tùy chọn vào Web Storage hay thay đổi phiên đăng nhập.
 

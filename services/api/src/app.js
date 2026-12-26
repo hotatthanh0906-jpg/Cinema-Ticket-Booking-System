@@ -7,9 +7,9 @@ import { checkDbHealth, db as defaultDb } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
 import { createMovieShareRouter } from './modules/catalog/movie-share.routes.js';
 import { errorHandler } from './middlewares/error-handler.js';
-import { createPaymentWebhookController } from './modules/webhooks/payment.controller.js';
-import { createWebhookRepository } from './modules/webhooks/payment.repository.js';
-import { createWebhookRoutes } from './modules/webhooks/payment.routes.js';
+import { loadSecurityConfig } from './config/security-config.js';
+import { createDocsCsp, createSecurityHeaders } from './middlewares/security.js';
+import { mountRoutes } from './routes/index.js';
 
 function resolveDefaultWebBaseUrl() {
   const configured = process.env.WEB_BASE_URL?.trim();
@@ -29,6 +29,9 @@ export function createApp({
   webhookRepository,
   bookingService,
   webhookSecret,
+  allowedOrigins = loadSecurityConfig().allowedOrigins,
+  auth,
+  ...routeDeps
 } = {}) {
   const app = express();
   app.set('trust proxy', Number.isNaN(trustProxy) ? 0 : trustProxy);
@@ -51,6 +54,8 @@ export function createApp({
       },
     }),
   );
+
+  app.use(createSecurityHeaders());
 
   app.get('/health', async (req, res) => {
     try {
@@ -79,17 +84,18 @@ export function createApp({
     res.status(200).json(openApiDocument);
   });
 
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  app.use('/docs', createDocsCsp(), swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
   app.use('/share/movies', createMovieShareRouter({ db, webBaseUrl }));
 
-  const resolvedWebhookRepository = webhookRepository || createWebhookRepository();
-  const paymentWebhookController = createPaymentWebhookController({
-    webhookRepository: resolvedWebhookRepository,
+  mountRoutes(app, {
+    webhookRepository,
     bookingService,
-    getSecret: () => webhookSecret ?? process.env.WEBHOOK_HMAC_SECRET ?? '',
+    webhookSecret,
+    ...routeDeps,
+    allowedOrigins,
+    auth,
   });
-  app.use('/internal/webhooks', createWebhookRoutes(paymentWebhookController));
 
   app.use(errorHandler);
 
