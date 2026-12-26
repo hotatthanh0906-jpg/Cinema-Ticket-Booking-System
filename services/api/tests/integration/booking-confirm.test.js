@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import knex from 'knex';
+import { z } from 'zod';
 import config from '../../knexfile.js';
 import { up as upCinemas } from '../../migrations/001_cinemas.js';
 import { up as upUsers } from '../../migrations/002_users.js';
 import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { up as upBooking } from '../../migrations/004_booking.js';
+import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
 
@@ -70,6 +72,7 @@ async function setupIsolatedPool() {
   await upUsers(testDb);
   await upCatalog(testDb);
   await upBooking(testDb);
+  await upBookingConfirmedPayment(testDb);
 }
 
 async function insert(table, values) {
@@ -541,7 +544,11 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
     const p2b = randomUUID();
     await testDb('bookings')
       .where({ id: booking2.id })
-      .update({ status: 'confirmed', confirmedAt: new Date('2026-12-25T12:01:00Z') });
+      .update({
+        status: 'confirmed',
+        confirmedAt: new Date('2026-12-25T12:01:00Z'),
+        confirmedPaymentId: p2a,
+      });
     await testDb('booking_payments').insert([
       {
         bookingId: booking2.id,
@@ -736,6 +743,7 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
         status: 'cancelled',
         confirmedAt: new Date('2026-12-25T12:01:00Z'),
         cancelledAt: new Date('2026-12-25T12:06:00Z'),
+        confirmedPaymentId: p2a,
       });
     await testDb('booking_payments').insert([
       {
@@ -765,5 +773,90 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
       payment.paymentId,
       expect.anything(),
     );
+  });
+
+  it('dựa vào confirmed_payment_id thay vì updated_at: P2 updated_at sớm hơn P1 nhưng P1 xác nhận thì chỉ hoàn P2', async () => {
+    await setupIsolatedPool();
+    const { booking, payment, paymentClient, bookingService } = await createBaseFixture();
+
+    const p2Id = randomUUID();
+    await testDb('booking_payments')
+      .where({ paymentId: payment.paymentId })
+      .update({ status: 'succeeded', updatedAt: new Date('2026-12-25T12:05:00Z') });
+    await testDb('booking_payments').insert({
+      bookingId: booking.id,
+      paymentId: p2Id,
+      amount: booking.totalAmount,
+      status: 'succeeded',
+      // Cố tình đặt updated_at của P2 SỚM HƠN P1.
+      updatedAt: new Date('2026-12-25T12:01:00Z'),
+    });
+    await testDb('bookings')
+      .where({ id: booking.id })
+      .update({
+        status: 'confirmed',
+        confirmedAt: new Date('2026-12-25T12:05:00Z'),
+        confirmedPaymentId: payment.paymentId,
+      });
+
+    const retryRes = await bookingService.retryPendingRefunds();
+    expect(retryRes).toEqual({ attempted: 1, succeeded: 1, failed: 0 });
+    expect(paymentClient.refundPayment).toHaveBeenCalledTimes(1);
+    expect(paymentClient.refundPayment).toHaveBeenCalledWith(p2Id, {
+      amount: booking.totalAmount,
+    });
+    expect(paymentClient.refundPayment).not.toHaveBeenCalledWith(
+      payment.paymentId,
+      expect.anything(),
+    );
+
+    // Booking có confirmed_at NOT NULL nhưng confirmed_payment_id NULL -> không tự hoàn bất kỳ payment nào.
+    await testDb('bookings').where({ id: booking.id }).update({ confirmedPaymentId: null });
+    paymentClient.refundPayment.mockClear();
+    const nullIdRes = await bookingService.retryPendingRefunds();
+    expect(nullIdRes).toEqual({ attempted: 0, succeeded: 0, failed: 0 });
+    expect(paymentClient.refundPayment).not.toHaveBeenCalled();
+  });
+
+  it('payload gửi Notification khớp hợp đồng phẳng bookingConfirmationSchema (PR #54)', async () => {
+    await setupIsolatedPool();
+    const { booking, payment, notificationClient, bookingService } = await createBaseFixture();
+
+    // Chép hợp đồng từ PR #54 (services/notification/src/modules/notifications/schema.js).
+    const notificationContractSchema = z.object({
+      to: z.string().trim().email(),
+      booking: z.object({
+        code: z.string().trim().min(1).max(200),
+        movieTitle: z.string().trim().min(1).max(200),
+        cinemaName: z.string().trim().min(1).max(200),
+        roomName: z.string().trim().min(1).max(200),
+        startsAt: z.string().datetime({ offset: true }),
+        totalAmount: z.number().int().nonnegative(),
+      }),
+      tickets: z
+        .array(
+          z.object({
+            ticketCode: z.string().trim().min(1).max(200),
+            seatLabel: z.string().trim().min(1).max(200),
+          }),
+        )
+        .min(1),
+    });
+
+    await bookingService.confirmPayment({
+      bookingId: booking.id,
+      paymentId: payment.paymentId,
+      amount: booking.totalAmount,
+    });
+
+    expect(notificationClient.sendBookingConfirmation).toHaveBeenCalledTimes(1);
+    const payload = notificationClient.sendBookingConfirmation.mock.calls[0][0];
+    const parsed = notificationContractSchema.safeParse(payload);
+    expect(parsed.success).toBe(true);
+    expect(payload.booking.movieTitle).toBe('Phim Xác Nhận');
+    expect(payload.booking.roomName).toBe('Phòng 1');
+    expect(payload.booking.showtime).toBeUndefined();
+    expect(payload.tickets).toHaveLength(2);
+    expect(Object.keys(payload.tickets[0]).sort()).toEqual(['seatLabel', 'ticketCode']);
   });
 });

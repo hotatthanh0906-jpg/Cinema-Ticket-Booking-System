@@ -274,30 +274,19 @@ export function createBookingRepository() {
 
     async findPendingRefundPayments(conn) {
       const result = await conn.raw(
-        `WITH ranked_confirmed AS (
-           SELECT
-             bp.id,
-             bp.booking_id AS "bookingId",
-             bp.payment_id AS "paymentId",
-             bp.amount,
-             b.status AS "bookingStatus",
-             ROW_NUMBER() OVER (
-               PARTITION BY bp.booking_id
-               ORDER BY bp.updated_at ASC, bp.id ASC
-             ) AS rn
-           FROM booking_payments bp
-           JOIN bookings b ON b.id = bp.booking_id
-           WHERE bp.status = 'succeeded' AND b.confirmed_at IS NOT NULL
-         )
-         SELECT bp.booking_id AS "bookingId", bp.payment_id AS "paymentId", bp.amount, b.status AS "bookingStatus"
+        `SELECT
+           bp.booking_id AS "bookingId",
+           bp.payment_id AS "paymentId",
+           bp.amount,
+           b.status AS "bookingStatus"
          FROM booking_payments bp
          JOIN bookings b ON b.id = bp.booking_id
-         WHERE bp.status = 'succeeded' AND b.confirmed_at IS NULL AND b.status <> 'confirmed'
-         UNION ALL
-         SELECT "bookingId", "paymentId", amount, "bookingStatus"
-         FROM ranked_confirmed
-         WHERE rn > 1
-         ORDER BY "bookingId" ASC, "paymentId" ASC`,
+         WHERE bp.status = 'succeeded'
+           AND (
+             (b.confirmed_at IS NULL AND b.status <> 'confirmed')
+             OR (b.confirmed_payment_id IS NOT NULL AND bp.payment_id <> b.confirmed_payment_id)
+           )
+         ORDER BY bp.booking_id ASC, bp.payment_id ASC`,
       );
       return result.rows;
     },
