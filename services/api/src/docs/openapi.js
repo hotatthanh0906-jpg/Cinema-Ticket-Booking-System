@@ -2,6 +2,13 @@ import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-ope
 import { registerAuthPaths } from '../modules/auth/auth.openapi.js';
 import { registerSeatHoldOpenApi } from '../modules/booking/seat-hold.openapi.js';
 import { registerSeatStatusOpenApi } from '../modules/booking/seat-status.openapi.js';
+import { registerCinemaPaths } from '../modules/catalog/cinema.openapi.js';
+import { registerComboPaths } from '../modules/catalog/combo.openapi.js';
+import { registerGenrePaths } from '../modules/catalog/genre.openapi.js';
+import { registerMoviePaths } from '../modules/catalog/movie.openapi.js';
+import { registerPriceRulePaths } from '../modules/catalog/price-rule.openapi.js';
+import { registerRoomPaths } from '../modules/catalog/room.openapi.js';
+import { registerShowtimePaths } from '../modules/catalog/showtime.openapi.js';
 
 function registerSystemPaths(registry) {
   registry.registerPath({
@@ -24,13 +31,20 @@ function registerSystemPaths(registry) {
 
 /**
  * Tạo một OpenAPI registry chung cho Core API và đăng ký các module đã sẵn sàng trên `main`.
- * Các module bổ sung (Catalog, Booking đầy đủ, Operations...) truyền hàm đăng ký qua `registrars`.
+ * Các module bổ sung (Booking đầy đủ, Operations...) truyền hàm đăng ký qua `registrars`.
  */
 export function createOpenApiRegistry(registrars = []) {
   const registry = new OpenAPIRegistry();
 
   registerSystemPaths(registry);
   registerAuthPaths(registry);
+  registerGenrePaths(registry);
+  registerMoviePaths(registry);
+  registerCinemaPaths(registry);
+  registerRoomPaths(registry);
+  registerShowtimePaths(registry);
+  registerPriceRulePaths(registry);
+  registerComboPaths(registry);
   registerSeatStatusOpenApi(registry);
   registerSeatHoldOpenApi(registry);
 

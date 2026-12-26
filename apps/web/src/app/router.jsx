@@ -3,21 +3,12 @@ import AdminLayout from './layouts/admin-layout.jsx';
 import RouteErrorPage from './pages/route-error-page.jsx';
 import RequireCustomer from '@/features/auth/require-customer';
 import BookingLayout from '../features/booking/booking-layout.jsx';
+import RequireRole from '@/features/auth/require-role';
+import { ADMIN_ROUTE_ITEMS } from '@/features/admin/admin-navigation';
 
 const CUSTOMER_PAGES = [
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
-];
-
-const ADMIN_PAGES = [
-  { path: 'cinemas', title: 'Cụm rạp' },
-  { path: 'cinemas/:cinemaId/rooms', title: 'Phòng và sơ đồ ghế' },
-  { path: 'movies', title: 'Phim' },
-  { path: 'pricing', title: 'Giá vé và combo' },
-  { path: 'showtimes', title: 'Suất chiếu' },
-  { path: 'bookings', title: 'Đặt chỗ' },
-  { path: 'users', title: 'Người dùng' },
-  { path: 'check-in', title: 'Soát vé' },
 ];
 
 function RouteLoading() {
@@ -98,15 +89,15 @@ export const routes = [
     ErrorBoundary: RouteErrorPage,
     HydrateFallback: RouteLoading,
     children: [
-      {
-        index: true,
-        handle: { title: 'Tổng quan' },
-        lazy: () => import('./pages/placeholder-page.jsx'),
-      },
-      ...ADMIN_PAGES.map(({ path, title }) => ({
-        path,
-        handle: { title },
-        lazy: () => import('./pages/placeholder-page.jsx'),
+      ...ADMIN_ROUTE_ITEMS.map(({ path, label, roles }) => ({
+        element: <RequireRole roles={roles} />,
+        children: [
+          {
+            ...(path ? { path } : { index: true }),
+            handle: { title: label },
+            lazy: () => import('./pages/placeholder-page.jsx'),
+          },
+        ],
       })),
       {
         path: '*',

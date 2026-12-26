@@ -23,7 +23,7 @@ const duplicate = failure('Tên cụm rạp đã tồn tại (INVALID_STATE).');
 export function registerCinemaPaths(registry) {
   const path = '/api/v1/cinemas';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
   const params = idParamsSchema;
   registry.registerPath({
     method: 'get',

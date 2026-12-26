@@ -24,8 +24,8 @@ const manageErrors = {
 export function registerShowtimePaths(registry) {
   const path = '/api/v1/showtimes';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
-  const optionalSecurity = [{}, { bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
+  const optionalSecurity = [{}, { BearerAuth: [] }];
 
   registry.registerPath({
     method: 'get',
