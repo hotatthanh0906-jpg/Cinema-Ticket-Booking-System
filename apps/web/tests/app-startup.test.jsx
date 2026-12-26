@@ -37,18 +37,45 @@ it('khởi động, kiểm tra phiên khách và điều hướng giữa các tr
 
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValueOnce(
-      Response.json(
-        {
-          error: {
-            code: 'UNAUTHENTICATED',
-            message: 'Bạn chưa đăng nhập.',
-            details: [],
-          },
-        },
-        { status: 401 },
-      ),
-    ),
+    vi.fn((input) => {
+      const url = new URL(String(input), 'http://localhost');
+
+      if (url.pathname === '/api/v1/auth/refresh') {
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: 'UNAUTHENTICATED',
+                message: 'Bạn chưa đăng nhập.',
+                details: [],
+              },
+            },
+            { status: 401 },
+          ),
+        );
+      }
+
+      if (url.pathname === '/api/v1/movies' || url.pathname === '/api/v1/genres') {
+        return Promise.resolve(
+          Response.json({
+            data: [],
+            meta: {
+              page: 1,
+              pageSize: Number(url.searchParams.get('pageSize') ?? 12),
+              total: 0,
+              totalPages: 0,
+            },
+          }),
+        );
+      }
+
+      return Promise.resolve(
+        Response.json(
+          { error: { code: 'NOT_FOUND', message: 'Không tìm thấy.' } },
+          { status: 404 },
+        ),
+      );
+    }),
   );
 
   const container = document.createElement('div');
@@ -97,12 +124,17 @@ it('khởi động, kiểm tra phiên khách và điều hướng giữa các tr
     }),
   ).not.toBeNull();
 
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/v1/auth/refresh',
+  const refreshCalls = fetch.mock.calls.filter(([input]) => input === '/api/v1/auth/refresh');
+  expect(refreshCalls).toHaveLength(1);
+  expect(refreshCalls[0][1]).toEqual(
     expect.objectContaining({
       method: 'POST',
       credentials: 'include',
     }),
   );
+
+  for (const [input] of fetch.mock.calls) {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    expect(['/api/v1/auth/refresh', '/api/v1/movies', '/api/v1/genres']).toContain(pathname);
+  }
 });

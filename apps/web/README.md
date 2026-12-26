@@ -23,6 +23,22 @@ npm.cmd run dev:web
 
 Mở địa chỉ `Local` mà Vite in ra, mặc định là http://localhost:5173.
 
+### Chế độ dữ liệu giả cho danh mục phim (chỉ dùng khi dev)
+
+Khi backend catalog chưa chạy cục bộ, có thể bật bộ giả lập cô lập cho trang chủ,
+danh sách phim, gợi ý tìm kiếm và lịch chiếu bằng biến môi trường:
+
+```powershell
+$env:VITE_CATALOG_MOCK='1'; npm.cmd run dev:web
+```
+
+- Chỉ hoạt động khi `import.meta.env.DEV && import.meta.env.VITE_CATALOG_MOCK === '1'`;
+  không bao giờ tự kích hoạt ở bản build production.
+- Dùng trực tiếp fixture và bộ lọc thuần khiết tại `src/mocks/catalog/` và
+  `src/features/catalog/`, luôn trả lịch chiếu theo múi giờ `Asia/Ho_Chi_Minh` và
+  loại bỏ suất đã qua hoặc chưa mở bán.
+- Bỏ biến `VITE_CATALOG_MOCK` (hoặc đặt khác `1`) để gọi thẳng Core API qua `apiFetch`.
+
 ## Cấu trúc chính
 
 | Đường dẫn trong `apps/web` | Vai trò |
