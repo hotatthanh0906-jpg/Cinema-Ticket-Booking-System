@@ -76,7 +76,14 @@ export function createCatalogRouter({
   const admin = [authenticate, authorize('admin')];
   const managerAdmin = [authenticate, authorize('manager', 'admin'), scopeToCinema];
   const optionalShowtimeAuth = [
-    (req, res, next) => (req.headers.authorization ? authenticate(req, res, next) : next()),
+    (req, res, next) => {
+      if (req.headers.authorization !== undefined) {
+        return authenticate(req, res, next);
+      }
+      req.user = undefined;
+      req.cinemaScope = undefined;
+      return next();
+    },
     (req, res, next) =>
       ['staff', 'manager', 'admin'].includes(req.user?.role)
         ? scopeToCinema(req, res, next)
