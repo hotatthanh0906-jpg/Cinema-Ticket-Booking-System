@@ -4,10 +4,7 @@ import RouteErrorPage from './pages/route-error-page.jsx';
 import RequireCustomer from '@/features/auth/require-customer';
 import BookingLayout from '../features/booking/booking-layout.jsx';
 
-const CUSTOMER_PAGES = [
-  { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
-  { path: 'lookup', title: 'Tra cứu vé' },
-];
+const CUSTOMER_PAGES = [{ path: 'lookup', title: 'Tra cứu vé' }];
 
 const ADMIN_PAGES = [
   { path: 'cinemas', title: 'Cụm rạp' },
@@ -52,6 +49,11 @@ export const routes = [
         path: 'movies/:movieId',
         handle: { title: 'Chi tiết phim' },
         lazy: () => import('@/features/catalog/pages/movie-detail-page.jsx'),
+      },
+      {
+        path: 'payment/:bookingId',
+        handle: { title: 'Thanh toán và vé QR' },
+        lazy: () => import('@/features/operations/payment-page.jsx'),
       },
       ...CUSTOMER_PAGES.map(({ path, title }) => ({
         path,
