@@ -5,6 +5,7 @@ import { createBookingRepository } from './booking.repository.js';
 
 const UNIQUE_VIOLATION = '23505';
 const MAX_CODE_ATTEMPTS = 5;
+const DEFAULT_INITIATING_TIMEOUT_MS = 15_000;
 
 function isValidCustomerOrGuestActor(actor) {
   if (!actor) {
@@ -125,6 +126,7 @@ function describeError(error) {
  * @param {() => Date} [deps.now]
  * @param {() => string} [deps.codeGenerator]
  * @param {() => string} [deps.ticketCodeGenerator]
+ * @param {number} [deps.initiatingTimeoutMs] Thời gian tối đa trước khi dòng `initiating` được coi là kẹt (mặc định 15s = timeout client 5s + dư 10s).
  */
 export function createBookingService({
   db,
@@ -135,6 +137,7 @@ export function createBookingService({
   now = () => new Date(),
   codeGenerator = generateBookingCode,
   ticketCodeGenerator = generateTicketCode,
+  initiatingTimeoutMs = DEFAULT_INITIATING_TIMEOUT_MS,
 }) {
   const repository = createBookingRepository();
 
@@ -438,6 +441,19 @@ export function createBookingService({
   /**
    * Khởi tạo giao dịch thanh toán theo 3 pha, KHÔNG gọi HTTP trong transaction
    * và KHÔNG tự động retry `paymentClient.createPayment`.
+   *
+   * - Pha 1 (tx ngắn, khóa `bookings FOR UPDATE`): kiểm tra quyền, trạng thái, hạn;
+   *   tái dùng dòng `pending`, chặn 409 nếu đang có dòng `initiating` còn hạn,
+   *   đánh dấu `failed` nếu dòng `initiating` đã kẹt quá `initiatingTimeoutMs`,
+   *   rồi chèn placeholder `status = 'initiating'`, `payment_id = NULL`.
+   * - Pha 2 (ngoài tx): gọi `paymentClient.createPayment`. Nếu lỗi/timeout thì
+   *   chuyển đúng dòng `initiating` đó sang `failed`.
+   * - Pha 3 (tx ngắn, khóa `bookings FOR UPDATE`): kiểm tra lại dòng attempt của mình
+   *   (không ghi đè lần khởi tạo mới nếu request cũ trả về muộn) và trạng thái/hạn booking.
+   *   Nếu booking đã hết hạn hoặc không còn `pending_payment`, VẪN lưu `paymentId`
+   *   với `status = 'failed'` rồi trả 409 để `confirmPayment` có thể hoàn tiền nếu
+   *   webhook `succeeded` đến sau.
+   *
    * Trả `{ payment: { paymentId, status }, created }`: `created = true` (201), `created = false` (200).
    */
   async function createPayment({ bookingId, actor = null, requestId = undefined }) {
@@ -450,39 +466,83 @@ export function createBookingService({
     }
     assertPaymentClientMethod('createPayment');
 
-    // Pha 1: Đọc nhanh ngoài transaction để kiểm tra quyền, trạng thái, hạn và tái dùng payment đang pending.
-    const booking = await repository.findBookingForPayment(db, bookingId);
-    if (!booking || !isOwnedByActor(booking, actor)) {
-      throw new AppError('NOT_FOUND', 404, 'Không tìm thấy đặt chỗ.');
-    }
-    if (booking.status !== 'pending_payment') {
-      throw new AppError('INVALID_STATE', 409, 'Đặt chỗ không còn ở trạng thái chờ thanh toán.');
-    }
-    if (new Date(booking.expiresAt).getTime() <= now().getTime()) {
-      throw new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.');
+    // Pha 1: Tx ngắn, khóa booking và giữ slot `initiating`.
+    const phase1 = await db.transaction(async (trx) => {
+      const booking = await repository.lockBookingForUpdate(trx, bookingId);
+      if (!booking || !isOwnedByActor(booking, actor)) {
+        throw new AppError('NOT_FOUND', 404, 'Không tìm thấy đặt chỗ.');
+      }
+      if (booking.status !== 'pending_payment') {
+        throw new AppError('INVALID_STATE', 409, 'Đặt chỗ không còn ở trạng thái chờ thanh toán.');
+      }
+
+      const currentTime = now();
+      if (new Date(booking.expiresAt).getTime() <= currentTime.getTime()) {
+        throw new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.');
+      }
+
+      const openPayment = await repository.findOpenPaymentByBookingId(trx, bookingId);
+      if (openPayment) {
+        if (openPayment.status === 'pending') {
+          return {
+            action: 'reuse',
+            payment: { paymentId: openPayment.paymentId, status: openPayment.status },
+          };
+        }
+
+        const ageMs = currentTime.getTime() - new Date(openPayment.createdAt).getTime();
+        if (ageMs <= initiatingTimeoutMs) {
+          throw new AppError(
+            'INVALID_STATE',
+            409,
+            'Giao dịch thanh toán đang được khởi tạo. Vui lòng thử lại sau.',
+          );
+        }
+
+        // Dòng `initiating` đã kẹt quá thời gian chờ -> đánh dấu failed để cho phép thử lại.
+        await repository.markInitiatingPaymentFailed(trx, openPayment.id);
+        logger?.warn?.(
+          { bookingId, attemptId: openPayment.id, ageMs },
+          'Marked stale initiating payment as failed to allow retry',
+        );
+      }
+
+      const amount = Number(booking.totalAmount);
+      const attempt = await repository.insertInitiatingPayment(trx, {
+        bookingId,
+        amount,
+        createdAt: currentTime,
+      });
+      return { action: 'initiate', attemptId: attempt.id, amount };
+    });
+
+    if (phase1.action === 'reuse') {
+      return { payment: phase1.payment, created: false };
     }
 
-    const existingPending = await repository.findPendingPaymentByBookingId(db, bookingId);
-    if (existingPending) {
-      return {
-        payment: { paymentId: existingPending.paymentId, status: existingPending.status },
-        created: false,
-      };
-    }
+    const { attemptId, amount } = phase1;
 
     // Pha 2: Gọi Payment service bên ngoài transaction, không retry để tránh tạo payment trùng.
     let paymentResponse;
     try {
       paymentResponse = await paymentClient.createPayment({
         bookingId,
-        amount: Number(booking.totalAmount),
+        amount,
         ...(requestId ? { requestId } : {}),
       });
     } catch (error) {
       logger?.error(
-        { bookingId, ...describeError(error) },
+        { bookingId, attemptId, ...describeError(error) },
         'Failed to create payment via payment service',
       );
+      try {
+        await repository.markInitiatingPaymentFailed(db, attemptId);
+      } catch (cleanupError) {
+        logger?.error(
+          { bookingId, attemptId, ...describeError(cleanupError) },
+          'Failed to mark initiating payment as failed after payment service error',
+        );
+      }
       throw new AppError(
         'INTERNAL_ERROR',
         502,
@@ -493,6 +553,14 @@ export function createBookingService({
     const payload = paymentResponse?.data ?? paymentResponse;
     const paymentId = payload?.paymentId;
     if (typeof paymentId !== 'string' || paymentId.length === 0) {
+      try {
+        await repository.markInitiatingPaymentFailed(db, attemptId);
+      } catch (cleanupError) {
+        logger?.error(
+          { bookingId, attemptId, ...describeError(cleanupError) },
+          'Failed to mark initiating payment as failed after invalid response payload',
+        );
+      }
       throw new AppError(
         'INTERNAL_ERROR',
         502,
@@ -500,18 +568,87 @@ export function createBookingService({
       );
     }
 
-    // Pha 3: Ghi ngắn vào booking_payments (ON CONFLICT payment_id DO NOTHING).
-    await repository.insertBookingPayment(db, {
-      bookingId,
-      paymentId,
-      amount: Number(booking.totalAmount),
-      status: 'pending',
+    // Pha 3: Tx ngắn, khóa booking rồi cập nhật đúng dòng attempt của mình.
+    // Trả `error` ra ngoài thay vì throw trong transaction để PostgreSQL COMMIT việc lưu paymentId/failed.
+    const phase3 = await db.transaction(async (trx) => {
+      const booking = await repository.lockBookingForUpdate(trx, bookingId);
+      const attempt = await repository.findBookingPaymentByRowIdForUpdate(trx, attemptId);
+      const currentTime = now();
+
+      if (!attempt || attempt.status !== 'initiating') {
+        // Request cũ trả về muộn sau khi dòng `initiating` đã bị đánh dấu failed/ghi đè:
+        // tuyệt đối không đụng vào dòng mới. Nếu dòng cũ đang `failed` và chưa có `payment_id`,
+        // gắn `paymentId` để đối soát/hoàn tiền nếu webhook `succeeded` đến sau.
+        if (attempt && attempt.status === 'failed' && !attempt.paymentId) {
+          await repository.attachPaymentIdToFailedAttempt(trx, attemptId, paymentId);
+        }
+        logger?.warn?.(
+          { bookingId, attemptId, paymentId, attemptStatus: attempt?.status ?? null },
+          'Late createPayment response ignored because attempt is no longer initiating',
+        );
+        if (booking && booking.status !== 'pending_payment') {
+          return {
+            error: new AppError(
+              'INVALID_STATE',
+              409,
+              'Đặt chỗ không còn ở trạng thái chờ thanh toán.',
+            ),
+          };
+        }
+        if (!booking || new Date(booking.expiresAt).getTime() <= currentTime.getTime()) {
+          return {
+            error: new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.'),
+          };
+        }
+        return {
+          error: new AppError(
+            'INVALID_STATE',
+            409,
+            'Giao dịch thanh toán trước đó đã hết hạn khởi tạo. Vui lòng thử lại.',
+          ),
+        };
+      }
+
+      if (!booking || booking.status !== 'pending_payment') {
+        // Vẫn lưu paymentId với status `failed` (không chiếm unique index mở) để confirmPayment hoàn tiền được.
+        await repository.markInitiatingPaymentFailed(trx, attemptId, paymentId);
+        logger?.warn?.(
+          { bookingId, attemptId, paymentId, bookingStatus: booking?.status ?? null },
+          'Stored paymentId on failed row because booking is no longer pending_payment',
+        );
+        return {
+          error: new AppError(
+            'INVALID_STATE',
+            409,
+            'Đặt chỗ không còn ở trạng thái chờ thanh toán.',
+          ),
+        };
+      }
+
+      if (new Date(booking.expiresAt).getTime() <= currentTime.getTime()) {
+        // Vẫn lưu paymentId với status `failed` để confirmPayment hoàn tiền nếu succeeded đến sau.
+        await repository.markInitiatingPaymentFailed(trx, attemptId, paymentId);
+        logger?.warn?.(
+          { bookingId, attemptId, paymentId },
+          'Stored paymentId on failed row because booking expired before payment response',
+        );
+        return {
+          error: new AppError('HOLD_EXPIRED', 409, 'Đặt chỗ đã hết hạn thanh toán.'),
+        };
+      }
+
+      await repository.finalizeInitiatingPayment(trx, attemptId, paymentId, 'pending');
+      return {
+        payment: { paymentId, status: 'pending' },
+        created: true,
+      };
     });
 
-    return {
-      payment: { paymentId, status: 'pending' },
-      created: true,
-    };
+    if (phase3.error) {
+      throw phase3.error;
+    }
+
+    return phase3;
   }
 
   /**
@@ -667,13 +804,15 @@ export function createBookingService({
       );
 
       // Kiểm tra hoặc tạo dòng booking_payments (phòng Pha 3 của createPayment bị lỗi sau khi Payment đã tạo).
+      // Chèn với `status = 'failed'` để không va vào partial unique index mở nếu có attempt khác đang chạy;
+      // các nhánh bên dưới sẽ chuyển sang `succeeded` khi hợp lệ.
       let payment = await repository.findPaymentByPaymentIdForUpdate(trx, paymentId);
       if (!payment) {
         await repository.insertBookingPayment(trx, {
           bookingId,
           paymentId,
           amount: Number(amount),
-          status: 'pending',
+          status: 'failed',
         });
         payment = await repository.findPaymentByPaymentIdForUpdate(trx, paymentId);
       }

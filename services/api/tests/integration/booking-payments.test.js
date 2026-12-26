@@ -6,6 +6,11 @@ import { up as upCinemas } from '../../migrations/001_cinemas.js';
 import { up as upUsers } from '../../migrations/002_users.js';
 import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { up as upBooking } from '../../migrations/004_booking.js';
+import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
+import {
+  down as downBookingPaymentInitiating,
+  up as upBookingPaymentInitiating,
+} from '../../migrations/007_booking_payment_initiating.js';
 import { hashOpaqueToken } from '../../src/utils/opaque-token.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
@@ -56,7 +61,7 @@ afterAll(async () => {
   await adminDb?.destroy();
 });
 
-async function setupIsolatedPool() {
+async function setupIsolatedPool({ apply007 = true } = {}) {
   const connectionString = createConnectionString();
   schema = `booking_pay_${randomUUID().replaceAll('-', '')}`;
   await adminDb.schema.createSchema(schema);
@@ -72,6 +77,10 @@ async function setupIsolatedPool() {
   await upUsers(testDb);
   await upCatalog(testDb);
   await upBooking(testDb);
+  await upBookingConfirmedPayment(testDb);
+  if (apply007) {
+    await upBookingPaymentInitiating(testDb);
+  }
 }
 
 async function insert(table, values) {
@@ -79,7 +88,11 @@ async function insert(table, values) {
   return row;
 }
 
-async function createBookingFixture(paymentClientOverrides = {}, nowFn = () => NOW) {
+async function createBookingFixture(
+  paymentClientOverrides = {},
+  nowFn = () => NOW,
+  serviceOptions = {},
+) {
   const cinema = await insert('cinemas', { name: `Rạp ${randomUUID()}` });
   const room = await insert('rooms', { cinemaId: cinema.id, name: 'Phòng 1' });
   const seat1 = await insert('seats', {
@@ -146,6 +159,9 @@ async function createBookingFixture(paymentClientOverrides = {}, nowFn = () => N
     simulatePayment: vi.fn().mockResolvedValue({
       data: { status: 'pending' },
     }),
+    refundPayment: vi.fn().mockResolvedValue({
+      data: { status: 'refunded' },
+    }),
     ...paymentClientOverrides,
   };
 
@@ -172,6 +188,7 @@ async function createBookingFixture(paymentClientOverrides = {}, nowFn = () => N
     getPriceMap: async () => DEFAULT_PRICES,
     paymentClient,
     now: nowFn,
+    ...serviceOptions,
   });
 
   const actor = { type: 'user', userId: user.id };
@@ -200,10 +217,22 @@ async function createBookingFixture(paymentClientOverrides = {}, nowFn = () => N
 }
 
 describe('bookingService payments (3.5c)', () => {
-  it('createPayment tạo payment mới ngoài transaction và lưu booking_payments', async () => {
+  it('createPayment tạo payment mới 3 pha (tx ngắn pha 1 và 3, không gọi HTTP trong tx)', async () => {
     await setupIsolatedPool();
     const { booking, actor, paymentClient, bookingService } = await createBookingFixture();
+    let txCallsBeforeHttp = 0;
     const txSpy = vi.spyOn(testDb, 'transaction');
+    paymentClient.createPayment.mockImplementationOnce(async ({ bookingId, amount }) => {
+      txCallsBeforeHttp = txSpy.mock.calls.length;
+      return {
+        data: {
+          paymentId: randomUUID(),
+          bookingId,
+          amount,
+          status: 'pending',
+        },
+      };
+    });
 
     const result = await bookingService.createPayment({
       bookingId: booking.id,
@@ -211,7 +240,8 @@ describe('bookingService payments (3.5c)', () => {
       requestId: 'req-pay-1',
     });
 
-    expect(txSpy).not.toHaveBeenCalled();
+    expect(txCallsBeforeHttp).toBe(1);
+    expect(txSpy).toHaveBeenCalledTimes(2);
     expect(result.created).toBe(true);
     expect(result.payment.status).toBe('pending');
     expect(result.payment.paymentId).toBeTruthy();
@@ -305,33 +335,46 @@ describe('bookingService payments (3.5c)', () => {
     expect(paymentClient.createPayment).not.toHaveBeenCalled();
   });
 
-  it('createPayment lỗi/timeout từ Payment trả lỗi sạch, không lộ chi tiết và không tự retry', async () => {
+  it('createPayment lỗi/timeout từ Payment đánh dấu failed, không lộ chi tiết, không tự retry và cho phép thử lại', async () => {
     await setupIsolatedPool();
     const secretMsg = 'ECONNREFUSED http://internal-payment:3002 secret-api-key';
+    const retryPaymentId = randomUUID();
+    const createPaymentMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(secretMsg))
+      .mockResolvedValueOnce({ data: { paymentId: retryPaymentId, status: 'pending' } });
     const { booking, actor, paymentClient, bookingService } = await createBookingFixture({
-      createPayment: vi.fn().mockRejectedValue(new Error(secretMsg)),
-    });
-
-    await expect(
-      bookingService.createPayment({ bookingId: booking.id, actor }),
-    ).rejects.toMatchObject({
-      code: 'INTERNAL_ERROR',
-      status: 502,
-      details: [],
+      createPayment: createPaymentMock,
     });
 
     try {
       await bookingService.createPayment({ bookingId: booking.id, actor });
+      expect.unreachable('Phải ném lỗi 502');
     } catch (err) {
+      expect(err).toMatchObject({ code: 'INTERNAL_ERROR', status: 502, details: [] });
       expect(err.message).not.toContain('internal-payment');
       expect(err.message).not.toContain('secret-api-key');
       expect(err.message).not.toContain('ECONNREFUSED');
     }
 
-    // 2 lần gọi từ test -> client được gọi đúng 2 lần (mỗi lần không tự retry).
+    expect(paymentClient.createPayment).toHaveBeenCalledTimes(1);
+    const failedRows = await testDb('booking_payments').where({ bookingId: booking.id });
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0].status).toBe('failed');
+    expect(failedRows[0].paymentId).toBeNull();
+
+    // Thử lại sau khi Payment lỗi -> thành công.
+    const retry = await bookingService.createPayment({ bookingId: booking.id, actor });
+    expect(retry).toEqual({
+      payment: { paymentId: retryPaymentId, status: 'pending' },
+      created: true,
+    });
     expect(paymentClient.createPayment).toHaveBeenCalledTimes(2);
-    const rows = await testDb('booking_payments').where({ bookingId: booking.id });
-    expect(rows).toHaveLength(0);
+    const allRows = await testDb('booking_payments')
+      .where({ bookingId: booking.id })
+      .orderBy('created_at', 'asc');
+    expect(allRows).toHaveLength(2);
+    expect(allRows.map((row) => row.status)).toEqual(['failed', 'pending']);
   });
 
   it('createPayment trả lỗi sạch nếu Payment trả payload thiếu paymentId', async () => {
@@ -345,27 +388,27 @@ describe('bookingService payments (3.5c)', () => {
     ).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 502, details: [] });
   });
 
-  it('hai createPayment song song (ngoài transaction) cùng gọi Payment và cùng lưu 2 dòng pending', async () => {
+  it('hai createPayment song song chỉ gọi Payment 1 lần, request thua nhận 409', async () => {
     await setupIsolatedPool();
 
-    let releaseBoth;
-    const bothEntered = new Promise((resolve) => {
-      let count = 0;
-      releaseBoth = () => {
-        count += 1;
-        if (count === 2) resolve();
-      };
+    let signalEntered;
+    const entered = new Promise((resolve) => {
+      signalEntered = resolve;
     });
+    let releasePayment;
+    const gate = new Promise((resolve) => {
+      releasePayment = resolve;
+    });
+    const issuedPaymentId = randomUUID();
 
-    const slowCreate = vi.fn().mockImplementation(async ({ bookingId, amount, currency }) => {
-      releaseBoth();
-      await bothEntered;
+    const slowCreate = vi.fn().mockImplementation(async ({ bookingId, amount }) => {
+      signalEntered();
+      await gate;
       return {
         data: {
-          paymentId: randomUUID(),
+          paymentId: issuedPaymentId,
           bookingId,
           amount,
-          currency,
           status: 'pending',
         },
       };
@@ -375,26 +418,191 @@ describe('bookingService payments (3.5c)', () => {
       createPayment: slowCreate,
     });
 
-    const [first, second] = await Promise.all([
-      bookingService.createPayment({ bookingId: booking.id, actor }),
-      bookingService.createPayment({ bookingId: booking.id, actor }),
-    ]);
+    const p1 = bookingService.createPayment({ bookingId: booking.id, actor });
+    await entered;
+    const p2 = bookingService.createPayment({ bookingId: booking.id, actor });
 
-    // Hành vi thực tế do không giữ transaction qua HTTP và bảng booking_payments không có unique(booking_id) WHERE status='pending':
-    // cả 2 đều qua Pha 1, cùng gọi createPayment và cùng ghi 1 dòng pending riêng.
-    expect(paymentClient.createPayment).toHaveBeenCalledTimes(2);
-    expect(first.created).toBe(true);
-    expect(second.created).toBe(true);
-    expect(first.payment.paymentId).not.toBe(second.payment.paymentId);
+    await expect(p2).rejects.toMatchObject({ code: 'INVALID_STATE', status: 409 });
+    expect(paymentClient.createPayment).toHaveBeenCalledTimes(1);
+
+    releasePayment();
+    const first = await p1;
+    expect(first).toEqual({
+      payment: { paymentId: issuedPaymentId, status: 'pending' },
+      created: true,
+    });
 
     const rows = await testDb('booking_payments').where({ bookingId: booking.id });
-    expect(rows).toHaveLength(2);
-    expect(rows.every((row) => row.status === 'pending')).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].paymentId).toBe(issuedPaymentId);
+    expect(rows[0].status).toBe('pending');
 
-    // Lần gọi thứ 3 sau khi commit sẽ tái dùng 1 payment pending hiện có.
+    // Lần gọi thứ 3 sau khi commit tái dùng payment pending hiện có.
     const third = await bookingService.createPayment({ bookingId: booking.id, actor });
-    expect(third.created).toBe(false);
+    expect(third).toEqual({
+      payment: { paymentId: issuedPaymentId, status: 'pending' },
+      created: false,
+    });
+    expect(paymentClient.createPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it('phản hồi trễ khi booking hết hạn vẫn lưu paymentId (failed), trả 409, và succeeded đến sau được hoàn tiền', async () => {
+    await setupIsolatedPool();
+    let currentTime = new Date(NOW.getTime());
+    const latePaymentId = randomUUID();
+
+    const { booking, actor, paymentClient, bookingService } = await createBookingFixture(
+      {
+        createPayment: vi.fn().mockImplementation(async () => {
+          // Trong lúc chờ Payment phản hồi, booking hết hạn (chưa kịp chạy job chuyển expired).
+          currentTime = new Date(NOW.getTime() + 11 * 60_000);
+          return { data: { paymentId: latePaymentId, status: 'pending' } };
+        }),
+      },
+      () => currentTime,
+    );
+
+    await expect(
+      bookingService.createPayment({ bookingId: booking.id, actor }),
+    ).rejects.toMatchObject({ code: 'HOLD_EXPIRED', status: 409 });
+
+    const rows = await testDb('booking_payments').where({ bookingId: booking.id });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].paymentId).toBe(latePaymentId);
+    expect(rows[0].status).toBe('failed');
+
+    // Giả lập ghế đã bị người khác mua khi webhook succeeded đến sau -> phải hoàn tiền.
+    await testDb('bookings').where({ id: booking.id }).update({ status: 'cancelled' });
+    const confirmResult = await bookingService.confirmPayment({
+      bookingId: booking.id,
+      paymentId: latePaymentId,
+      amount: booking.totalAmount,
+    });
+    expect(confirmResult.status).toBe('booking_cancelled');
+    expect(paymentClient.refundPayment).toHaveBeenCalledTimes(1);
+    expect(paymentClient.refundPayment).toHaveBeenCalledWith(latePaymentId, {
+      amount: booking.totalAmount,
+    });
+
+    const updatedRows = await testDb('booking_payments').where({ paymentId: latePaymentId });
+    expect(updatedRows[0].status).toBe('succeeded');
+  });
+
+  it('dòng initiating kẹt quá initiatingTimeoutMs được thử lại, request cũ trả về muộn không ghi đè lần mới', async () => {
+    await setupIsolatedPool();
+    let currentTime = new Date(NOW.getTime());
+    const oldPaymentId = randomUUID();
+    const newPaymentId = randomUUID();
+
+    let signalOldEntered;
+    const oldEntered = new Promise((resolve) => {
+      signalOldEntered = resolve;
+    });
+    let releaseOld;
+    const oldGate = new Promise((resolve) => {
+      releaseOld = resolve;
+    });
+
+    const createPaymentMock = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        signalOldEntered();
+        await oldGate;
+        return { data: { paymentId: oldPaymentId, status: 'pending' } };
+      })
+      .mockResolvedValueOnce({
+        data: { paymentId: newPaymentId, status: 'pending' },
+      });
+
+    const { booking, actor, paymentClient, bookingService } = await createBookingFixture(
+      { createPayment: createPaymentMock },
+      () => currentTime,
+      { initiatingTimeoutMs: 15_000 },
+    );
+
+    const oldPromise = bookingService.createPayment({ bookingId: booking.id, actor });
+    await oldEntered;
+
+    // Tua thời gian vượt initiatingTimeoutMs (15s) để dòng cũ bị coi là kẹt.
+    currentTime = new Date(NOW.getTime() + 16_000);
+    const retryResult = await bookingService.createPayment({ bookingId: booking.id, actor });
+    expect(retryResult).toEqual({
+      payment: { paymentId: newPaymentId, status: 'pending' },
+      created: true,
+    });
+
+    // Request cũ trả về muộn sau khi lần mới đã lưu pending -> không được ghi đè lần mới.
+    releaseOld();
+    await expect(oldPromise).rejects.toMatchObject({ code: 'INVALID_STATE', status: 409 });
+
     expect(paymentClient.createPayment).toHaveBeenCalledTimes(2);
+    const rows = await testDb('booking_payments')
+      .where({ bookingId: booking.id })
+      .orderBy('created_at', 'asc');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].status).toBe('failed');
+    expect(rows[0].paymentId).toBe(oldPaymentId);
+    expect(rows[1].status).toBe('pending');
+    expect(rows[1].paymentId).toBe(newPaymentId);
+  });
+
+  it('migration 007 chuyển pending trùng cũ sang failed (giữ mới nhất), chặn null ngoài initiating và rollback sạch', async () => {
+    await setupIsolatedPool({ apply007: false });
+    const { booking } = await createBookingFixture();
+    const olderPaymentId = randomUUID();
+    const newerPaymentId = randomUUID();
+
+    await testDb('booking_payments').insert([
+      {
+        bookingId: booking.id,
+        paymentId: olderPaymentId,
+        amount: booking.totalAmount,
+        status: 'pending',
+        createdAt: new Date('2026-12-25T11:58:00.000Z'),
+      },
+      {
+        bookingId: booking.id,
+        paymentId: newerPaymentId,
+        amount: booking.totalAmount,
+        status: 'pending',
+        createdAt: new Date('2026-12-25T11:59:00.000Z'),
+      },
+    ]);
+
+    await upBookingPaymentInitiating(testDb);
+
+    const rowsAfterUp = await testDb('booking_payments')
+      .where({ bookingId: booking.id })
+      .orderBy('created_at', 'asc');
+    expect(rowsAfterUp).toHaveLength(2);
+    expect(rowsAfterUp[0].paymentId).toBe(olderPaymentId);
+    expect(rowsAfterUp[0].status).toBe('failed');
+    expect(rowsAfterUp[1].paymentId).toBe(newerPaymentId);
+    expect(rowsAfterUp[1].status).toBe('pending');
+
+    // CHECK: không cho phép payment_id NULL khi status là 'pending' (chỉ cho phép ở 'initiating'/'failed').
+    await expect(
+      testDb('booking_payments').insert({
+        bookingId: booking.id,
+        paymentId: null,
+        amount: booking.totalAmount,
+        status: 'pending',
+      }),
+    ).rejects.toThrow();
+
+    // Partial unique index: không cho phép thêm initiating/pending thứ 2 khi đã có 1 dòng pending.
+    await expect(
+      testDb('booking_payments').insert({
+        bookingId: booking.id,
+        paymentId: null,
+        amount: booking.totalAmount,
+        status: 'initiating',
+      }),
+    ).rejects.toThrow();
+
+    await downBookingPaymentInitiating(testDb);
+    const rowsAfterDown = await testDb('booking_payments').where({ bookingId: booking.id });
+    expect(rowsAfterDown).toHaveLength(2);
   });
 
   it('simulatePayment gọi client ngoài transaction và giữ status pending', async () => {
