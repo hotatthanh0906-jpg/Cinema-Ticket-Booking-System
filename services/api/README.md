@@ -14,6 +14,42 @@ Dịch vụ lõi quản lý tài khoản, danh mục phim/rạp/suất chiếu, 
 
 - `GET /health` – Kiểm tra trạng thái service và kết nối CSDL `cinema_core`
 
+## Bảo mật HTTP — task 1.6
+
+Ứng dụng gắn Helmet; CSP của trang SSR được giữ nguyên. Swagger UI dùng script
+cùng origin và vẫn chạy trên HTTP cục bộ; chỉ CSP của `/docs` tắt HTTPS upgrade
+ở development/test. Production giữ HTTPS upgrade.
+
+`createApiSecurity({ allowedOrigins })` trả router có CORS credentials, limiter
+300 request/phút/IP và JSON parser 100kb. Chỉ mount tại `/api/v1`, sau webhook
+raw body. `ALLOWED_ORIGINS` dùng chung với refresh/logout, bắt buộc trên production;
+khi chưa cấu hình ở development/test dùng `http://localhost:5173,http://localhost:8080`.
+Origin ngoài danh sách không nhận header CORS; refresh/logout vẫn trả 403 qua
+middleware kiểm tra Origin riêng. Request không có Origin vẫn được xử lý ở các
+route không yêu cầu Origin. Preflight hợp lệ trả 204 và không tiêu thụ hạn mức.
+
+Auth router tự giới hạn đăng nhập 10 request/15 phút/IP trước validate và service,
+độc lập với khóa tài khoản 5 lần sai mật khẩu. Response 429 có `Retry-After`
+(số giây nguyên), `RateLimit`, `RateLimit-Policy`, lỗi JSON chuẩn và requestId.
+Mỗi app/router có MemoryStore riêng; bộ đếm reset khi restart, chưa dùng chung
+giữa nhiều replica. `TRUST_PROXY` phải là số lớp proxy tin cậy theo môi trường
+(cục bộ 0, cloud theo cấu hình triển khai); không dùng `true` hoặc tin IP từ header
+không kiểm chứng.
+
+`createApp` dùng `mountRoutes` để gắn webhook và các router API. Khung route dùng
+`createApiSecurity` làm apiRouter chung, áp dụng bảo mật trước auth, seat-status
+và seat-hold; không gắn trùng limiter hoặc JSON parser. Có thể truyền dependency
+auth qua `createApp({ auth })` hoặc các tham số `authService`, `setRefreshCookie`,
+`refreshService`, `passwordService`, `clearRefreshCookie`, `authenticate` hiện có;
+cả hai dùng chung `allowedOrigins`. Không tự tạo service giả.
+Chi tiết chữ ký nằm trong `docs/ai/interfaces.md`.
+
+Kiểm thử bảo mật HTTP bằng Supertest, không cần DB cho riêng bộ này:
+
+```powershell
+npm.cmd test --workspace=services/api -- api-security security-config refresh-config auth-openapi
+```
+
 ## Migration tài khoản — task 1.1
 
 `002_users` tạo `users`, `user_tokens`, `refresh_tokens` sau `001_cinemas`.
