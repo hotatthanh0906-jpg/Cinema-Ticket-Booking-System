@@ -73,6 +73,24 @@ function toBookingDto(header, seats, combos, tickets = []) {
   };
 }
 
+function toBookingConfirmationNotification(to, bookingDto, tickets) {
+  return {
+    to,
+    booking: {
+      code: bookingDto.code,
+      movieTitle: bookingDto.showtime.movieTitle,
+      cinemaName: bookingDto.showtime.cinemaName,
+      roomName: bookingDto.showtime.roomName,
+      startsAt: bookingDto.showtime.startsAt,
+      totalAmount: bookingDto.totalAmount,
+    },
+    tickets: tickets.map((ticket) => ({
+      ticketCode: ticket.ticketCode,
+      seatLabel: ticket.seatLabel,
+    })),
+  };
+}
+
 function compareSeatOrder(a, b) {
   if (a.rowLabel !== b.rowLabel) {
     return a.rowLabel.localeCompare(b.rowLabel);
@@ -753,15 +771,11 @@ export function createBookingService({
       return {
         status: 'confirmed',
         booking: bookingDto,
-        notificationPayload: {
-          to: booking.contactEmail,
-          booking: bookingDto,
-          tickets: ticketInsert.tickets.map((ticket) => ({
-            ticketCode: ticket.ticketCode,
-            seatLabel: ticket.seatLabel,
-            status: ticket.status,
-          })),
-        },
+        notificationPayload: toBookingConfirmationNotification(
+          booking.contactEmail,
+          bookingDto,
+          ticketInsert.tickets,
+        ),
       };
     });
 

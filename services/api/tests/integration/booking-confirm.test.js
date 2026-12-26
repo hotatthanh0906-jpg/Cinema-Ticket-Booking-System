@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import knex from 'knex';
+import { z } from 'zod';
 import config from '../../knexfile.js';
 import { up as upCinemas } from '../../migrations/001_cinemas.js';
 import { up as upUsers } from '../../migrations/002_users.js';
@@ -815,5 +816,47 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
     const nullIdRes = await bookingService.retryPendingRefunds();
     expect(nullIdRes).toEqual({ attempted: 0, succeeded: 0, failed: 0 });
     expect(paymentClient.refundPayment).not.toHaveBeenCalled();
+  });
+
+  it('payload gửi Notification khớp hợp đồng phẳng bookingConfirmationSchema (PR #54)', async () => {
+    await setupIsolatedPool();
+    const { booking, payment, notificationClient, bookingService } = await createBaseFixture();
+
+    // Chép hợp đồng từ PR #54 (services/notification/src/modules/notifications/schema.js).
+    const notificationContractSchema = z.object({
+      to: z.string().trim().email(),
+      booking: z.object({
+        code: z.string().trim().min(1).max(200),
+        movieTitle: z.string().trim().min(1).max(200),
+        cinemaName: z.string().trim().min(1).max(200),
+        roomName: z.string().trim().min(1).max(200),
+        startsAt: z.string().datetime({ offset: true }),
+        totalAmount: z.number().int().nonnegative(),
+      }),
+      tickets: z
+        .array(
+          z.object({
+            ticketCode: z.string().trim().min(1).max(200),
+            seatLabel: z.string().trim().min(1).max(200),
+          }),
+        )
+        .min(1),
+    });
+
+    await bookingService.confirmPayment({
+      bookingId: booking.id,
+      paymentId: payment.paymentId,
+      amount: booking.totalAmount,
+    });
+
+    expect(notificationClient.sendBookingConfirmation).toHaveBeenCalledTimes(1);
+    const payload = notificationClient.sendBookingConfirmation.mock.calls[0][0];
+    const parsed = notificationContractSchema.safeParse(payload);
+    expect(parsed.success).toBe(true);
+    expect(payload.booking.movieTitle).toBe('Phim Xác Nhận');
+    expect(payload.booking.roomName).toBe('Phòng 1');
+    expect(payload.booking.showtime).toBeUndefined();
+    expect(payload.tickets).toHaveLength(2);
+    expect(Object.keys(payload.tickets[0]).sort()).toEqual(['seatLabel', 'ticketCode']);
   });
 });
