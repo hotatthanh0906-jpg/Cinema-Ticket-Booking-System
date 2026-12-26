@@ -48,12 +48,17 @@ describe('Route mounting framework & OpenAPI registry', () => {
     const app = createApp({
       dbCheck: async () => true,
       seatStatusService,
+      allowedOrigins: ['https://cinema.example.test'],
     });
 
-    const res = await request(app).get(`/api/v1/showtimes/${SHOWTIME_ID}/seats`);
+    const res = await request(app)
+      .get(`/api/v1/showtimes/${SHOWTIME_ID}/seats`)
+      .set('Origin', 'https://cinema.example.test');
 
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['access-control-allow-origin']).toBe('https://cinema.example.test');
+    expect(res.headers['ratelimit']).toBeDefined();
     expect(res.body).toEqual(payload);
     expect(seatStatusService.getSeatStatus).toHaveBeenCalledWith({
       showtimeId: SHOWTIME_ID,
@@ -127,9 +132,12 @@ describe('Route mounting framework & OpenAPI registry', () => {
 
     const okRes = await request(app)
       .post('/api/v1/auth/login')
+      .set('Origin', 'http://localhost:5173')
       .send({ email: 'user@example.com', password: 'password123' });
     expect(okRes.status).toBe(200);
     expect(okRes.body.data.accessToken).toBe('token-123');
+    expect(okRes.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(okRes.headers['ratelimit']).toBeDefined();
 
     const badJsonRes = await request(app)
       .post('/api/v1/auth/login')

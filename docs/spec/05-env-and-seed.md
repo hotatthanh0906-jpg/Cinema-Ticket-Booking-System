@@ -21,6 +21,8 @@ Khi phát triển, FE chạy `npm run dev` ở cổng 5173, Vite proxy `/api` v�
 
 Mỗi service đọc biến môi trường qua một module `config` kiểm chứng bằng zod khi khởi động; thiếu hoặc sai thì tắt ngay và báo rõ biến nào. Chỉ commit `.env.example`, không commit `.env`.
 
+> **Lưu ý khi chạy cục bộ từ một file `.env` gốc:** không đặt biến chung `PORT` và `DATABASE_URL` trong `.env` (tránh `payment`/`notification` đọc nhầm cổng `3001` hoặc trỏ nhầm vào `cinema_core`). Dùng các biến riêng `API_PORT`, `API_DATABASE_URL`, `TEST_DATABASE_URL`, `PAYMENT_PORT`, `PAYMENT_DATABASE_URL`, `NOTIFICATION_PORT`. Docker Compose và Render truyền `PORT` và `DATABASE_URL` riêng cho từng container và hai biến này được ưu tiên cao nhất.
+
 | Biến | Service | Ý nghĩa | Ví dụ khi chạy cục bộ |
 | :-- | :-- | :-- | :-- |
 | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `TZ` | Cả 3 | Môi trường, cổng, mức log, múi giờ | `development`, `3001`, `info`, `Asia/Ho_Chi_Minh` |

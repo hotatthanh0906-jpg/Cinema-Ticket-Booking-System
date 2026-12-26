@@ -27,6 +27,13 @@ function responseSchema(name, status) {
 }
 
 describe('OpenAPI của auth', () => {
+  it('mọi endpoint auth mô tả 429 và Retry-After là số giây nguyên', () => {
+    for (const path of Object.values(document.paths)) {
+      const response = path.post.responses[429];
+      expect(response.description).toContain('RATE_LIMITED');
+      expect(response.headers['Retry-After'].schema).toEqual({ type: 'integer', minimum: 0 });
+    }
+  });
   it('có bốn endpoint có body và endpoint refresh dùng cookie', () => {
     const names = ['register', 'verify-email', 'resend-verification', 'login'];
 
