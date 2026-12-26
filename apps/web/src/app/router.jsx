@@ -11,6 +11,11 @@ const CUSTOMER_PAGES = [
   { path: 'lookup', title: 'Tra cứu vé' },
 ];
 
+const ADMIN_ROUTE_LAZY = {
+  cinemas: () => import('@/features/admin/cinemas/cinemas-page.jsx'),
+  'cinemas/:cinemaId/rooms': () => import('@/features/admin/cinemas/cinema-rooms-page.jsx'),
+};
+
 function RouteLoading() {
   return (
     <main className="flex min-h-dvh items-center justify-center px-6">
@@ -95,7 +100,7 @@ export const routes = [
           {
             ...(path ? { path } : { index: true }),
             handle: { title: label },
-            lazy: () => import('./pages/placeholder-page.jsx'),
+            lazy: ADMIN_ROUTE_LAZY[path] ?? (() => import('./pages/placeholder-page.jsx')),
           },
         ],
       })),
