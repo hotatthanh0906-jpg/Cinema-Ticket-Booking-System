@@ -14,7 +14,7 @@ import {
 const RULE_ID = '4a89d6c2-5f12-4c9a-9a43-1d3e6f7a8b90';
 const CINEMA_ID = '8b61d915-5d29-40eb-9a22-19b7a317da32';
 const COMBO_ID = '7f3a2b10-9c44-4c62-a74d-2e81b6f3d019';
-const BEARER = [{ bearerAuth: [] }];
+const BEARER = [{ BearerAuth: [] }];
 
 function collectOperations() {
   const operations = [];
@@ -62,7 +62,7 @@ describe('pricing and combo OpenAPI registration', () => {
     expect(findOp(operations, 'get', '/api/v1/combos/{id}')).toBeUndefined();
   });
 
-  it('sets public security only on GET /combos and bearerAuth on all other operations', () => {
+  it('sets public security only on GET /combos and BearerAuth on all other operations', () => {
     for (const op of operations) {
       if (op.method === 'get' && op.path === '/api/v1/combos') {
         expect(op.security).toEqual([]);
