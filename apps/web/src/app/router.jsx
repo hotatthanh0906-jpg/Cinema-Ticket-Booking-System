@@ -5,8 +5,6 @@ import RequireCustomer from '@/features/auth/require-customer';
 import BookingLayout from '../features/booking/booking-layout.jsx';
 
 const CUSTOMER_PAGES = [
-  { path: 'movies', title: 'Phim' },
-  { path: 'movies/:movieId', title: 'Chi tiết phim' },
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
 ];
@@ -43,7 +41,17 @@ export const routes = [
       {
         index: true,
         handle: { title: 'Phim đang chiếu' },
-        lazy: () => import('./pages/placeholder-page.jsx'),
+        lazy: () => import('@/features/catalog/pages/home-page.jsx'),
+      },
+      {
+        path: 'movies',
+        handle: { title: 'Phim' },
+        lazy: () => import('@/features/catalog/pages/movies-page.jsx'),
+      },
+      {
+        path: 'movies/:movieId',
+        handle: { title: 'Chi tiết phim' },
+        lazy: () => import('@/features/catalog/pages/movie-detail-page.jsx'),
       },
       ...CUSTOMER_PAGES.map(({ path, title }) => ({
         path,
