@@ -205,7 +205,11 @@ describe('bookingService payments (3.5c)', () => {
     const { booking, actor, paymentClient, bookingService } = await createBookingFixture();
     const txSpy = vi.spyOn(testDb, 'transaction');
 
-    const result = await bookingService.createPayment({ bookingId: booking.id, actor });
+    const result = await bookingService.createPayment({
+      bookingId: booking.id,
+      actor,
+      requestId: 'req-pay-1',
+    });
 
     expect(txSpy).not.toHaveBeenCalled();
     expect(result.created).toBe(true);
@@ -215,7 +219,7 @@ describe('bookingService payments (3.5c)', () => {
     expect(paymentClient.createPayment).toHaveBeenCalledWith({
       bookingId: booking.id,
       amount: booking.totalAmount,
-      currency: 'VND',
+      requestId: 'req-pay-1',
     });
 
     const rows = await testDb('booking_payments').where({ bookingId: booking.id });

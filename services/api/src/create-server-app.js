@@ -1,5 +1,7 @@
 import { createApp } from './app.js';
 import { loadJwtConfig } from './config/jwt-config.js';
+import { notificationClient as defaultNotificationClient } from './integrations/notification-client.js';
+import { paymentClient as defaultPaymentClient } from './integrations/payment-client.js';
 import { createOptionalAuthenticate } from './middlewares/authenticate.js';
 import { createAuthorizationRepository } from './modules/auth/authorization.repository.js';
 import { createBookingService } from './modules/booking/booking.service.js';
@@ -10,7 +12,8 @@ import { getShowtimeForSale as defaultGetShowtimeForSale } from './modules/catal
 
 /**
  * Lắp Express app giống hệt `server.js` để test tích hợp chạy qua đúng chuỗi middleware thật
- * (đặc biệt là `optionalAuthenticate` cho booking, giữ ghế và trạng thái ghế).
+ * (đặc biệt là `optionalAuthenticate` cho booking, giữ ghế và trạng thái ghế)
+ * và mặc định dùng `paymentClient`, `notificationClient` thật.
  */
 export function createServerApp({
   db,
@@ -18,8 +21,8 @@ export function createServerApp({
   jwtConfig = loadJwtConfig(process.env),
   getShowtimeForSale = defaultGetShowtimeForSale,
   getPriceMap = defaultGetPriceMap,
-  paymentClient = null,
-  notificationClient = null,
+  paymentClient = defaultPaymentClient,
+  notificationClient = defaultNotificationClient,
   now,
   ...appOptions
 }) {

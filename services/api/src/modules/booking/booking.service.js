@@ -440,7 +440,7 @@ export function createBookingService({
    * và KHÔNG tự động retry `paymentClient.createPayment`.
    * Trả `{ payment: { paymentId, status }, created }`: `created = true` (201), `created = false` (200).
    */
-  async function createPayment({ bookingId, actor = null }) {
+  async function createPayment({ bookingId, actor = null, requestId = undefined }) {
     if (!isValidCustomerOrGuestActor(actor)) {
       throw new AppError(
         'UNAUTHENTICATED',
@@ -476,7 +476,7 @@ export function createBookingService({
       paymentResponse = await paymentClient.createPayment({
         bookingId,
         amount: Number(booking.totalAmount),
-        currency: 'VND',
+        ...(requestId ? { requestId } : {}),
       });
     } catch (error) {
       logger?.error(
@@ -518,7 +518,7 @@ export function createBookingService({
    * Mô phỏng kết quả thanh toán (success/failed) bên ngoài transaction.
    * Luôn giữ `status: 'pending'` vì kết quả chính thức chỉ được xác nhận qua webhook.
    */
-  async function simulatePayment({ bookingId, paymentId, outcome, actor = null }) {
+  async function simulatePayment({ bookingId, paymentId, outcome, actor = null, requestId }) {
     if (!isValidCustomerOrGuestActor(actor)) {
       throw new AppError(
         'UNAUTHENTICATED',
@@ -546,7 +546,10 @@ export function createBookingService({
     }
 
     try {
-      await paymentClient.simulatePayment(paymentId, { outcome });
+      await paymentClient.simulatePayment(paymentId, {
+        outcome,
+        ...(requestId ? { requestId } : {}),
+      });
     } catch (error) {
       logger?.error(
         { bookingId, paymentId, outcome, ...describeError(error) },
@@ -569,7 +572,7 @@ export function createBookingService({
     return { paymentId, status: 'pending' };
   }
 
-  async function triggerRefund({ bookingId, paymentId, amount }) {
+  async function triggerRefund({ bookingId, paymentId, amount, requestId }) {
     if (!paymentClient || typeof paymentClient.refundPayment !== 'function') {
       logger?.error(
         { bookingId, paymentId },
@@ -579,7 +582,10 @@ export function createBookingService({
     }
 
     try {
-      await paymentClient.refundPayment(paymentId, { amount: Number(amount) });
+      await paymentClient.refundPayment(paymentId, {
+        amount: Number(amount),
+        ...(requestId ? { requestId } : {}),
+      });
       return true;
     } catch (error) {
       logger?.error(
@@ -629,7 +635,7 @@ export function createBookingService({
    * Thứ tự khóa: `bookings (FOR UPDATE)` -> `showtimes (FOR SHARE)` -> `seats (FOR UPDATE)` -> `seat_holds (FOR UPDATE)`.
    * Mọi lời gọi `paymentClient.refundPayment` và `notificationClient.sendBookingConfirmation` đều chạy sau khi commit.
    */
-  async function confirmPayment({ bookingId, paymentId, amount }) {
+  async function confirmPayment({ bookingId, paymentId, amount, requestId }) {
     const result = await db.transaction(async (trx) => {
       // 1. Khóa bookings FOR UPDATE.
       const booking = await repository.lockBookingForUpdate(trx, bookingId);
@@ -781,7 +787,7 @@ export function createBookingService({
 
     // Gọi service bên ngoài sau khi transaction đã commit.
     if (result.refundNeeded) {
-      await triggerRefund(result.refundNeeded);
+      await triggerRefund({ ...result.refundNeeded, requestId });
     }
 
     if (
@@ -790,7 +796,10 @@ export function createBookingService({
       typeof notificationClient.sendBookingConfirmation === 'function'
     ) {
       try {
-        await notificationClient.sendBookingConfirmation(result.notificationPayload);
+        await notificationClient.sendBookingConfirmation({
+          ...result.notificationPayload,
+          ...(requestId ? { requestId } : {}),
+        });
       } catch (error) {
         logger?.error(
           { bookingId, paymentId, ...describeError(error) },

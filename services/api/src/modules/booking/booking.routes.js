@@ -163,6 +163,7 @@ export function createBookingRouter({
       const { payment, created } = await bookingService.createPayment({
         bookingId: id,
         actor,
+        requestId: req.id,
       });
 
       res.set('Cache-Control', 'no-store');
@@ -185,6 +186,7 @@ export function createBookingRouter({
         paymentId,
         outcome,
         actor,
+        requestId: req.id,
       });
 
       res.set('Cache-Control', 'no-store');

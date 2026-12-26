@@ -8,13 +8,10 @@ import { startBookingExpiryJob } from './modules/booking/booking-expiry-job.js';
 const logger = pino({ level: env.LOG_LEVEL });
 const jwtConfig = loadJwtConfig(process.env);
 
-// PR #44 (payment-client & notification-client) chưa merge vào main -> tạm để null.
 const { app, bookingService } = createServerApp({
   db,
   logger,
   jwtConfig,
-  paymentClient: null,
-  notificationClient: null,
 });
 
 const stopBookingExpiryJob = startBookingExpiryJob({

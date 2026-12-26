@@ -6,6 +6,7 @@ import { up as upCinemas } from '../../migrations/001_cinemas.js';
 import { up as upUsers } from '../../migrations/002_users.js';
 import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { up as upBooking } from '../../migrations/004_booking.js';
+import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
 import {
   runBookingExpiryCycle,
   startBookingExpiryJob,
@@ -76,6 +77,7 @@ async function setupIsolatedPool() {
   await upUsers(testDb);
   await upCatalog(testDb);
   await upBooking(testDb);
+  await upBookingConfirmedPayment(testDb);
 }
 
 async function insert(table, values) {
