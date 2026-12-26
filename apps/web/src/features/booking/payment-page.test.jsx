@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -354,5 +355,115 @@ describe('PaymentPage (5.5c)', () => {
       );
     });
     expect(screen.getByRole('link', { name: 'Tra cứu vé' })).toHaveAttribute('href', '/lookup');
+  });
+
+  it('không gây render lặp hoặc tạo lại interval đếm ngược khi không truyền prop now', async () => {
+    vi.useFakeTimers();
+    const baseMs = Date.parse('2026-12-26T10:00:00.000Z');
+    vi.setSystemTime(baseMs);
+    let renderCount = 0;
+
+    const getBooking = vi
+      .fn()
+      .mockResolvedValue(
+        makeBooking({ expiresAt: new Date(baseMs + 10 * 60 * 1000).toISOString() }),
+      );
+    const createPayment = vi.fn().mockResolvedValue({ paymentId: PAYMENT_ID_1, status: 'pending' });
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/payment/:bookingId',
+          element: (
+            <Profiler
+              id="payment-page"
+              onRender={() => {
+                renderCount += 1;
+              }}
+            >
+              <PaymentPage getBooking={getBooking} createPayment={createPayment} />
+            </Profiler>
+          ),
+        },
+      ],
+      { initialEntries: [`/payment/${BOOKING_ID}`] },
+    );
+
+    render(<RouterProvider router={router} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const rendersAfterMount = renderCount;
+    const intervalsAfterMount = intervalSpy.mock.calls.length;
+
+    // Trigger re-render không liên quan tới booking (khởi tạo thanh toán).
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+
+    // Trong 2.5s với interval 1s chỉ nên có tối đa ~5 lần render thêm
+    // và interval đếm ngược KHÔNG bị tạo lại khi component re-render.
+    expect(renderCount - rendersAfterMount).toBeLessThanOrEqual(6);
+    expect(intervalSpy.mock.calls.length).toBe(intervalsAfterMount);
+    intervalSpy.mockRestore();
+  });
+
+  it('đã simulate success và đang poll: đồng hồ về 0 chưa kết luận hết hạn cho tới khi GET trả trạng thái mới', async () => {
+    vi.useFakeTimers();
+    let currentMs = NOW_MS;
+    const getBooking = vi
+      .fn()
+      .mockResolvedValueOnce(makeBooking({ expiresAt: new Date(NOW_MS + 2000).toISOString() }))
+      .mockResolvedValueOnce(makeBooking({ expiresAt: new Date(NOW_MS + 2000).toISOString() }))
+      .mockResolvedValueOnce(
+        makeBooking({
+          status: 'confirmed',
+          expiresAt: new Date(NOW_MS + 2000).toISOString(),
+          tickets: [{ ticketCode: 'TICKETCODE0000000009', seatLabel: 'A1', status: 'valid' }],
+        }),
+      );
+
+    renderPayment({
+      getBooking,
+      pollIntervalMs: 1500,
+      maxPollAttempts: 3,
+      now: () => currentMs,
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Thanh toán thành công' }));
+      await Promise.resolve();
+    });
+
+    // Tua thời gian vượt quá expiresAt (2s) trong khi GET vẫn đang trả pending_payment.
+    currentMs = NOW_MS + 2500;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(screen.queryByText('Đặt chỗ đã hết hạn thanh toán')).not.toBeInTheDocument();
+    expect(screen.getByText('Đang chờ hệ thống xác nhận thanh toán…')).toBeInTheDocument();
+
+    // Lần poll tiếp theo trả confirmed -> hiển thị vé thành công.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(screen.getByText('Đặt vé thành công')).toBeInTheDocument();
+    expect(screen.getByText('TICKETCODE0000000009')).toBeInTheDocument();
   });
 });

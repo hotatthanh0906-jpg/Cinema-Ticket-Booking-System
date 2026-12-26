@@ -17,6 +17,7 @@ import { createMockPayment, getMockBooking, simulateMockPayment } from './mocks/
 
 const DEFAULT_POLL_INTERVAL_MS = 1500;
 const DEFAULT_MAX_POLL_ATTEMPTS = 20;
+const DEFAULT_NOW = () => Date.now();
 
 function formatCountdown(remainingMs) {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
@@ -102,7 +103,7 @@ export function PaymentPage({
   simulatePayment = bookingApi.simulatePayment,
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   maxPollAttempts = DEFAULT_MAX_POLL_ATTEMPTS,
-  now = () => Date.now(),
+  now = DEFAULT_NOW,
 }) {
   const { bookingId } = useParams();
   const [searchParams] = useSearchParams();
@@ -494,19 +495,23 @@ export function PaymentPage({
     return null;
   }
 
+  const isAwaitingConfirmation =
+    booking.status === 'pending_payment' && (submittedSuccess || isPolling || pollTimedOut);
   const isExpiredByClock = remainingMs !== null && remainingMs <= 0;
   const isConfirmed = booking.status === 'confirmed';
   const isCancelled = booking.status === 'cancelled';
   const isExpired =
-    booking.status === 'expired' || (booking.status === 'pending_payment' && isExpiredByClock);
-  const canPay = booking.status === 'pending_payment' && !isExpiredByClock;
+    booking.status === 'expired' ||
+    (booking.status === 'pending_payment' && isExpiredByClock && !isAwaitingConfirmation);
+  const canPay =
+    booking.status === 'pending_payment' && (!isExpiredByClock || isAwaitingConfirmation);
   const seatsPath = booking.showtime?.id ? `/showtimes/${booking.showtime.id}/seats` : '/';
 
   return (
     <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Thanh toán và vé</h1>
-        {canPay && remainingMs !== null ? (
+        {canPay && !isAwaitingConfirmation && remainingMs !== null ? (
           <div
             role="timer"
             aria-live="off"
