@@ -17,7 +17,7 @@ Trong lúc mảng chủ sở hữu chưa xong, mảng khác dùng bản giả (s
 | Mảng 2 | `modules/catalog/showtime.service` | `getShowtimeForSale(showtimeId)` trả suất kèm phòng, `cinemaId`, `startsAt`, `endsAt`, `format`, `status`; ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không `on_sale` |
 | Mảng 3 | `modules/booking/booking.service` | `confirmPayment({ bookingId, paymentId, amount })` chuyển `confirmed`, tạo vé, gọi Notification; `markPaymentFailed({ bookingId, paymentId })`; `markRefunded({ bookingId, paymentId })`. Phải idempotent |
 | Mảng 4 | `integrations/service-token` | `signServiceToken({ aud, scope })` trả JWT Ed25519 hạn 60 giây |
-| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount })`, `simulatePayment(paymentId, outcome)`, `refundPayment(paymentId, amount)`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
+| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount, requestId })`, `simulatePayment(paymentId, { outcome, failureReason, requestId })`, `refundPayment(paymentId, { amount, requestId })`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
 | Mảng 4 | `integrations/notification-client` | `sendEmailVerification`, `sendPasswordReset`, `sendBookingConfirmation`, `sendBookingCancellation`; có retry tối đa 3 lần; lỗi gửi email không làm hỏng giao dịch chính |
 | Mảng 4 | `modules/webhooks/payment.controller` | Xác thực HMAC, timestamp, event id rồi gọi `booking.service` của mảng 3 |
 
@@ -26,6 +26,32 @@ Seed chạy theo tên file tăng dần, danh mục **trước** người dùng (
 Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ngày đầu), `002_users` (mảng 1), `003_catalog` (mảng 2), `004_booking` (mảng 3), `005_webhooks` (mảng 4). Payment có `services/payment/migrations/001_payments` (mảng 4).
 
 PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
+
+### Điểm nối bảo mật HTTP — task 1.6
+
+- `loadSecurityConfig(environment?)` ở `config/security-config.js` trả
+  `{ allowedOrigins }`, dùng cùng schema parse origin với `loadRefreshConfig`.
+  Production bắt buộc `ALLOWED_ORIGINS`; development/test mặc định hai origin
+  cục bộ 5173 và 8080. Cấu hình sai làm khởi tạo ứng dụng thất bại.
+- `createSecurityHeaders()` và `createDocsCsp()` ở `middlewares/security.js`
+  dùng cho header toàn app và CSP riêng Swagger UI. SSR đặt CSP riêng như trước.
+- `createApiSecurity({ allowedOrigins })` trả Express Router đã gắn CORS,
+  limiter toàn cục 300 request/phút/IP và JSON parser 100kb. Gắn các router
+  nghiệp vụ lên router trả về, rồi mount đúng một lần tại `/api/v1`, sau webhook.
+  `mountRoutes` tái sử dụng factory này cho mọi router API;
+  không gắn lại một limiter/parser thứ hai.
+- `createApp({ allowedOrigins?, auth?, ... })` nhận `auth` là object dependency
+  đầy đủ của `createAuthRouter` (service, cookie và authenticate). App ghi đè
+  `auth.allowedOrigins` bằng `allowedOrigins` chung để CORS và Origin thống nhất.
+  Khung route vẫn nhận các dependency auth dạng tham số riêng như trước;
+  cả hai cách dùng chung CORS, limiter và JSON parser ở apiRouter.
+  Các module nghiệp vụ khác và composition service thật vẫn thuộc khung mount
+  route của nhóm; không có service giả mặc định để thay thế khâu tích hợp.
+- `createRateLimit({ windowMs, limit })`, `createGlobalRateLimit()` và
+  `createLoginRateLimit()` ở `middlewares/rate-limit.js` tạo instance/store mới
+  mỗi lần gọi. Auth router tự gắn login limiter 10 request/15 phút/IP, trước
+  validate/service, kể cả khi được mount độc lập. Không gắn thêm limiter đăng
+  nhập lần hai tại khung route. Hạn mức khác dùng factory theo task sở hữu.
 
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
@@ -175,6 +201,16 @@ Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 - Quy tắc FE/BE: phía BE phải dựng `seats` từ DB và `combos` từ bảng `combos`, truyền `priceMap` từ `getPriceMap`, không dùng giá do client gửi (từ request chỉ lấy id và số lượng). Phía FE gọi không có `priceMap` và dùng `price` từ API chỉ để hiển thị ước tính; server luôn tính lại.
 - Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
 - Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
+
+### Hồ sơ cá nhân — backend phụ thuộc task 5.7
+
+`createUsersRepository(db)` → `createUsersService({ repository })` →
+`createUsersRouter({ service, authenticate })`, mount ở `/api/v1/users` sau JSON
+parser 100kb và middleware bảo mật chung. Dùng `createAuthenticate` mặc định,
+không bỏ qua khóa tạm. Router fail-closed nếu thiếu authenticate và kiểm tra lại
+req.user trước khi gọi service. `registerUsersPaths(registry)` đăng ký GET/PATCH
+`/api/v1/users/me` vào bộ sinh OpenAPI chung. DTO/quy tắc phone nằm trong API
+contract; không cần migration mới. Module không tự gắn endpoint của mảng khác.
 
 ## Front-end (apps/web)
 

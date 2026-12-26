@@ -102,6 +102,7 @@ describe('Payment module (/v1/payments)', () => {
       logger: silentLogger,
       dbCheck: vi.fn().mockResolvedValue(undefined),
       paymentService,
+      requireServiceAuth: false,
     });
     return { app, repository };
   }

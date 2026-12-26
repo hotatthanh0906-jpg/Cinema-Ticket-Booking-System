@@ -26,6 +26,9 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   WEBHOOK_HMAC_SECRET: z.string().default(''),
+  SERVICE_TOKEN_PRIVATE_KEY: z.string().default(''),
+  PAYMENT_API_KEY: z.string().default(''),
+  NOTIFICATION_API_KEY: z.string().default(''),
 });
 
 export function parseEnv(rawEnv = process.env) {
@@ -36,6 +39,9 @@ export function parseEnv(rawEnv = process.env) {
     SEED_ON_START: rawEnv.SEED_ON_START || 'false',
     TRUST_PROXY: rawEnv.TRUST_PROXY ?? (rawEnv.NODE_ENV === 'production' ? '2' : '0'),
     WEBHOOK_HMAC_SECRET: rawEnv.WEBHOOK_HMAC_SECRET ?? '',
+    SERVICE_TOKEN_PRIVATE_KEY: rawEnv.SERVICE_TOKEN_PRIVATE_KEY ?? '',
+    PAYMENT_API_KEY: rawEnv.PAYMENT_API_KEY ?? '',
+    NOTIFICATION_API_KEY: rawEnv.NOTIFICATION_API_KEY ?? '',
     DATABASE_URL:
       rawEnv.NODE_ENV === 'test'
         ? rawEnv.TEST_DATABASE_URL || rawEnv.DATABASE_URL

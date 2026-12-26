@@ -1,4 +1,5 @@
-import express, { Router } from 'express';
+import { loadSecurityConfig } from '../config/security-config.js';
+import { createApiSecurity } from '../middlewares/security.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
 import { createBookingRouter } from '../modules/booking/booking.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
@@ -32,12 +33,15 @@ export function mountRoutes(app, deps = {}) {
     );
   app.use('/internal/webhooks', webhookRouter);
 
-  const apiRouter = Router();
-  // Đặt express.json ở /api/v1 (sau /internal/webhooks) để không phá raw body HMAC của webhook.
-  apiRouter.use(express.json({ limit: '100kb' }));
+  // Apply CORS, rate limits and JSON parsing before every public API route;
+  // webhook routes above retain their raw request bodies.
+  const allowedOrigins = deps.allowedOrigins ?? loadSecurityConfig().allowedOrigins;
+  const apiRouter = createApiSecurity({ allowedOrigins });
 
   if (deps.authRouter) {
     apiRouter.use('/auth', deps.authRouter);
+  } else if (deps.auth) {
+    apiRouter.use('/auth', createAuthRouter({ ...deps.auth, allowedOrigins }));
   } else if (deps.authService && deps.setRefreshCookie) {
     apiRouter.use(
       '/auth',
@@ -46,7 +50,7 @@ export function mountRoutes(app, deps = {}) {
         setRefreshCookie: deps.setRefreshCookie,
         clearRefreshCookie: deps.clearRefreshCookie,
         refreshService: deps.refreshService,
-        allowedOrigins: deps.allowedOrigins,
+        allowedOrigins,
         passwordService: deps.passwordService,
         authenticate: deps.authenticate,
       }),
