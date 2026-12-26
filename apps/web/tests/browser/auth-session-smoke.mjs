@@ -300,6 +300,106 @@ try {
   }
   passed.push('Dark palette, local fonts, logo and numeric alignment at 360/768/1280px');
 
+  assert.equal(
+    await tools.evaluate(
+      first,
+      `
+    const trigger = document.querySelector('button[aria-label="Chọn giao diện"]');
+    trigger.focus();
+    return trigger.textContent === '' && trigger.getAttribute('aria-haspopup') === 'menu';
+  `,
+    ),
+    true,
+  );
+  async function pressThemeKey(key, code) {
+    await tools.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code }, first);
+    await tools.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code }, first);
+  }
+  await pressThemeKey('ArrowDown', 'ArrowDown');
+  await until(
+    () =>
+      tools.evaluate(
+        first,
+        `return document.activeElement?.getAttribute('role') === 'menuitemradio';`,
+      ),
+    'theme menu keyboard focus',
+  );
+  await pressThemeKey('Enter', 'Enter');
+  await until(
+    () =>
+      tools.evaluate(
+        first,
+        `
+    return !document.documentElement.classList.contains('dark') &&
+      document.querySelector('img[alt="Lumia"]').src.includes('lumia_logo_light.png');
+  `,
+      ),
+    'light theme and logo',
+  );
+  await delay(200);
+  for (const width of [360, 768, 1280]) {
+    await tools.send(
+      'Emulation.setDeviceMetricsOverride',
+      { width, height: 800, deviceScaleFactor: 1, mobile: false },
+      first,
+    );
+    assert.equal(
+      await tools.evaluate(first, 'return document.documentElement.scrollWidth <= innerWidth;'),
+      true,
+    );
+    const shot = await tools.send(
+      'Page.captureScreenshot',
+      { format: 'png', captureBeyondViewport: false },
+      first,
+    );
+    await writeFile(
+      path.join(screenshots, `web-light-${width}.png`),
+      Buffer.from(shot.data, 'base64'),
+    );
+  }
+  await tools.evaluate(
+    first,
+    `document.querySelector('button[aria-label="Chọn giao diện"]').focus(); return true;`,
+  );
+  await pressThemeKey('ArrowDown', 'ArrowDown');
+  await until(
+    () =>
+      tools.evaluate(
+        first,
+        `return document.activeElement?.getAttribute('role') === 'menuitemradio';`,
+      ),
+    'reopen theme menu',
+  );
+  await pressThemeKey('ArrowDown', 'ArrowDown');
+  await until(
+    () => tools.evaluate(first, `return document.activeElement?.textContent.trim() === 'Tối';`),
+    'dark option keyboard focus',
+  );
+  const themeMenuShot = await tools.send(
+    'Page.captureScreenshot',
+    { format: 'png', captureBeyondViewport: false },
+    first,
+  );
+  await writeFile(
+    path.join(screenshots, 'web-theme-menu.png'),
+    Buffer.from(themeMenuShot.data, 'base64'),
+  );
+  await pressThemeKey('Enter', 'Enter');
+  await until(
+    () =>
+      tools.evaluate(
+        first,
+        `
+    return document.documentElement.classList.contains('dark') &&
+      document.querySelector('img[alt="Lumia"]').src.includes('lumia_logo_dark.png');
+  `,
+      ),
+    'dark theme and logo',
+  );
+  passed.push(
+    'Icon-only theme dropdown supports keyboard choice and switches both logo assets at 360/768/1280px',
+  );
+
   await tools.evaluate(
     first,
     'await import("/src/app/router.jsx"); history.pushState(null, "", "/movies"); window.dispatchEvent(new PopStateEvent("popstate")); return true;',
