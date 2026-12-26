@@ -29,7 +29,7 @@ const html = (description) => ({
 export function registerMoviePaths(registry) {
   const path = '/api/v1/movies';
   const byId = `${path}/{id}`;
-  const security = [{ BearerAuth: [] }];
+  const security = [{ bearerAuth: [] }];
   registry.registerPath({
     method: 'get',
     path,

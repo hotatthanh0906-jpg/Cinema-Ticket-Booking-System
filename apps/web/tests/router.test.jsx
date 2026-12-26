@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setAccessToken, clearAccessToken } from '@/lib/auth';
+import { afterEach, describe, expect, it } from 'vitest';
 import App from '@/app/App.jsx';
 import { routes } from '@/app/router.jsx';
 import RouteErrorPage from '@/app/pages/route-error-page.jsx';
@@ -21,8 +20,6 @@ function renderRoute(path, routeDefinitions = routes) {
 }
 
 afterEach(() => {
-  clearAccessToken();
-  vi.unstubAllGlobals();
   for (const router of activeRouters.splice(0)) {
     router.dispose();
   }
@@ -59,24 +56,6 @@ describe('Các route khung khách hàng', () => {
 });
 
 describe('Router quản trị', () => {
-  beforeEach(() => {
-    setAccessToken('test-only-admin-token');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json({
-          data: {
-            id: '11111111-1111-4111-8111-111111111111',
-            email: 'admin@example.test',
-            fullName: 'Quản trị viên',
-            phone: null,
-            role: 'admin',
-            cinemaId: null,
-          },
-        }),
-      ),
-    );
-  });
   it.each([
     ['/admin', 'Tổng quan'],
     ['/admin/users', 'Người dùng'],

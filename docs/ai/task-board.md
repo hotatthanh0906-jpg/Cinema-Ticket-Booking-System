@@ -44,7 +44,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 5.5b | BookingProvider (Context + useReducer), chọn bắp nước, form thông tin, đếm ngược giữ ghế | 3 | FE | 5 | 2 | | Chưa làm |
 | 5.6 | Guest checkout, tra cứu và hủy vé bằng mã | 3 | FE | 3 | 3 | | Chưa làm |
 | 5.7 | Đăng ký, đăng nhập, xác thực email, hồ sơ, lịch sử đặt vé | 1 | FE | 4 | 2 | PHTA | Chờ review |
-| 6.1 | Layout admin, route guard theo vai trò | 1 | FE | 3 | 3 | PHTA | Chờ review |
+| 6.1 | Layout admin, route guard theo vai trò | 1 | FE | 3 | 3 | | Chưa làm |
 | 6.2 | DataTable dùng chung | 2 | FE | 3 | 2 | | Chưa làm |
 | 6.3 | CRUD cụm rạp, phòng chiếu, trình chỉnh sơ đồ ghế | 2 | FE | 5 | 2 | | Chưa làm |
 | 6.4 | CRUD phim, suất chiếu, bảng giá, combo | 2 | FE | 5 | 3 | | Chưa làm |
