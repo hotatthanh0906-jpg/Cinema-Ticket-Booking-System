@@ -7,13 +7,35 @@ import {
   simulatePaymentSchema,
 } from './schema.js';
 
-export function createPaymentRoutes(controller) {
+const passthroughAuth = () => (_req, _res, next) => next();
+
+export function createPaymentRoutes(controller, { requireServiceAuth = passthroughAuth } = {}) {
   const router = Router();
 
-  router.post('/', validate(createPaymentSchema), controller.create);
-  router.get('/:id', validate(getPaymentSchema), controller.getById);
-  router.post('/:id/simulate', validate(simulatePaymentSchema), controller.simulate);
-  router.post('/:id/refund', validate(refundPaymentSchema), controller.refund);
+  router.post(
+    '/',
+    requireServiceAuth('payments:create'),
+    validate(createPaymentSchema),
+    controller.create,
+  );
+  router.get(
+    '/:id',
+    requireServiceAuth('payments:read'),
+    validate(getPaymentSchema),
+    controller.getById,
+  );
+  router.post(
+    '/:id/simulate',
+    requireServiceAuth('payments:simulate'),
+    validate(simulatePaymentSchema),
+    controller.simulate,
+  );
+  router.post(
+    '/:id/refund',
+    requireServiceAuth('payments:refund'),
+    validate(refundPaymentSchema),
+    controller.refund,
+  );
 
   return router;
 }

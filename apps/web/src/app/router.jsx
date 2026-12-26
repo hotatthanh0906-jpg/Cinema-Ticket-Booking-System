@@ -1,6 +1,7 @@
 import CustomerLayout from './layouts/customer-layout.jsx';
 import AdminLayout from './layouts/admin-layout.jsx';
 import RouteErrorPage from './pages/route-error-page.jsx';
+import RequireCustomer from '@/features/auth/require-customer';
 import BookingLayout from '../features/booking/booking-layout.jsx';
 
 const CUSTOMER_PAGES = [
@@ -8,13 +9,6 @@ const CUSTOMER_PAGES = [
   { path: 'movies/:movieId', title: 'Chi tiết phim' },
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
-  { path: 'login', title: 'Đăng nhập' },
-  { path: 'register', title: 'Đăng ký' },
-  { path: 'verify-email', title: 'Xác thực email' },
-  { path: 'forgot-password', title: 'Quên mật khẩu' },
-  { path: 'reset-password', title: 'Đặt lại mật khẩu' },
-  { path: 'me', title: 'Hồ sơ cá nhân' },
-  { path: 'me/bookings', title: 'Lịch sử đặt vé' },
 ];
 
 const ADMIN_PAGES = [
@@ -56,6 +50,18 @@ export const routes = [
         handle: { title },
         lazy: () => import('./pages/placeholder-page.jsx'),
       })),
+      { path: 'login', lazy: () => import('@/features/auth/login-page') },
+      { path: 'register', lazy: () => import('@/features/auth/register-page') },
+      { path: 'verify-email', lazy: () => import('@/features/auth/verify-email-page') },
+      { path: 'forgot-password', lazy: () => import('@/features/auth/forgot-password-page') },
+      { path: 'reset-password', lazy: () => import('@/features/auth/reset-password-page') },
+      {
+        Component: RequireCustomer,
+        children: [
+          { path: 'me', lazy: () => import('@/features/account/profile-page') },
+          { path: 'me/bookings', lazy: () => import('@/features/account/booking-history-page') },
+        ],
+      },
       {
         Component: BookingLayout,
         children: [

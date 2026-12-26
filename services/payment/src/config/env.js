@@ -27,6 +27,9 @@ const envSchema = z.object({
     .default('http://localhost:3001/internal/webhooks/payment'),
   WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(5000),
   WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  PAYMENT_API_KEY: z.string().default(''),
+  SERVICE_TOKEN_PUBLIC_KEY: z.string().default(''),
+  SERVICE_TOKEN_AUDIENCE: z.string().min(1).default('payment'),
 });
 
 export function parseEnv(rawEnv = process.env) {
@@ -37,6 +40,9 @@ export function parseEnv(rawEnv = process.env) {
     DATABASE_URL: rawEnv.DATABASE_URL || rawEnv.PAYMENT_DATABASE_URL,
     WEBHOOK_HMAC_SECRET: rawEnv.WEBHOOK_HMAC_SECRET ?? '',
     CORE_WEBHOOK_URL: rawEnv.CORE_WEBHOOK_URL || 'http://localhost:3001/internal/webhooks/payment',
+    PAYMENT_API_KEY: rawEnv.PAYMENT_API_KEY ?? '',
+    SERVICE_TOKEN_PUBLIC_KEY: rawEnv.SERVICE_TOKEN_PUBLIC_KEY ?? '',
+    SERVICE_TOKEN_AUDIENCE: rawEnv.SERVICE_TOKEN_AUDIENCE || 'payment',
   };
 
   const result = envSchema.safeParse(normalized);

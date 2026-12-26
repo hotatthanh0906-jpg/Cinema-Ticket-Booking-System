@@ -14,3 +14,11 @@ export {
   signWebhookPayload,
   verifyWebhookSignature,
 } from './webhooks.js';
+export {
+  SERVICE_TOKEN_ISSUER,
+  SERVICE_TOKEN_TTL_SECONDS,
+  decodePemFromEnv,
+  signEd25519ServiceToken,
+  timingSafeCompare,
+  verifyEd25519ServiceToken,
+} from './service-auth.js';
