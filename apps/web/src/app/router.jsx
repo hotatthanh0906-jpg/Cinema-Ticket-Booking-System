@@ -7,7 +7,6 @@ import BookingLayout from '../features/booking/booking-layout.jsx';
 const CUSTOMER_PAGES = [
   { path: 'movies', title: 'Phim' },
   { path: 'movies/:movieId', title: 'Chi tiết phim' },
-  { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
 ];
 
@@ -55,6 +54,11 @@ export const routes = [
       { path: 'verify-email', lazy: () => import('@/features/auth/verify-email-page') },
       { path: 'forgot-password', lazy: () => import('@/features/auth/forgot-password-page') },
       { path: 'reset-password', lazy: () => import('@/features/auth/reset-password-page') },
+      {
+        path: 'payment/:bookingId',
+        handle: { title: 'Thanh toán và vé' },
+        lazy: () => import('../features/booking/payment-page.jsx'),
+      },
       {
         Component: RequireCustomer,
         children: [

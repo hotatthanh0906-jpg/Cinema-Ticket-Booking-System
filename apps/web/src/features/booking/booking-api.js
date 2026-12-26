@@ -74,6 +74,51 @@ export function createBookingApi(fetcher = apiFetch) {
       });
       return payload.data;
     },
+
+    /**
+     * Lấy chi tiết đặt chỗ (`GET /api/v1/bookings/:id`).
+     *
+     * @param {string} bookingId
+     * @param {{ signal?: AbortSignal }} [options]
+     */
+    async getBooking(bookingId, { signal } = {}) {
+      const payload = await fetcher(`/bookings/${encodeURIComponent(bookingId)}`, {
+        method: 'GET',
+        signal,
+      });
+      return payload.data;
+    },
+
+    /**
+     * Khởi tạo hoặc tái dùng giao dịch thanh toán (`POST /api/v1/bookings/:id/payments`).
+     *
+     * @param {string} bookingId
+     * @param {{ signal?: AbortSignal }} [options]
+     */
+    async createPayment(bookingId, { signal } = {}) {
+      const payload = await fetcher(`/bookings/${encodeURIComponent(bookingId)}/payments`, {
+        method: 'POST',
+        signal,
+      });
+      return payload.data;
+    },
+
+    /**
+     * Mô phỏng kết quả thanh toán (`POST /api/v1/bookings/:id/payments/:paymentId/simulate`).
+     *
+     * @param {{ bookingId: string, paymentId: string, outcome: 'success' | 'failed', signal?: AbortSignal }} params
+     */
+    async simulatePayment({ bookingId, paymentId, outcome, signal }) {
+      const payload = await fetcher(
+        `/bookings/${encodeURIComponent(bookingId)}/payments/${encodeURIComponent(paymentId)}/simulate`,
+        {
+          method: 'POST',
+          json: { outcome },
+          signal,
+        },
+      );
+      return payload.data;
+    },
   };
 }
 
