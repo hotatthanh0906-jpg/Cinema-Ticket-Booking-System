@@ -63,17 +63,19 @@ describe('Router quản trị', () => {
     setAccessToken('test-only-admin-token');
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        Response.json({
-          data: {
-            id: '11111111-1111-4111-8111-111111111111',
-            email: 'admin@example.test',
-            fullName: 'Quản trị viên',
-            phone: null,
-            role: 'admin',
-            cinemaId: null,
-          },
-        }),
+      vi.fn(async (url) =>
+        url.startsWith('/api/v1/users?')
+          ? Response.json({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } })
+          : Response.json({
+              data: {
+                id: '11111111-1111-4111-8111-111111111111',
+                email: 'admin@example.test',
+                fullName: 'Quản trị viên',
+                phone: null,
+                role: 'admin',
+                cinemaId: null,
+              },
+            }),
       ),
     );
   });

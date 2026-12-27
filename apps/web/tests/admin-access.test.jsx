@@ -22,8 +22,15 @@ beforeEach(() => {
     error: null,
     refetch: vi.fn(),
   };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } }),
+    ),
+  );
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const router of routers.splice(0)) router.dispose();
 });
 

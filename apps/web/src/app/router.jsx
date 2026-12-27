@@ -17,6 +17,7 @@ const ADMIN_ROUTE_LAZY = {
   movies: () => import('@/features/admin/movies/movies-page.jsx'),
   showtimes: () => import('@/features/admin/showtimes/showtimes-page.jsx'),
   pricing: () => import('@/features/admin/pricing/pricing-page.jsx'),
+  users: () => import('@/features/admin/users/users-page'),
 };
 
 function RouteLoading() {
