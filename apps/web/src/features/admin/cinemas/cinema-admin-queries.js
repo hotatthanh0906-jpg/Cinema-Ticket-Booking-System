@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { adminPricingKeys } from '../pricing/pricing-admin-queries.js';
+import { adminShowtimeKeys } from '../showtimes/showtime-admin-queries.js';
 import {
   createAdminCinema,
   createAdminRoom,
@@ -23,6 +25,21 @@ export const adminCinemaKeys = {
   roomDetail: (roomId) => ['admin', 'rooms', 'detail', roomId],
   roomDetailSession: (roomId, sessionId) => ['admin', 'rooms', 'detail', roomId, sessionId],
 };
+
+function normalizeLookupCinemaId(cinemaId) {
+  return typeof cinemaId === 'string' ? cinemaId.trim().toLowerCase() : '';
+}
+
+function invalidateCinemaLookupQueries(queryClient) {
+  queryClient.invalidateQueries({ queryKey: adminShowtimeKeys.cinemasLookup() });
+  queryClient.invalidateQueries({ queryKey: adminPricingKeys.cinemaLookup() });
+}
+
+function invalidateCinemaRoomsLookupQuery(queryClient, cinemaId) {
+  const normalized = normalizeLookupCinemaId(cinemaId);
+  if (!normalized) return;
+  queryClient.invalidateQueries({ queryKey: adminShowtimeKeys.cinemaRoomsLookup(normalized) });
+}
 
 function serializeSeatForComparison(seat) {
   const row = typeof seat?.row === 'string' ? seat.row.trim().toUpperCase() : '';
@@ -99,6 +116,7 @@ export function useCreateCinemaMutation() {
       }
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.lists() });
       queryClient.invalidateQueries({ queryKey: ['catalog', 'cinemas'] });
+      invalidateCinemaLookupQueries(queryClient);
     },
   });
 }
@@ -111,6 +129,7 @@ export function useUpdateCinemaMutation() {
       queryClient.setQueryData(adminCinemaKeys.detail(cinemaId), cinema);
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.lists() });
       queryClient.invalidateQueries({ queryKey: ['catalog', 'cinemas'] });
+      invalidateCinemaLookupQueries(queryClient);
     },
   });
 }
@@ -124,6 +143,8 @@ export function useDeleteCinemaMutation() {
       queryClient.removeQueries({ queryKey: adminCinemaKeys.roomsRoot(cinemaId) });
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.lists() });
       queryClient.invalidateQueries({ queryKey: ['catalog', 'cinemas'] });
+      invalidateCinemaLookupQueries(queryClient);
+      invalidateCinemaRoomsLookupQuery(queryClient, cinemaId);
     },
   });
 }
@@ -132,8 +153,9 @@ export function useCreateRoomMutation(cinemaId) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (values) => createAdminRoom(cinemaId, values),
-    onSuccess: () => {
+    onSuccess: (room) => {
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.roomsRoot(cinemaId) });
+      invalidateCinemaRoomsLookupQuery(queryClient, cinemaId ?? room?.cinemaId);
     },
   });
 }
@@ -145,6 +167,7 @@ export function useUpdateRoomMutation(cinemaId) {
     onSuccess: (room, { roomId }) => {
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.roomsRoot(cinemaId) });
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.roomDetail(roomId) });
+      invalidateCinemaRoomsLookupQuery(queryClient, cinemaId ?? room?.cinemaId);
       return room;
     },
   });
@@ -157,6 +180,7 @@ export function useDeleteRoomMutation(cinemaId) {
     onSuccess: (_, roomId) => {
       queryClient.removeQueries({ queryKey: adminCinemaKeys.roomDetail(roomId) });
       queryClient.invalidateQueries({ queryKey: adminCinemaKeys.roomsRoot(cinemaId) });
+      invalidateCinemaRoomsLookupQuery(queryClient, cinemaId);
     },
   });
 }
