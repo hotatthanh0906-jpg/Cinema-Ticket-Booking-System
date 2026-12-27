@@ -84,7 +84,8 @@ export function createSeatStatusService({
       } else {
         const hold = holdBySeatId.get(seat.id);
         if (hold) {
-          status = isOwnedByActor(hold, actor) ? 'heldByMe' : 'held';
+          // Hold đã gắn booking_id không thể thay thế/nhả qua luồng giữ ghế nên luôn hiển thị 'held'.
+          status = hold.bookingId === null && isOwnedByActor(hold, actor) ? 'heldByMe' : 'held';
         }
       }
 

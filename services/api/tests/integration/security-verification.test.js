@@ -2,7 +2,9 @@ import pino from 'pino';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
+import { createServerApp } from '../../src/create-server-app.js';
 import { createRefreshCookie } from '../../src/utils/refresh-cookie.js';
+import { JWT_CONFIG } from '../helpers/refresh-fixture.js';
 
 const SHOWTIME = '11111111-1111-4111-8111-111111111111';
 const SEAT = '22222222-2222-4222-8222-222222222222';
@@ -75,11 +77,14 @@ describe('7.5 HTTP security verification', () => {
     },
   );
 
-  it.fails.each(['', 'Basic test-only', 'Bearer', 'Bearer invalid-test-token'])(
-    'SEC-03: mounted hold routes must reject Authorization=%j before calling the service',
+  it.each(['', 'Basic test-only', 'Bearer', 'Bearer invalid-test-token'])(
+    'SEC-03: server factory rejects Authorization=%j before calling the hold service',
     async (authorization) => {
       const createHold = vi.fn().mockResolvedValue({ id: SHOWTIME });
-      const app = createApp({
+      const database = vi.fn();
+      const { app } = createServerApp({
+        db: database,
+        jwtConfig: JWT_CONFIG,
         logger: pino({ level: 'silent' }),
         seatHoldService: { createHold },
       });
@@ -89,6 +94,7 @@ describe('7.5 HTTP security verification', () => {
         .send({ seatIds: [SEAT] });
       expect(res.status).toBe(401);
       expect(createHold).not.toHaveBeenCalled();
+      expect(database).not.toHaveBeenCalled();
     },
   );
 });

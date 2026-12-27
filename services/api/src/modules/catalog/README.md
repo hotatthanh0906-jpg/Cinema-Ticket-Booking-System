@@ -257,11 +257,13 @@ Khi tạo, bỏ qua `isActive` để mặc định là `true`. Khi sửa, bỏ q
 
 Dùng kết nối từ [db.js](../../db.js) để truy vấn đúng schema và chuyển tên trường theo cấu hình Knex chung. Ví dụ, `cinema_id` và `col_span` được trả về dưới dạng `cinemaId` và `colSpan`. Truy vấn ghế giữ hai bí danh `row_label as row` và `seat_number as number` để đáp ứng hợp đồng API.
 
-[`createApp({ db, webBaseUrl, logger })`](../../app.js) gắn sẵn [`createMovieShareRouter`](./movie-share.routes.js) tại `/share/movies` với `db` mặc định từ [db.js](../../db.js) và cho phép truyền `db`, giao dịch hoặc `webBaseUrl` khi kiểm thử.
+[`createApp({ db, webBaseUrl, logger, ... })`](../../app.js) gắn sẵn [`createMovieShareRouter`](./movie-share.routes.js) tại `/share/movies` với `db` mặc định từ [db.js](../../db.js) và truyền `db` xuống [`mountRoutes`](../../routes/index.js).
 
-Gắn [`createCatalogRouter`](./routes.js) tại `/api/v1` và truyền `db`, `AppError`, `authenticate`, `authorize`, `scopeToCinema`, `validate` của Core theo [giao diện chung](../../../../../docs/ai/interfaces.md). Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager hoặc `null` cho admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
+[`mountRoutes`](../../routes/index.js) gắn mặc định [`createCatalogRouter`](./routes.js) dưới `/api/v1` sau lớp bảo mật chung [`createApiSecurity`](../../middlewares/security.js) (CORS, rate limit toàn cục, JSON parser 100kb), đồng thời giữ nguyên `/internal/webhooks` (raw body), `/share/movies`, `/api/v1/auth` và các route ghế/giữ ghế của Booking. Mặc định router dùng lại `AppError`, `authorize`, `scopeToCinema`, `validate` của Core và khởi tạo `createAuthenticate` với `createAuthorizationRepository(db)` cùng `loadJwtConfig()` theo cơ chế nạp trễ (lazy) ngay khi có yêu cầu cần xác thực (hoặc khi `GET /showtimes`, `GET /showtimes/:id` mang header `Authorization`). Nhờ đó `createApp({ db })`, các bài test không có biến môi trường JWT và các endpoint công khai vẫn chạy bình thường, trong khi mọi yêu cầu cần xác thực sẽ bị từ chối nếu thiếu hoặc sai cấu hình JWT. Khi cần ghi đè (ví dụ trong kiểm thử), có thể truyền `catalogRouter` hoặc `authenticate` vào `createApp` / `mountRoutes`.
 
-Gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js), [`registerMoviePaths(registry)`](./movie.openapi.js), [`registerPriceRulePaths(registry)`](./price-rule.openapi.js) và [`registerComboPaths(registry)`](./combo.openapi.js) khi sinh OpenAPI 3.1 (gồm cả `GET /share/movies/{id}`). Registry chung cần khai báo cơ chế xác thực JWT `bearerAuth`.
+Middleware `scopeToCinema` đặt `req.cinemaScope` theo rạp của Manager/Staff hoặc `null` cho Admin. Middleware `validate` đặt `params`, `body` và `query` sau khi Zod kiểm tra vào `res.locals.validated`. Controller đọc dữ liệu tại đây để dùng đúng phân trang mặc định và tên hàng ghế đã chuẩn hóa.
+
+[Registry chung](../../docs/openapi.js) tự gọi [`registerCinemaPaths(registry)`](./cinema.openapi.js), [`registerRoomPaths(registry)`](./room.openapi.js), [`registerGenrePaths(registry)`](./genre.openapi.js), [`registerMoviePaths(registry)`](./movie.openapi.js), [`registerPriceRulePaths(registry)`](./price-rule.openapi.js), [`registerComboPaths(registry)`](./combo.openapi.js) và [`registerShowtimePaths(registry)`](./showtime.openapi.js) khi sinh OpenAPI 3.1 (gồm cả `GET /share/movies/{id}`). Catalog dùng chung cơ chế xác thực JWT `BearerAuth` của Auth trong registry này. Kiểm tra tích hợp tại [catalog-core.test.js](../../../tests/integration/catalog-core.test.js) với PostgreSQL đã chạy đủ migration, JWT và middleware thật. Từ thư mục gốc, chạy `npm --workspace=services/api test -- catalog-core catalog-openapi`.
 
 ## Kiểm thử
 
@@ -294,7 +296,7 @@ npm exec -- vitest run tests/unit/catalog-schema.test.js tests/unit/seat-layout.
 
 Test HTTP dùng Supertest và PostgreSQL 17. CSDL riêng `cinema_core_test` cần có đủ `001_cinemas`, `002_users`, `003_catalog` và `004_booking`. Đặt `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL này và `DB_SCHEMA` trùng với schema đã chạy migration.
 
-[`createCatalogTestDb()`](../../../tests/helpers/catalog-test-db.js) dùng cấu hình `test` của [knexfile.js](../../../knexfile.js). Khi thiếu `TEST_DATABASE_URL`, hàm chỉ chấp nhận `DATABASE_URL` nếu tên CSDL là `cinema_core_test`. Mỗi test hoàn tác giao dịch riêng. [Ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền, kiểm tra đầu vào và xử lý lỗi trong lúc chờ middleware của Core.
+[`createCatalogTestDb()`](../../../tests/helpers/catalog-test-db.js) dùng cấu hình `test` của [knexfile.js](../../../knexfile.js). Khi thiếu `TEST_DATABASE_URL`, hàm chỉ chấp nhận `DATABASE_URL` nếu tên CSDL là `cinema_core_test`. Mỗi test hoàn tác giao dịch riêng. [Ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền, kiểm tra đầu vào và xử lý lỗi.
 
 ```sh
 npm exec -- vitest run tests/integration/cinema.test.js tests/integration/room.test.js
@@ -309,7 +311,7 @@ npm exec -- vitest run tests/unit/genre-schema.test.js tests/unit/genre.service.
 npm exec -- vitest run tests/unit/movie-schema.test.js tests/unit/movie.service.test.js
 ```
 
-Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Mỗi test hoàn tác giao dịch riêng. Trong lúc chờ ứng dụng Core, [ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng middleware chung, còn truy vấn dùng Knex và PostgreSQL.
+Chạy test HTTP với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Mỗi test hoàn tác giao dịch riêng. [Ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng middleware chung, còn truy vấn dùng Knex và PostgreSQL.
 
 ```sh
 npm exec -- vitest run tests/integration/genre.test.js tests/integration/movie.test.js
@@ -337,7 +339,7 @@ Sau khi cài các gói của workspace, chạy bộ unit test từ `services/api
 npm exec -- vitest run tests/unit/price-rule-schema.test.js tests/unit/combo-schema.test.js tests/unit/price-rule.service.test.js tests/unit/combo.service.test.js tests/unit/pricing-combo-openapi.test.js
 ```
 
-Test tích hợp chạy từ `services/api` với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Test quy tắc giá chạy trên lược đồ `003_catalog` trong giao dịch cô lập có hoàn tác, còn test combo tạo bảng tạm `booking_combos` kèm khóa ngoại thật trong cùng giao dịch hoàn tác để kiểm tra chặn xóa cứng. Trong môi trường thực tế và với đầy đủ test phòng chiếu, việc bảo vệ tham chiếu vẫn cần migration `004_booking`. Mỗi test hoàn tác giao dịch riêng và dùng [ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền trong lúc chờ middleware của Core.
+Test tích hợp chạy từ `services/api` với `NODE_ENV=test`, `TEST_DATABASE_URL` trỏ tới CSDL riêng `cinema_core_test` đã migrate tới `003_catalog` và `DB_SCHEMA` trùng với schema đã migrate. Test quy tắc giá chạy trên lược đồ `003_catalog` trong giao dịch cô lập có hoàn tác, còn test combo tạo bảng tạm `booking_combos` kèm khóa ngoại thật trong cùng giao dịch hoàn tác để kiểm tra chặn xóa cứng. Trong môi trường thực tế và với đầy đủ test phòng chiếu, việc bảo vệ tham chiếu vẫn cần migration `004_booking`. Mỗi test hoàn tác giao dịch riêng và dùng [ứng dụng test](../../../tests/helpers/catalog-app.js) mô phỏng xác thực, phân quyền.
 
 ```sh
 npm exec -- vitest run tests/integration/price-rule.test.js tests/integration/combo.test.js
@@ -345,7 +347,7 @@ npm exec -- vitest run tests/integration/price-rule.test.js tests/integration/co
 
 ## Suất chiếu (task 2.4 và 2.6)
 
-Lớp nghiệp vụ nằm ở [`showtime.service.js`](./showtime.service.js) và lớp truy vấn nằm ở [`showtime.repository.js`](./showtime.repository.js). Các đường dẫn HTTP đã được khai báo trong [`routes.js`](./routes.js) dưới tiền tố `/api/v1` và mô tả OpenAPI nằm ở [`showtime.openapi.js`](./showtime.openapi.js) qua hàm `registerShowtimePaths(registry)`. Router của Catalog vẫn cần Core gắn vào ứng dụng tại `/api/v1` cùng các middleware dùng chung.
+Lớp nghiệp vụ nằm ở [`showtime.service.js`](./showtime.service.js) và lớp truy vấn nằm ở [`showtime.repository.js`](./showtime.repository.js). Các đường dẫn HTTP đã được khai báo trong [`routes.js`](./routes.js), gắn mặc định dưới `/api/v1` qua [`mountRoutes`](../../routes/index.js) / [`createApp`](../../app.js), và mô tả OpenAPI nằm ở [`showtime.openapi.js`](./showtime.openapi.js) qua hàm `registerShowtimePaths(registry)`.
 
 - **Đường dẫn và bộ lọc.** Module cung cấp `GET /showtimes`, `GET /showtimes/:id`, `POST /showtimes`, `PATCH /showtimes/:id`, `PATCH /showtimes/:id/status` và `DELETE /showtimes/:id`. `GET /showtimes` hỗ trợ lọc theo `movieId` (UUID), `cinemaId` (UUID), `date` (`YYYY-MM-DD` hợp lệ, năm dương), `format` (`2D`, `3D`, `IMAX`), `timeFrom` và `timeTo` (`HH:mm` nghiêm ngặt từ `00:00` đến `23:59`, có thể truyền riêng lẻ hoặc cùng nhau; `timeFrom > timeTo` trả `422 VALIDATION_ERROR`), cùng `status` (chỉ manager/admin), `page`, `pageSize` và `sort` (`startsAt:asc` hoặc `startsAt:desc`, buộc ổn định theo `id`). Mỗi trang lấy `total` và dữ liệu trong một câu SQL duy nhất. Tham số sai hoặc không khai báo trả `422 VALIDATION_ERROR`.
 - **Ngữ nghĩa ngày và khung giờ.** Mọi bộ lọc thời gian áp dụng lên `starts_at` theo múi giờ `Asia/Ho_Chi_Minh`, độc lập với múi giờ của phiên PostgreSQL. `date` lọc theo khoảng nửa mở `[00:00, 00:00 ngày kế tiếp)` dạng `timestamptz` với tham số ràng buộc để tận dụng chỉ mục trên `starts_at`. `timeFrom` và `timeTo` so sánh theo phút đã cắt giây ở giờ Việt Nam nên bao gồm trọn phút cuối (kể cả giây/phần giây và mốc `23:59`).

@@ -21,7 +21,7 @@ const readErrors = {
 export function registerPriceRulePaths(registry) {
   const path = '/api/v1/price-rules';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
 
   registry.registerPath({
     method: 'get',

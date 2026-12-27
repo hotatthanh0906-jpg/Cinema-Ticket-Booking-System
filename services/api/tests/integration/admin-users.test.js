@@ -16,6 +16,7 @@ import { signAccessToken } from '../../src/utils/access-token.js';
 import { hashOpaqueToken } from '../../src/utils/opaque-token.js';
 import { verifyPassword } from '../../src/utils/password.js';
 import { createApp } from '../../src/app.js';
+import { createServerApp } from '../../src/create-server-app.js';
 
 const schema = `admin_users_${randomUUID().replaceAll('-', '')}`;
 let bootstrap, db, service, app, cinemas, admin, admin2;
@@ -91,6 +92,28 @@ const createInput = () => ({
   password: 'TestPass123',
   role: 'staff',
   cinemaId: cinemas[0].id,
+});
+
+it('factory dùng bởi server.js mount users thật và giữ xác thực/phân quyền', async () => {
+  const { app: serverApp } = createServerApp({
+    db,
+    logger: pino({ level: 'silent' }),
+    jwtConfig: JWT_CONFIG,
+  });
+  const token = await signAccessToken(admin, JWT_CONFIG);
+  const list = await request(serverApp).get('/api/v1/users').auth(token, { type: 'bearer' });
+  expect(list.status).toBe(200);
+  expect(list.body.meta.total).toBe(2);
+  expect(list.headers['cache-control']).toBe('no-store');
+  const profile = await request(serverApp).get('/api/v1/users/me').auth(token, { type: 'bearer' });
+  expect(profile.status).toBe(200);
+  expect(profile.body.data.id).toBe(admin.id);
+  expect((await request(serverApp).get('/api/v1/users')).status).toBe(401);
+  const customer = await user();
+  const denied = await request(serverApp)
+    .get('/api/v1/users')
+    .auth(await signAccessToken(customer, JWT_CONFIG), { type: 'bearer' });
+  expect(denied.status).toBe(403);
 });
 
 it('GET qua mountRoutes trả DTO/phân trang/no-store và CORS', async () => {

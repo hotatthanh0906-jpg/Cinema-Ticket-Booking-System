@@ -24,14 +24,16 @@ async function loadPricingDependencies() {
 }
 
 export async function getPriceMap(
-  { cinemaId, format, startsAt },
+  { cinemaId, format, startsAt, trx },
   dependencies = loadPricingDependencies(),
 ) {
   const { findPriceRules, AppError } = await dependencies;
   const dayType = getDayType(startsAt);
   // PostgreSQL accepts UUIDs in either case and returns them in lowercase.
   const normalizedCinemaId = cinemaId?.toLowerCase() ?? null;
-  const rules = await findPriceRules({ cinemaId: normalizedCinemaId, format, dayType });
+  const queryParams = { cinemaId: normalizedCinemaId, format, dayType };
+  // Reuse the caller's transaction connection when provided to avoid acquiring a second pool connection.
+  const rules = await (trx ? findPriceRules(queryParams, trx) : findPriceRules(queryParams));
   const prices = {};
 
   // A cinema can override just one seat type. Row order must not affect the result.
