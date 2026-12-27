@@ -822,4 +822,54 @@ describe('bookingService cancel, lookup, history & concurrency (3.6c)', () => {
     });
     expect(mgrCancelled.status).toBe('cancelled');
   });
+
+  it('booking confirmed có thêm payment thừa succeeded: hủy lỗi refund chính, webhook refunded của payment THỪA về -> không đổi refund_amount, không gửi email, job vẫn retry payment chính', async () => {
+    await setupIsolatedPool();
+    const fixture = await createFixture();
+    const { booking, paymentId: primaryPaymentId } = await createConfirmedBooking(fixture);
+
+    // Chèn thêm 1 payment thừa ở trạng thái succeeded.
+    const excessPaymentId = randomUUID();
+    await insert('booking_payments', {
+      bookingId: booking.id,
+      paymentId: excessPaymentId,
+      amount: booking.totalAmount,
+      status: 'succeeded',
+    });
+
+    // Hủy booking với refund payment chính bị lỗi mạng.
+    fixture.paymentClient.refundPayment.mockImplementationOnce(async (id) => {
+      if (id === primaryPaymentId) {
+        throw new Error('primary refund network error');
+      }
+      return { data: { status: 'refunded' } };
+    });
+
+    const cancelled = await fixture.bookingService.cancelBooking({
+      bookingId: booking.id,
+      actor: fixture.actorUserA,
+    });
+    expect(cancelled.status).toBe('cancelled');
+
+    // Webhook payment.refunded của payment THỪA về.
+    const excessResult = await fixture.bookingService.markRefunded({
+      bookingId: booking.id,
+      paymentId: excessPaymentId,
+      requestId: 'req-excess-refund',
+    });
+    expect(excessResult).toEqual({ status: 'refunded', refundAdded: 0 });
+
+    const bookingAfterExcess = await testDb('bookings').where({ id: booking.id }).first();
+    expect(bookingAfterExcess.refundAmount).toBe(0);
+    expect(bookingAfterExcess.refundDueAmount).toBe(booking.totalAmount);
+    expect(fixture.notificationClient.sendBookingCancellation).not.toHaveBeenCalled();
+
+    // Job retryPendingRefunds vẫn retry đúng payment chính (đủ 100%).
+    fixture.paymentClient.refundPayment.mockResolvedValueOnce({ data: { status: 'refunded' } });
+    const retryResult = await fixture.bookingService.retryPendingRefunds();
+    expect(retryResult).toEqual({ attempted: 1, succeeded: 1, failed: 0 });
+    expect(fixture.paymentClient.refundPayment).toHaveBeenLastCalledWith(primaryPaymentId, {
+      amount: booking.totalAmount,
+    });
+  });
 });
