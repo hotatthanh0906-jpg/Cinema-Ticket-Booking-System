@@ -101,5 +101,22 @@ describe('seed 03_bookings (guest only, idempotent)', () => {
     expect(lookedUp.status).toBe('confirmed');
     expect(lookedUp.tickets).toHaveLength(2);
     expect(lookedUp.contactEmail).toContain('***');
+
+    // SEEDAA04 không có dòng booking_payments để tạo payment thật không vướng uq_booking_payments_open.
+    const pendingBookingId = byCode.get('SEEDAA04').id;
+    const pendingPayments = await db('booking_payments')
+      .select('id')
+      .where({ bookingId: pendingBookingId });
+    expect(pendingPayments).toHaveLength(0);
+
+    const [createdPayment] = await db('booking_payments')
+      .insert({
+        bookingId: pendingBookingId,
+        paymentId: null,
+        amount: Number(byCode.get('SEEDAA04').totalAmount),
+        status: 'initiating',
+      })
+      .returning(['id', 'status']);
+    expect(createdPayment.status).toBe('initiating');
   });
 });

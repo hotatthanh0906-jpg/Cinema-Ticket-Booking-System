@@ -159,8 +159,11 @@ async function insertSeedBooking(trx, spec) {
  * - Không chứa bí mật hay dữ liệu cá nhân thật (`@example.com`, SĐT giả).
  * - Thiết kế để job hết hạn (`expirePendingBookings`) và job hoàn tiền
  *   (`findPendingRefundPayments`) KHÔNG gọi Payment service cho dữ liệu seed:
- *     - `pending_payment`: `expires_at` ở tương lai (+24h), payment ở `pending`.
+ *     - `pending_payment`: `expires_at` ở tương lai (+24h), KHÔNG tạo dòng `booking_payments`
+ *       để có thể tạo giao dịch thanh toán thật (tránh đụng `uq_booking_payments_open`).
  *     - `confirmed`: có `confirmed_at`, `refund_due_amount = 0`, payment `succeeded`.
+ *       Lưu ý: `SEEDAA01` **chỉ để tra cứu, không demo hủy** vì `services/payment` (mảng 4)
+ *       chưa có cơ chế seed cùng `paymentId` bên CSDL `cinema_payment`.
  *     - `cancelled`: `refund_amount = refund_due_amount = total_amount`, payment `refunded`.
  *     - `expired`: không có payment `succeeded` (chỉ có payment `failed`).
  */
@@ -242,7 +245,8 @@ export async function seed(knex) {
     const pastStartMs = new Date(pastShowtime.startsAt).getTime();
 
     const specs = [
-      // 1. Confirmed (tương lai >= 24h, chưa soát vé — tra cứu và thử hủy được)
+      // 1. Confirmed (tương lai >= 24h, chưa soát vé — CHỈ ĐỂ TRA CỨU, KHÔNG DEMO HỦY
+      //    vì paymentId chưa được seed bên services/payment của mảng 4).
       {
         code: 'SEEDAA01',
         guestTokenHash: hashGuestToken('confirmed'),
@@ -315,7 +319,8 @@ export async function seed(knex) {
           status: 'refunded',
         },
       },
-      // 4. Pending payment (expires_at +24h để job hết hạn không tự hủy ngay)
+      // 4. Pending payment (expires_at +24h để job hết hạn không tự hủy ngay;
+      //    không tạo booking_payments để có thể tạo payment thật qua API).
       {
         code: 'SEEDAA04',
         guestTokenHash: hashGuestToken('pending'),
@@ -328,10 +333,6 @@ export async function seed(knex) {
         combos: [],
         expiresAt: new Date(nowMs + DAY_MS),
         seatHold: { holdId: '94000000-0000-4000-8000-000000000004' },
-        payment: {
-          paymentId: '93000000-0000-4000-8000-000000000004',
-          status: 'pending',
-        },
       },
       // 5. Expired (không có payment succeeded nên job hoàn tiền bỏ qua)
       {
