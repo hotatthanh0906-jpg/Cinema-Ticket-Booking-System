@@ -5,13 +5,14 @@
  *   response đến muộn từ request cũ không được ghi đè state hiện tại.
  * - Chặn bấm đúp khi hủy; sau khi hủy thành công KHÔNG tự động gọi lại `lookup`
  *   (dùng chung hạn mức 5 req/phút/IP với `lookup`).
- * - `QrTicket.jsx` (PR #69) chưa có trên `main`: tạm hiển thị `ticketCode` dạng chữ.
+ * - Hiển thị vé điện tử bằng `QrTicket` (chỉ mã hóa `ticketCode`, kèm nhãn ghế và trạng thái vé).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
+import { QrTicket } from '@/features/operations/QrTicket.jsx';
 import { formatDateTime, formatVnd } from '@/lib/format.js';
 import { bookingApi } from './booking-api.js';
 import { lookupFormSchema } from './lookup-schema.js';
@@ -23,12 +24,6 @@ const STATUS_LABELS = Object.freeze({
   pending_payment: 'Chờ thanh toán',
   confirmed: 'Đã xác nhận',
   expired: 'Đã hết hạn',
-  cancelled: 'Đã hủy',
-});
-
-const TICKET_STATUS_LABELS = Object.freeze({
-  valid: 'Chưa soát vé',
-  checked_in: 'Đã soát vé',
   cancelled: 'Đã hủy',
 });
 
@@ -439,24 +434,11 @@ export function LookupPage({
               <h2 className="text-base font-semibold text-foreground">
                 Mã vé điện tử ({booking.tickets.length} vé)
               </h2>
-              <ul className="space-y-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 {booking.tickets.map((ticket) => (
-                  <li
-                    key={ticket.ticketCode}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-4 py-3"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-foreground">Ghế {ticket.seatLabel}</p>
-                      <p className="font-mono text-sm font-semibold text-foreground">
-                        {ticket.ticketCode}
-                      </p>
-                    </div>
-                    <span className="rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                      {TICKET_STATUS_LABELS[ticket.status] ?? ticket.status}
-                    </span>
-                  </li>
+                  <QrTicket key={ticket.ticketCode} ticket={ticket} />
                 ))}
-              </ul>
+              </div>
             </div>
           ) : null}
 

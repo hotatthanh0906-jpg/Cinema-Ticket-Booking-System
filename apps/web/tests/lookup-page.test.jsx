@@ -98,7 +98,13 @@ describe('LookupPage (5.6)', () => {
     expect(screen.getByText('26/12/2026 20:30')).toBeInTheDocument();
     expect(screen.getByText('TICKETCODE0000000001')).toBeInTheDocument();
     expect(screen.getByText('TICKETCODE0000000002')).toBeInTheDocument();
+    expect(screen.getByText('Ghế A1')).toBeInTheDocument();
+    expect(screen.getByText('Chưa soát vé')).toBeInTheDocument();
+    expect(screen.getByText('Ghế A2')).toBeInTheDocument();
     expect(screen.getByText('Đã soát vé')).toBeInTheDocument();
+    expect(screen.getByTestId('qr-ticket-A1')).toBeInTheDocument();
+    expect(screen.getByTestId('qr-ticket-A2')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'Mã QR vé ghế A1' })).toBeInTheDocument();
 
     expect(window.location.search).toBe('');
     expect(localStorage.length).toBe(0);
