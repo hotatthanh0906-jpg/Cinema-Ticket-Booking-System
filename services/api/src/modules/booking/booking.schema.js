@@ -146,3 +146,120 @@ export const paymentResponseSchema = z.object({
     status: z.string(),
   }),
 });
+
+export const bookingStatusSchema = z.enum(['pending_payment', 'confirmed', 'cancelled', 'expired']);
+
+export const bookingCodeSchema = z
+  .string({ error: 'Vui lòng nhập mã đặt chỗ' })
+  .trim()
+  .toUpperCase()
+  .min(1, { error: 'Mã đặt chỗ không được để trống' })
+  .max(32, { error: 'Mã đặt chỗ không hợp lệ' });
+
+export const guestLookupBodySchema = z.object(
+  {
+    code: bookingCodeSchema,
+    email: emailSchema,
+  },
+  { error: 'Dữ liệu tra cứu không hợp lệ' },
+);
+
+export const guestLookupSchema = z.object({
+  body: guestLookupBodySchema,
+});
+
+export const guestCancelSchema = z.object({
+  body: guestLookupBodySchema,
+});
+
+export const cancelBookingParamsSchema = z.object({
+  params: z.object({
+    id: z.uuid({ error: 'Mã đặt chỗ không hợp lệ' }),
+  }),
+});
+
+const paginationPageSchema = z.coerce
+  .number({ error: 'page phải là số nguyên dương' })
+  .int({ error: 'page phải là số nguyên dương' })
+  .min(1, { error: 'page phải lớn hơn hoặc bằng 1' })
+  .default(1);
+
+const paginationPageSizeSchema = z.coerce
+  .number({ error: 'pageSize phải là số nguyên từ 1 đến 100' })
+  .int({ error: 'pageSize phải là số nguyên từ 1 đến 100' })
+  .min(1, { error: 'pageSize phải lớn hơn hoặc bằng 1' })
+  .max(100, { error: 'pageSize tối đa 100' })
+  .default(20);
+
+export const listMyBookingsQuerySchema = z.object({
+  query: z.object({
+    page: paginationPageSchema,
+    pageSize: paginationPageSizeSchema,
+    sort: z.enum(['createdAt:desc', 'createdAt:asc']).default('createdAt:desc'),
+  }),
+});
+
+export const listAdminBookingsQuerySchema = z.object({
+  query: z.object({
+    cinemaId: z.uuid({ error: 'cinemaId không hợp lệ' }).optional(),
+    showtimeId: z.uuid({ error: 'showtimeId không hợp lệ' }).optional(),
+    status: bookingStatusSchema.optional(),
+    code: bookingCodeSchema.optional(),
+    from: z.iso.datetime({ offset: true, error: 'from phải là ISO 8601 có múi giờ' }).optional(),
+    to: z.iso.datetime({ offset: true, error: 'to phải là ISO 8601 có múi giờ' }).optional(),
+    page: paginationPageSchema,
+    pageSize: paginationPageSizeSchema,
+    sort: z
+      .enum(['createdAt:desc', 'createdAt:asc', 'totalAmount:desc', 'totalAmount:asc'])
+      .default('createdAt:desc'),
+  }),
+});
+
+export const paginationMetaSchema = z.object({
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive().max(100),
+  total: z.number().int().nonnegative(),
+  totalPages: z.number().int().nonnegative(),
+});
+
+export const guestBookingLookupResponseSchema = z.object({
+  data: bookingResponseSchema.shape.data.extend({
+    contactEmail: z.string(),
+    contactPhone: z.string(),
+    refundAmount: z.number().int().nonnegative(),
+    cancelledAt: z.string().nullable().optional(),
+  }),
+});
+
+export const myBookingsListResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.uuid(),
+      code: z.string().min(1),
+      status: bookingStatusSchema,
+      totalAmount: z.number().int().nonnegative(),
+      createdAt: z.iso.datetime({ offset: true }),
+    }),
+  ),
+  meta: paginationMetaSchema,
+});
+
+export const adminBookingsListResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.uuid(),
+      code: z.string().min(1),
+      status: bookingStatusSchema,
+      totalAmount: z.number().int().nonnegative(),
+      refundAmount: z.number().int().nonnegative(),
+      contactName: z.string(),
+      contactEmail: z.string(),
+      contactPhone: z.string(),
+      showtimeId: z.uuid(),
+      cinemaId: z.uuid(),
+      createdAt: z.iso.datetime({ offset: true }),
+      cancelledAt: z.iso.datetime({ offset: true }).nullable(),
+    }),
+  ),
+  meta: paginationMetaSchema,
+});

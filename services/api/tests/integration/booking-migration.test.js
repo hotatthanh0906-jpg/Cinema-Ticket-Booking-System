@@ -6,6 +6,12 @@ import { up as upCinemas } from '../../migrations/001_cinemas.js';
 import { up as upUsers } from '../../migrations/002_users.js';
 import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { down, up } from '../../migrations/004_booking.js';
+import { up as upConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
+import { up as upPaymentInitiating } from '../../migrations/007_booking_payment_initiating.js';
+import {
+  down as downRefundDue,
+  up as upRefundDue,
+} from '../../migrations/008_booking_refund_due.js';
 
 let db;
 let trx;
@@ -706,5 +712,65 @@ describe('004_booking migration', () => {
         'booking_payments',
       ]);
     expect(recreated).toHaveLength(6);
+  });
+});
+
+describe('008_booking_refund_due migration', () => {
+  async function createBookingWith008() {
+    await createIsolatedBooking();
+    await upConfirmedPayment(trx);
+    await upPaymentInitiating(trx);
+    await upRefundDue(trx);
+  }
+
+  it('adds refund_due_amount defaulting to 0 and enforces 0 <= refund_due_amount <= total_amount', async () => {
+    await createBookingWith008();
+    const fixture = await seedFixture();
+
+    const defaultRow = await insert('bookings', makeBooking(fixture, { totalAmount: 95000 }));
+    expect(defaultRow.refundDueAmount).toBe(0);
+
+    const fullDue = await insert(
+      'bookings',
+      makeBooking(fixture, { totalAmount: 95000, refundDueAmount: 95000 }),
+    );
+    expect(fullDue.refundDueAmount).toBe(95000);
+
+    await expectPgError(
+      (sp) =>
+        insert('bookings', makeBooking(fixture, { totalAmount: 95000, refundDueAmount: -1 }), sp),
+      '23514',
+    );
+
+    await expectPgError(
+      (sp) =>
+        insert(
+          'bookings',
+          makeBooking(fixture, { totalAmount: 95000, refundDueAmount: 95001 }),
+          sp,
+        ),
+      '23514',
+    );
+
+    await expectPgError(
+      (sp) =>
+        insert('bookings', makeBooking(fixture, { totalAmount: 95000, refundDueAmount: null }), sp),
+      '23502',
+    );
+  });
+
+  it('rolls back refund_due_amount cleanly and reapplies up()', async () => {
+    await createBookingWith008();
+
+    await downRefundDue(trx);
+    const hasColumnAfterDown = await trx.schema.hasColumn('bookings', 'refund_due_amount');
+    expect(hasColumnAfterDown).toBe(false);
+
+    // Tolerate repeat rollback.
+    await downRefundDue(trx);
+
+    await upRefundDue(trx);
+    const hasColumnAfterUp = await trx.schema.hasColumn('bookings', 'refund_due_amount');
+    expect(hasColumnAfterUp).toBe(true);
   });
 });
