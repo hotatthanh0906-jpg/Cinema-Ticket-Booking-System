@@ -95,6 +95,7 @@ describe('notification-client (retry backoff, timeout, X-Request-Id)', () => {
       fetchImpl,
       maxRetries: 3,
       retryDelayMs: 100,
+      jitterRatio: 0,
       sleepImpl: async (ms) => sleepCalls.push(ms),
     });
 
@@ -122,6 +123,7 @@ describe('notification-client (retry backoff, timeout, X-Request-Id)', () => {
       fetchImpl,
       maxRetries: 3,
       retryDelayMs: 50,
+      jitterRatio: 0,
       sleepImpl: async (ms) => sleepCalls.push(ms),
     });
 
@@ -133,8 +135,8 @@ describe('notification-client (retry backoff, timeout, X-Request-Id)', () => {
       }),
     ).rejects.toThrow('ECONNRESET');
 
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(sleepCalls).toEqual([50, 100]);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(sleepCalls).toEqual([50, 100, 200]);
   });
 
   it('không retry khi gặp lỗi 4xx (ví dụ 401 hoặc 422)', async () => {
