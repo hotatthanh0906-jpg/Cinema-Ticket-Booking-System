@@ -1,6 +1,6 @@
 # Sơ đồ thực thể – liên kết (ERD) cơ sở dữ liệu
 
-Tài liệu này mô tả thiết kế cơ sở dữ liệu thực tế của hệ thống **Cinema Ticket Booking System** tại commit `c16422a`, đối chiếu trực tiếp từ toàn bộ migration Knex trong `services/api/migrations/` (`001`–`006`, gồm **19 bảng**) và `services/payment/migrations/` (`001`, gồm **3 bảng**). Dịch vụ `services/notification` không sở hữu cơ sở dữ liệu.
+Tài liệu này mô tả thiết kế cơ sở dữ liệu thực tế của hệ thống **Cinema Ticket Booking System** tại commit `434c1b2`, đối chiếu trực tiếp từ toàn bộ migration Knex trong `services/api/migrations/` (`001`–`008`, gồm **19 bảng**) và `services/payment/migrations/` (`001`, gồm **3 bảng**). Dịch vụ `services/notification` không sở hữu cơ sở dữ liệu.
 
 Hệ thống sử dụng **PostgreSQL 17** theo nguyên tắc mỗi dịch vụ chỉ đọc ghi dữ liệu của riêng mình:
 
@@ -15,7 +15,7 @@ Hệ thống sử dụng **PostgreSQL 17** theo nguyên tắc mỗi dịch vụ 
 - **Đường nối và nhãn cột**: đường liền (`--`) biểu diễn **khóa ngoại (FK) thực sự trong PostgreSQL** (`||` là bắt buộc `NOT NULL`, `|o` là cho phép `NULL`); đường nét đứt (`..`) chỉ dùng cho **tham chiếu logic liên CSDL không có FK** (`|o` hoặc `o|` biểu thị đầu tùy chọn `0..1`). Nhãn trên mỗi cạnh chỉ ghi **đúng tên cột** tham chiếu.
 - **Thực thể rút gọn (stub)**: các bảng gốc (`cinemas`, `users`, `movies`, `rooms`, `showtimes`, `seats`, `combos`, `bookings`, `booking_payments`) được vẽ rút gọn ở những sơ đồ phụ thuộc để tránh dây nối chéo.
 
-| CSDL | File migration thực tế (`c16422a`) | Số bảng | Phạm vi bảng | Sơ đồ |
+| CSDL | File migration thực tế (`434c1b2`) | Số bảng | Phạm vi bảng | Sơ đồ |
 | --- | --- | --- | --- | --- |
 | `cinema_core` | [001_cinemas.js](../../../services/api/migrations/001_cinemas.js) | 1 | `cinemas` | Mục 1 |
 | `cinema_core` | [002_users.js](../../../services/api/migrations/002_users.js) | 3 | `users`, `user_tokens`, `refresh_tokens` | Mục 1 |
@@ -23,6 +23,8 @@ Hệ thống sử dụng **PostgreSQL 17** theo nguyên tắc mỗi dịch vụ 
 | `cinema_core` | [004_booking.js](../../../services/api/migrations/004_booking.js) | 6 | `bookings`, `seat_holds`, `booking_seats`, `booking_combos`, `tickets`, `booking_payments` | Mục 5–7 |
 | `cinema_core` | [005_webhooks.js](../../../services/api/migrations/005_webhooks.js) | 1 | `webhook_events` | Mục 9 |
 | `cinema_core` | [006_booking_confirmed_payment.js](../../../services/api/migrations/006_booking_confirmed_payment.js) | +cột | Bổ sung `bookings.confirmed_payment_id` | Mục 5, 8 |
+| `cinema_core` | [007_booking_payment_initiating.js](../../../services/api/migrations/007_booking_payment_initiating.js) | ~bảng | Mở rộng `booking_payments` (`initiating`, `payment_id NULL`, `uq_booking_payments_open`) | Mục 7, 8 |
+| `cinema_core` | [008_booking_refund_due.js](../../../services/api/migrations/008_booking_refund_due.js) | +cột | Bổ sung `bookings.refund_due_amount` và ràng buộc `bookings_refund_due_amount_check` | Mục 5 |
 | `cinema_payment` | [001_payments.js](../../../services/payment/migrations/001_payments.js) | 3 | `payments`, `refunds`, `webhook_outbox` | Mục 8–9 |
 
 ## 1. Cụm rạp và tài khoản (cinema_core)
@@ -253,6 +255,7 @@ erDiagram
         int combo_amount "VND"
         int total_amount "VND"
         int refund_amount "VND"
+        int refund_due_amount "VND"
         timestamptz expires_at
         timestamptz confirmed_at "NULL"
         timestamptz cancelled_at "NULL"
@@ -278,11 +281,11 @@ erDiagram
     seats ||--o{ seat_holds : "seat_id"
 ```
 
-Cụm giữ ghế và đầu đơn đặt chỗ thuộc [004_booking.js](../../../services/api/migrations/004_booking.js) và [006_booking_confirmed_payment.js](../../../services/api/migrations/006_booking_confirmed_payment.js), gồm **2 thực thể chính** (`users`, `showtimes`, `seats` là stub) và **6 khóa ngoại thực sự**:
+Cụm giữ ghế và đầu đơn đặt chỗ thuộc [004_booking.js](../../../services/api/migrations/004_booking.js), [006_booking_confirmed_payment.js](../../../services/api/migrations/006_booking_confirmed_payment.js) và [008_booking_refund_due.js](../../../services/api/migrations/008_booking_refund_due.js), gồm **2 thực thể chính** (`users`, `showtimes`, `seats` là stub) và **6 khóa ngoại thực sự**:
 
 - **Giữ ghế tạm thời (`seat_holds`)**: có `UNIQUE (showtime_id, seat_id)` chặn hai phiên giữ cùng một ghế, ràng buộc `seat_holds_owner_check` (`user_id IS NOT NULL OR guest_token_hash IS NOT NULL`), cùng hai chỉ mục `(hold_id)` và `(expires_at)` để gom các ghế cùng đợt giữ và dọn ghế hết hạn. `booking_id` được gán khi người dùng chuyển từ giữ ghế sang tạo đặt chỗ.
 - **Đặt chỗ khách đăng nhập và khách vãng lai (`bookings`)**: ngoài `contact_email` (`citext NOT NULL`), bảng còn lưu bắt buộc `contact_name` và `contact_phone` (`text NOT NULL`); cho phép `user_id IS NULL` đối với guest. Ràng buộc `bookings_status_check` giới hạn trong `pending_payment`, `confirmed`, `cancelled`, `expired`; các cột tiền (`seat_amount`, `combo_amount`, `total_amount`, `refund_amount` mặc định `0`) đều `NOT NULL` và `CHECK` trong `0..2147483647`. Bảng có 4 chỉ mục: `bookings_user_created_idx (user_id, created_at DESC)`, `(showtime_id, status)`, `(status, expires_at)` và `(contact_email)`.
-- **Xác định giao dịch thắng (`confirmed_payment_id`)**: cột `bookings.confirmed_payment_id` (`NULL, UNIQUE`, bổ sung bởi `006_booking_confirmed_payment.js`) lưu mã giao dịch duy nhất đã xác nhận đơn, giúp [booking.repository.js](../../../services/api/src/modules/booking/booking.repository.js) và [booking.service.js](../../../services/api/src/modules/booking/booking.service.js) phát hiện khoản thanh toán trùng hoặc đến muộn để hoàn tiền tự động.
+- **Xác định giao dịch thắng (`confirmed_payment_id`) và theo dõi nợ hoàn (`refund_due_amount`)**: cột `bookings.confirmed_payment_id` (`NULL, UNIQUE`, từ `006_booking_confirmed_payment.js`) lưu mã giao dịch duy nhất đã xác nhận đơn để phát hiện khoản thanh toán thừa cần hoàn tự động; cột `bookings.refund_due_amount` (`NOT NULL DEFAULT 0`, `bookings_refund_due_amount_check`: `0 <= refund_due_amount <= total_amount`, từ `008_booking_refund_due.js`) ghi nhận số tiền phải hoàn khi hủy đơn `confirmed`, giúp `retryPendingRefunds` trong [booking.repository.js](../../../services/api/src/modules/booking/booking.repository.js) và [booking.service.js](../../../services/api/src/modules/booking/booking.service.js) thử hoàn tiền lại cho `confirmed_payment_id` nếu lời gọi hoàn tiền sau commit bị lỗi mạng/timeout.
 
 ## 6. Chi tiết ghế và combo của đặt chỗ (cinema_core)
 
@@ -378,7 +381,7 @@ erDiagram
     booking_payments {
         uuid id PK
         uuid booking_id FK
-        uuid payment_id UK "logic"
+        uuid payment_id UK "NULL, logic"
         int amount "VND"
         text status
     }
@@ -390,10 +393,10 @@ erDiagram
     bookings ||--o{ booking_payments : "booking_id"
 ```
 
-Cụm vé và bảng ánh xạ thanh toán phía `cinema_core` trong [004_booking.js](../../../services/api/migrations/004_booking.js) gồm **2 thực thể chính** (`showtimes`, `seats`, `users`, `bookings` là stub) và **5 khóa ngoại thực sự**:
+Cụm vé và bảng ánh xạ thanh toán phía `cinema_core` trong [004_booking.js](../../../services/api/migrations/004_booking.js) và [007_booking_payment_initiating.js](../../../services/api/migrations/007_booking_payment_initiating.js) gồm **2 thực thể chính** (`showtimes`, `seats`, `users`, `bookings` là stub) và **5 khóa ngoại thực sự**:
 
 - **Chống bán trùng ghế ở tầng vé (`tickets`)**: chỉ mục duy nhất từng phần `uq_tickets_active_seat` trên `(showtime_id, seat_id) WHERE status <> 'cancelled'` bảo đảm mỗi ghế của một suất chỉ có tối đa một vé hiệu lực, đồng thời cho phép mở bán lại sau khi hủy đơn. Cột `status` mặc định `valid` (`tickets_status_check`: `valid`, `checked_in`, `cancelled`), `price` trong `0..2147483647`; bảng có thêm chỉ mục `(booking_id)` và `(showtime_id, status)`. Cột `checked_in_by` (`NULL`) ghi nhận nhân viên soát vé.
-- **Ánh xạ giao dịch thanh toán (`booking_payments`)**: lưu `payment_id` (`UNIQUE NOT NULL`) do dịch vụ Payment cấp, `amount` trong `0..2147483647` và `booking_payments_status_check` (`pending`, `succeeded`, `failed`, `refunded`). Tham chiếu logic giữa `booking_payments.payment_id` và `payments.id` được trình bày ở mục 8.
+- **Ánh xạ giao dịch thanh toán và chống khởi tạo trùng (`booking_payments`)**: `amount` trong `0..2147483647`; `booking_payments_status_check` gồm 5 trạng thái (`initiating`, `pending`, `succeeded`, `failed`, `refunded`). Theo `007_booking_payment_initiating.js`, cột `payment_id` (`UNIQUE`) được cho phép `NULL` **chỉ khi** `status IN ('initiating', 'failed')` (ràng buộc `booking_payments_payment_id_check`) để hỗ trợ giữ chỗ giao dịch 3 pha trước khi gọi HTTP sang Payment Service, đồng thời chỉ mục duy nhất từng phần `uq_booking_payments_open` trên `(booking_id) WHERE status IN ('initiating', 'pending')` chặn một đặt chỗ mở đồng thời nhiều giao dịch đang xử lý. Tham chiếu logic giữa `booking_payments.payment_id` và `payments.id` được trình bày ở mục 8.
 
 ## 8. Giao dịch thanh toán, hoàn tiền và liên kết đặt chỗ (cinema_payment – cinema_core)
 
@@ -426,20 +429,20 @@ erDiagram
     booking_payments {
         uuid id PK "core"
         uuid booking_id FK
-        uuid payment_id UK "logic"
+        uuid payment_id UK "NULL, logic"
         text status
     }
 
     bookings ||..o{ payments : "booking_id"
     bookings |o..o| payments : "confirmed_payment_id"
     payments ||--o{ refunds : "payment_id"
-    payments ||..o| booking_payments : "payment_id"
+    payments |o..o| booking_payments : "payment_id"
 ```
 
 Sơ đồ này thể hiện hai bảng giao dịch của `cinema_payment` trong [001_payments.js](../../../services/payment/migrations/001_payments.js) cùng hai stub `bookings`, `booking_payments` từ `cinema_core` (quan hệ FK `booking_payments.booking_id -> bookings.id` đã được vẽ riêng ở mục 7), gồm **1 khóa ngoại thực sự** và **3 tham chiếu logic liên CSDL**:
 
 - **Nội bộ `cinema_payment`**: `payments` mặc định `currency = 'VND'`, `status = 'pending'`, có chỉ mục `idx_payments_booking_id` cùng `chk_payments_amount_positive` (`amount > 0`) và `chk_payments_status` (`pending`, `succeeded`, `failed`, `refunded`). `refunds` giữ khóa ngoại thực sự duy nhất trong `cinema_payment` là `payment_id -> payments.id` (`ON DELETE CASCADE`), kèm chỉ mục `idx_refunds_payment_id`, `chk_refunds_amount_positive` (`amount > 0`) và `chk_refunds_status` (`pending`, `succeeded`, mặc định `pending`).
-- **Ba tham chiếu logic giao dịch – đặt chỗ**: `payments.booking_id` (`NOT NULL`) trỏ logic về `bookings.id` (một đặt chỗ có thể có nhiều lượt thanh toán); `bookings.confirmed_payment_id` (`NULL UNIQUE`) liên kết tùy chọn `0..1 – 0..1` tới giao dịch đã xác nhận đơn; `booking_payments.payment_id` (`NOT NULL UNIQUE`) liên kết `0..1` bản ghi đồng bộ tại Core với `payments.id`.
+- **Ba tham chiếu logic giao dịch – đặt chỗ**: `payments.booking_id` (`NOT NULL`) trỏ logic về `bookings.id` (một đặt chỗ có thể có nhiều lượt thanh toán); `bookings.confirmed_payment_id` (`NULL UNIQUE`) liên kết tùy chọn `0..1 – 0..1` tới giao dịch đã xác nhận đơn; `booking_payments.payment_id` (`NULL UNIQUE` sau migration `007`) liên kết tùy chọn `0..1 – 0..1` giữa bản ghi đồng bộ tại Core và `payments.id` (bắt buộc khác `NULL` ngay khi chuyển sang `pending`, `succeeded` hoặc `refunded`).
 
 ## 9. Hàng đợi outbox và chống trùng webhook (cinema_payment – cinema_core)
 
@@ -477,10 +480,10 @@ Do hai role `core_app` và `payment_app` bị cô lập hoàn toàn quyền truy
 
 | Cột nguồn (CSDL) | Đích logic (CSDL) | Tính bắt buộc & bản chất đồng bộ |
 | --- | --- | --- |
-| `payments.booking_id` (`cinema_payment`) | `bookings.id` (`cinema_core`) | `NOT NULL` (`||..o{`) — Core truyền `bookingId` qua API khi khởi tạo giao dịch thanh toán |
-| `booking_payments.payment_id` (`cinema_core`, `UNIQUE`) | `payments.id` (`cinema_payment`) | `NOT NULL` (`||..o|`) — Core lưu bản ghi ánh xạ mỗi giao dịch do Payment cấp |
-| `bookings.confirmed_payment_id` (`cinema_core`, `NULL UNIQUE`) | `payments.id` (`cinema_payment`) | Tùy chọn hai đầu (`|o..o|`) — ghi giao dịch đã xác nhận đơn để chặn cộng hoàn tiền sai cho giao dịch thừa |
-| `webhook_events.event_id` (`cinema_core`, `PK`) | `webhook_outbox.event_id` (`cinema_payment`, `UNIQUE`) | Đích tùy chọn `0..1` (`||..o|`) — đối chiếu khóa chống phát lại khi nhận webhook ký HMAC |
+| `payments.booking_id` (`cinema_payment`) | `bookings.id` (`cinema_core`) | `NOT NULL` — Core truyền `bookingId` qua API khi khởi tạo giao dịch thanh toán |
+| `booking_payments.payment_id` (`cinema_core`, `NULL UNIQUE`) | `payments.id` (`cinema_payment`) | Tùy chọn hai đầu — `NULL` khi đang `initiating` hoặc `failed` trước khi nhận `paymentId`; bắt buộc khác `NULL` ở `pending`/`succeeded`/`refunded` |
+| `bookings.confirmed_payment_id` (`cinema_core`, `NULL UNIQUE`) | `payments.id` (`cinema_payment`) | Tùy chọn hai đầu — ghi giao dịch đã xác nhận đơn để chặn cộng hoàn tiền sai cho giao dịch thừa |
+| `webhook_events.event_id` (`cinema_core`, `PK`) | `webhook_outbox.event_id` (`cinema_payment`, `UNIQUE`) | Đích tùy chọn `0..1` — đối chiếu khóa chống phát lại khi nhận webhook ký HMAC |
 
 ## 10. Ràng buộc cốt lõi và đối chiếu thực tế với đặc tả
 
@@ -495,13 +498,15 @@ Do hai role `core_app` và `payment_app` bị cô lập hoàn toàn quyền truy
 | `movies_title_search_idx` | `movies` (`003_catalog.js`) | Chỉ mục `GIN (title_search gin_trgm_ops)` cho autocomplete không dấu |
 | `seat_holds_owner_check` + `UNIQUE (showtime_id, seat_id)` | `seat_holds` (`004_booking.js`) | Mỗi ghế chỉ bị giữ bởi một phiên (user hoặc guest) tại một thời điểm |
 | `uq_tickets_active_seat` | `tickets` (`004_booking.js`) | Partial unique index `(showtime_id, seat_id) WHERE status <> 'cancelled'` chống bán trùng ghế |
+| `uq_booking_payments_open` + `booking_payments_payment_id_check` | `booking_payments` (`007_booking_payment_initiating.js`) | Chặn trùng giao dịch đang mở (`initiating`/`pending`) cho cùng `booking_id` và chỉ cho phép `payment_id IS NULL` ở `initiating`/`failed` |
+| `bookings_refund_due_amount_check` | `bookings` (`008_booking_refund_due.js`) | Bảo đảm `0 <= refund_due_amount <= total_amount` để job `retryPendingRefunds` thử hoàn tiền lại an toàn sau hủy đơn |
 | `idx_webhook_outbox_pending` | `webhook_outbox` (`001_payments.js`) | Partial index `(next_attempt_at) WHERE delivered_at IS NULL` cho worker gửi lại webhook |
 
-### Điểm khác biệt thực tế tại `c16422a` so với đặc tả `04-database.md`
+### Điểm khác biệt thực tế tại `434c1b2` so với đặc tả `04-database.md`
 
-So với bản thiết kế rút gọn trong [04-database.md](../../spec/04-database.md), các migration thực tế tại commit `c16422a` có các chi tiết bổ sung hoặc siết chặt đáng chú ý sau:
+So với bản thiết kế rút gọn trong [04-database.md](../../spec/04-database.md), các migration thực tế tại commit `434c1b2` có các chi tiết bổ sung hoặc siết chặt đáng chú ý sau:
 
-1. **Bổ sung migration `006_booking_confirmed_payment.js`**: đặc tả `04-database.md` hiện mới liệt kê từ `001_cinemas` đến `005_webhooks`, trong khi mã nguồn thực tế đã có thêm migration `006` bổ sung cột `bookings.confirmed_payment_id` (`NULL UNIQUE`) để xử lý hoàn tiền cho các giao dịch thừa.
+1. **Bổ sung 3 migration `006`, `007` và `008`**: đặc tả `04-database.md` hiện mới liệt kê từ `001_cinemas` đến `005_webhooks`, trong khi mã nguồn thực tế đã có thêm `006_booking_confirmed_payment.js` (`bookings.confirmed_payment_id` chống cộng hoàn tiền sai cho giao dịch thừa), `007_booking_payment_initiating.js` (trạng thái `initiating`, `payment_id NULL` có điều kiện và `uq_booking_payments_open` chống khởi tạo giao dịch trùng) và `008_booking_refund_due.js` (`bookings.refund_due_amount` phục vụ thử lại hoàn tiền khi hủy đơn `confirmed`).
 2. **Siết ràng buộc ở bảng `refunds` (`001_payments.js`)**: migration thực tế bổ sung `ON DELETE CASCADE`, `CHECK (amount > 0)` (`chk_refunds_amount_positive`) và chỉ mục `idx_refunds_payment_id` mà bản tóm tắt trong spec chưa ghi rõ.
 3. **Ràng buộc giá trị tiền và `NOT NULL` tường minh ở `004_booking.js`**: toàn bộ các cột số tiền (`seat_amount`, `combo_amount`, `total_amount`, `refund_amount`, `price`, `unit_price`, `amount`) đều khai báo `NOT NULL` và `CHECK (... BETWEEN 0 AND 2147483647)`.
 4. **Chi tiết kỹ thuật nhỏ đã chốt ở migration**: `movie_genres` có thêm `created_at`/`updated_at`; `showtimes_no_room_overlap` chỉ định tường minh khoảng nửa mở `'[)'`; `refresh_tokens.replaced_by` được quản lý như tham chiếu logic không có FK tự tham chiếu; `cinema_payment` cục bộ trong `01-init.sh` chỉ bật `citext` và `pg_trgm` (không bật `btree_gist`).

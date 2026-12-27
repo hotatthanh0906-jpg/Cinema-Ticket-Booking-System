@@ -8,6 +8,8 @@ import { up as upUsers } from '../../migrations/002_users.js';
 import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { up as upBooking } from '../../migrations/004_booking.js';
 import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
+import { up as upBookingPaymentInitiating } from '../../migrations/007_booking_payment_initiating.js';
+import { up as upBookingRefundDue } from '../../migrations/008_booking_refund_due.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
 
@@ -73,6 +75,8 @@ async function setupIsolatedPool() {
   await upCatalog(testDb);
   await upBooking(testDb);
   await upBookingConfirmedPayment(testDb);
+  await upBookingPaymentInitiating(testDb);
+  await upBookingRefundDue(testDb);
 }
 
 async function insert(table, values) {
@@ -468,11 +472,13 @@ describe('bookingService confirm, fail, refund and retryPendingRefunds (3.5d)', 
     const { booking, payment, paymentClient, bookingService } = await createBaseFixture();
 
     const payment2Id = randomUUID();
+    // Với migration 007 (uq_booking_payments_open), payment thứ 2 đến từ lần thử cũ đã `failed`
+    // hoặc webhook đến sau khi đã có 1 dòng `pending`.
     await testDb('booking_payments').insert({
       bookingId: booking.id,
       paymentId: payment2Id,
       amount: booking.totalAmount,
-      status: 'pending',
+      status: 'failed',
     });
 
     const [r1, r2] = await Promise.all([

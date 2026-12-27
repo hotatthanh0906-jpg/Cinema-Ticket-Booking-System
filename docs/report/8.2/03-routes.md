@@ -1,6 +1,6 @@
 # Cây route front-end (React Router)
 
-Tài liệu mô tả cấu trúc định tuyến của ứng dụng SPA trong [router.jsx](../../../apps/web/src/app/router.jsx) tại nhánh nền `main` (`c16422a`), đối chiếu với mục tiêu nghiệp vụ tại [01-conventions.md](../../spec/01-conventions.md). Ứng dụng dùng React Router Data Router (`createBrowserRouter`), tải từng trang bằng `lazy` kèm `HydrateFallback` (`RouteLoading`) và `ErrorBoundary` ([route-error-page.jsx](../../../apps/web/src/app/pages/route-error-page.jsx)).
+Tài liệu mô tả cấu trúc định tuyến của ứng dụng SPA trong [router.jsx](../../../apps/web/src/app/router.jsx) tại nhánh nền `main` (`434c1b2`), đối chiếu với mục tiêu nghiệp vụ tại [01-conventions.md](../../spec/01-conventions.md). Ứng dụng dùng React Router Data Router (`createBrowserRouter`), tải từng trang bằng `lazy` kèm `HydrateFallback` (`RouteLoading`) và `ErrorBoundary` ([route-error-page.jsx](../../../apps/web/src/app/pages/route-error-page.jsx)).
 
 ## Cây route khách hàng: danh mục, đặt vé và placeholder
 
@@ -44,9 +44,9 @@ flowchart LR
   - `/movies/:movieId` ([movie-detail-page.jsx](../../../apps/web/src/features/catalog/pages/movie-detail-page.jsx)) kiểm tra định dạng UUID trước khi gọi API và dẫn sang `/showtimes/:showtimeId/seats` từ [showtime-section.jsx](../../../apps/web/src/features/catalog/components/showtime-section.jsx).
   - `/showtimes/:showtimeId/seats` ([seat-selection-page.jsx](../../../apps/web/src/features/booking/seat-selection-page.jsx)) nằm trong [booking-layout.jsx](../../../apps/web/src/features/booking/booking-layout.jsx) để dùng chung `BookingProvider` với `/checkout`, giữ ghế thành công thì điều hướng sang `/checkout`.
 - **Phân biệt quyền truy cập thực tế và mục tiêu nghiệp vụ**:
-  - `/checkout` ([checkout-page.jsx](../../../apps/web/src/features/booking/checkout-page.jsx)) ở bản `c16422a` **không có route guard**; nếu người dùng chưa giữ ghế hoặc hold đã hết hạn, trang hiển thị thông báo kèm nút quay lại chọn ghế. Bản hiện tại chỉ có đồng hồ đếm ngược giữ ghế; giao diện chọn bắp nước, form thông tin liên hệ và tạo đơn thuộc PR `#65` (chưa nằm trên nền `c16422a`).
+  - `/checkout` ([checkout-page.jsx](../../../apps/web/src/features/booking/checkout-page.jsx)) ở bản `434c1b2` **không có route guard**; nếu người dùng chưa giữ ghế hoặc hold đã hết hạn, trang hiển thị thông báo kèm nút quay lại chọn ghế. Bản hiện tại chỉ có đồng hồ đếm ngược giữ ghế; giao diện chọn bắp nước, form thông tin liên hệ và tạo đơn thuộc PR `#65` (chưa nằm trên nền `434c1b2`).
   - `/payment/:bookingId` và `/lookup` hiện trỏ tới [placeholder-page.jsx](../../../apps/web/src/app/pages/placeholder-page.jsx) (khai báo trong `CUSTOMER_PAGES` của [router.jsx](../../../apps/web/src/app/router.jsx)) và **đều công khai, chưa có guard**. Theo mục tiêu nghiệp vụ, `/payment/:bookingId` dành cho chủ đặt chỗ (qua tài khoản hoặc `guestToken`), còn `/lookup` dành cho mọi người tra cứu và hủy vé bằng mã đặt chỗ + email.
-  - Phía backend đang chờ tích hợp vào [routes/index.js](../../../services/api/src/routes/index.js): PR `#60` **chỉ gồm 4 endpoint** dưới `/api/v1` là `POST /api/v1/bookings`, `GET /api/v1/bookings/:id`, `POST /api/v1/bookings/:id/payments` và `POST /api/v1/bookings/:id/payments/:paymentId/simulate`. Tra cứu đặt chỗ bằng mã và hủy vé thuộc **task 3.6**, không thuộc PR `#60`.
+  - Phía backend tại [routes/index.js](../../../services/api/src/routes/index.js) và [create-server-app.js](../../../services/api/src/create-server-app.js) đã nối đủ 11 endpoint đặt chỗ, thanh toán, lịch sử, tra cứu và hủy vé trong [booking.routes.js](../../../services/api/src/modules/booking/booking.routes.js) sau khi ghép PR `#60` (task 3.5) và PR `#71` (task 3.6); phần còn chờ ở nhánh khách hàng chỉ còn giao diện front-end cho `/checkout` đầy đủ (`#65`), `/payment/:bookingId` (task 5.5a) và `/lookup` (task 5.6).
 
 ## Route tài khoản, RequireCustomer và chuyển hướng đăng nhập
 
@@ -106,20 +106,20 @@ flowchart LR
 flowchart LR
   routeGuard["RequireRole từng route"]
 
-  gReal["Trang thật (task 6.3)"]
-  gCat["Placeholder danh mục (#67)"]
-  gOps["Placeholder vận hành"]
+  gReal63["Trang thật: Rạp & Phòng (6.3)"]
+  gReal64["Trang thật: Danh mục (6.4 - #67)"]
+  gOps["Placeholder vận hành & báo cáo"]
 
-  routeGuard --> gReal
-  routeGuard --> gCat
+  routeGuard --> gReal63
+  routeGuard --> gReal64
   routeGuard --> gOps
 
-  gReal --> rCinemas["/admin/cinemas (admin)"]
-  gReal --> rRooms["/admin/cinemas/:cinemaId/rooms (admin)"]
+  gReal63 --> rCinemas["/admin/cinemas (admin)"]
+  gReal63 --> rRooms["/admin/cinemas/:cinemaId/rooms (admin)"]
 
-  gCat --> pMovies["/admin/movies (admin)"]
-  gCat --> pPricing["/admin/pricing (admin)"]
-  gCat --> pShowtimes["/admin/showtimes (manager, admin)"]
+  gReal64 --> rMovies["/admin/movies (admin)"]
+  gReal64 --> rPricing["/admin/pricing (admin)"]
+  gReal64 --> rShowtimes["/admin/showtimes (manager, admin)"]
 
   gOps --> pDash["/admin (manager, admin)"]
   gOps --> pBookings["/admin/bookings (manager, admin)"]
@@ -130,33 +130,34 @@ flowchart LR
 ### Giải thích nhánh quản trị
 
 - **Route động ẩn khỏi sidebar**: `/admin/cinemas/:cinemaId/rooms` không nằm trong `ADMIN_NAV_ITEMS` (menu trái) nhưng nằm trong `ADMIN_ROUTE_ITEMS` với guard `['admin']`, đi vào từ [cinemas-page.jsx](../../../apps/web/src/features/admin/cinemas/cinemas-page.jsx) sang [cinema-rooms-page.jsx](../../../apps/web/src/features/admin/cinemas/cinema-rooms-page.jsx).
+- **Nhóm quản trị danh mục đã nối từ `#67` (task 6.4)**: `ADMIN_ROUTE_LAZY` trong [router.jsx](../../../apps/web/src/app/router.jsx) đã gắn trang thật cho `/admin/movies` ([movies-page.jsx](../../../apps/web/src/features/admin/movies/movies-page.jsx), hỗ trợ tab `?tab=genres`), `/admin/pricing` ([pricing-page.jsx](../../../apps/web/src/features/admin/pricing/pricing-page.jsx), hỗ trợ tab `?tab=combos`) và `/admin/showtimes` ([showtimes-page.jsx](../../../apps/web/src/features/admin/showtimes/showtimes-page.jsx), tự khóa bộ lọc và form về cụm rạp của `manager` qua `resolveShowtimeAccess`).
 - **Lọc menu theo vai trò**: `AdminShell` lọc `ADMIN_NAV_ITEMS` theo `user.role`, đồng thời guard lớp route chặn trực tiếp việc gõ URL ngoài quyền.
 
 ### Đối chiếu quyền truy cập thực tế và mục tiêu nghiệp vụ
 
 #### Nhánh khách hàng (`/`)
 
-| Đường dẫn | Quyền truy cập thực tế (`c16422a`) | Mục tiêu nghiệp vụ (đích) | Trạng thái tại `c16422a` | Ghi chú |
+| Đường dẫn | Quyền truy cập thực tế (`434c1b2`) | Mục tiêu nghiệp vụ (đích) | Trạng thái tại `434c1b2` | Ghi chú |
 | --- | --- | --- | --- | --- |
 | `/`, `/movies`, `/movies/:movieId` | Công khai (không guard) | Mọi người | Trang thật | Task 5.3 đã hoàn thiện |
 | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | Công khai (không guard) | Mọi người | Trang thật | Task 5.7; login dùng `safeReturnPath` + fallback theo role |
-| `/me`, `/me/bookings` | `RequireCustomer` (`customer`) | `customer` | Trang thật | Lịch sử hỗ trợ `?mock=1` ở DEV |
-| `/showtimes/:showtimeId/seats` | Công khai (`BookingLayout`, không guard) | Mọi người | Trang thật | Hỗ trợ `?mock=1` ở DEV; API đặt chỗ & thanh toán giả lập chờ `#60` |
+| `/me`, `/me/bookings` | `RequireCustomer` (`customer`) | `customer` | Trang thật | BE `GET /me/bookings` đã nối qua `#71`; vẫn hỗ trợ `?mock=1` ở DEV |
+| `/showtimes/:showtimeId/seats` | Công khai (`BookingLayout`, không guard) | Mọi người | Trang thật | BE đặt chỗ & thanh toán giả lập đã nối qua `#60`; vẫn hỗ trợ `?mock=1` ở DEV |
 | `/checkout` | Công khai (`BookingLayout`, không guard; báo thông báo nếu không có hold) | Mọi người (đang giữ ghế) | Trang tạm (chỉ đếm ngược) | Bản đầy đủ (combo, thông tin liên hệ) chờ `#65` |
-| `/payment/:bookingId` | Công khai (không guard) | Chủ đặt chỗ (tài khoản hoặc `guestToken`) | Placeholder | BE `POST/GET /api/v1/bookings...` và `payments...` thuộc `#60`; FE chờ task 5.5a |
-| `/lookup` | Công khai (không guard) | Mọi người (tra cứu & hủy bằng mã + email) | Placeholder | BE tra cứu mã & hủy vé thuộc task 3.6 (không phải `#60`); FE chờ task 5.6 |
+| `/payment/:bookingId` | Công khai (không guard) | Chủ đặt chỗ (tài khoản hoặc `guestToken`) | Placeholder | BE `POST/GET /api/v1/bookings...` và `payments...` đã nối qua `#60`; FE chờ task 5.5a |
+| `/lookup` | Công khai (không guard) | Mọi người (tra cứu & hủy bằng mã + email) | Placeholder | BE `POST /guest/bookings/lookup` & `cancel` đã nối qua `#71` (task 3.6); FE chờ task 5.6 |
 | `/*` | Công khai (không guard) | Mọi người | Trang 404 | `NotFoundPage` cho nhánh `/` |
 
 #### Nhánh quản trị (`/admin`, khớp `ADMIN_ROUTE_ITEMS` trong `admin-navigation.js`)
 
-| Đường dẫn | Quyền truy cập thực tế (`c16422a`) | Mục tiêu nghiệp vụ (đích) | Trạng thái tại `c16422a` | Ghi chú |
+| Đường dẫn | Quyền truy cập thực tế (`434c1b2`) | Mục tiêu nghiệp vụ (đích) | Trạng thái tại `434c1b2` | Ghi chú |
 | --- | --- | --- | --- | --- |
 | `/admin` (index) | Shell (`ADMIN_ROLES`) + Route (`manager`, `admin`) | `manager`, `admin` | Placeholder | Tổng quan; dashboard Recharts thuộc task 6.6 |
 | `/admin/cinemas` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Trang thật | Task 6.3 kèm `DataTable` và form CRUD |
-| `/admin/movies` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Placeholder | CRUD phim và thể loại chờ `#67` (task 6.4) |
-| `/admin/pricing` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Placeholder | CRUD bảng giá và combo chờ `#67` (task 6.4) |
-| `/admin/showtimes` | Shell (`ADMIN_ROLES`) + Route (`manager`, `admin`) | `manager`, `admin` | Placeholder | CRUD suất chiếu chờ `#67` (task 6.4) |
-| `/admin/bookings` | Shell (`ADMIN_ROLES`) + Route (`manager`, `admin`) | `manager`, `admin` | Placeholder | Quản lý đặt chỗ thuộc task 6.5b |
+| `/admin/movies` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Trang thật | Task 6.4 (`#67`): CRUD phim và thể loại (tab `?tab=genres`) |
+| `/admin/pricing` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Trang thật | Task 6.4 (`#67`): CRUD bảng giá và combo (tab `?tab=combos`) |
+| `/admin/showtimes` | Shell (`ADMIN_ROLES`) + Route (`manager`, `admin`) | `manager`, `admin` | Trang thật | Task 6.4 (`#67`): CRUD & đổi trạng thái suất chiếu (khóa phạm vi rạp cho `manager`) |
+| `/admin/bookings` | Shell (`ADMIN_ROLES`) + Route (`manager`, `admin`) | `manager`, `admin` | Placeholder | BE `GET /bookings` & `POST /bookings/:id/cancel` đã nối qua `#71`; FE thuộc task 6.5b |
 | `/admin/users` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Placeholder | Quản lý người dùng thuộc task 6.5a |
 | `/admin/check-in` | Shell (`ADMIN_ROLES`) + Route (`staff`, `manager`, `admin`) | `staff`, `manager`, `admin` | Placeholder | Soát vé thuộc task 6.5c; đích fallback của `staff` |
 | `/admin/cinemas/:cinemaId/rooms` | Shell (`ADMIN_ROLES`) + Route (`admin`) | `admin` | Trang thật | Ẩn khỏi sidebar (`ADMIN_ROUTE_ITEMS`); task 6.3 kèm `SeatEditor` |

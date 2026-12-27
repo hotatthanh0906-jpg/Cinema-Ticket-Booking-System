@@ -8,6 +8,7 @@ import { createApiSecurity } from '../middlewares/security.js';
 import { validate } from '../middlewares/validate.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
 import { createAuthorizationRepository } from '../modules/auth/authorization.repository.js';
+import { createBookingRouter } from '../modules/booking/booking.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createCatalogRouter } from '../modules/catalog/routes.js';
@@ -94,6 +95,7 @@ export function mountRoutes(app, deps = {}) {
       createSeatStatusRouter({
         seatStatusService: deps.seatStatusService,
         resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
       }),
     );
   }
@@ -105,7 +107,26 @@ export function mountRoutes(app, deps = {}) {
       createSeatHoldRouter({
         seatHoldService: deps.seatHoldService,
         resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
         rateLimit: deps.holdRateLimit,
+      }),
+    );
+  }
+
+  const resolvedAuthenticate =
+    deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate;
+
+  if (deps.bookingRouter) {
+    apiRouter.use(deps.bookingRouter);
+  } else if (deps.bookingService) {
+    apiRouter.use(
+      createBookingRouter({
+        bookingService: deps.bookingService,
+        resolveActor: deps.resolveActor,
+        optionalAuthenticate: deps.optionalAuthenticate,
+        authenticate: resolvedAuthenticate,
+        rateLimit: deps.bookingRateLimit,
+        lookupRateLimit: deps.lookupRateLimit,
       }),
     );
   }
@@ -115,8 +136,7 @@ export function mountRoutes(app, deps = {}) {
     createCatalogRouter({
       db,
       AppError,
-      authenticate:
-        deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate,
+      authenticate: resolvedAuthenticate,
       authorize,
       scopeToCinema,
       validate,

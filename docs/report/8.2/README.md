@@ -1,6 +1,6 @@
 # Bộ sơ đồ thiết kế hệ thống (Task 8.2 – Mảng 2)
 
-Mục lục sơ đồ Mermaid của **Cinema Ticket Booking System** đối chiếu theo mã nguồn nhánh `main` tại commit `c16422a` và đặc tả tại [docs/spec/](../../spec/README.md).
+Mục lục sơ đồ Mermaid của **Cinema Ticket Booking System** đối chiếu theo mã nguồn nhánh `main` tại commit `434c1b2` và đặc tả tại [docs/spec/](../../spec/README.md).
 
 ## Thứ tự đọc đề xuất
 
@@ -16,9 +16,9 @@ Mục lục sơ đồ Mermaid của **Cinema Ticket Booking System** đối chi�
 
 ## Quy ước đọc sơ đồ
 
-- **Nét liền (`-->`)** biểu diễn luồng chính, quan hệ trực tiếp hoặc kết nối đang hoạt động tại `c16422a`.
+- **Nét liền (`-->`)** biểu diễn luồng chính, quan hệ trực tiếp hoặc kết nối đang hoạt động tại `434c1b2`.
 - **Nét đứt (`-.->`)** mang nghĩa riêng theo từng tài liệu:
-  - `01-architecture.md`: luồng mục tiêu, client đã viết sẵn hoặc module chưa nối runtime tại `c16422a`.
+  - `01-architecture.md`: luồng mục tiêu, đích dịch vụ hoặc module chưa nối runtime tại `434c1b2`.
   - `02-erd.md`: liên kết logic xuyên cơ sở dữ liệu (không có khóa ngoại vật lý giữa Core DB và Payment DB).
   - `03-routes.md`: chuyển hướng (redirect) và nhánh xử lý lỗi.
   - `05-flux.md`: luồng có điều kiện.
