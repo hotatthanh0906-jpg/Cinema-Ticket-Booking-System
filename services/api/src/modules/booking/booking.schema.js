@@ -222,12 +222,21 @@ export const paginationMetaSchema = z.object({
   totalPages: z.number().int().nonnegative(),
 });
 
+export const cancelBookingResponseSchema = z.strictObject({
+  data: bookingResponseSchema.shape.data
+    .extend({
+      refundAmount: z.number().int().nonnegative(),
+      cancelledAt: z.iso.datetime({ offset: true }).nullable(),
+    })
+    .strict(),
+});
+
 export const guestBookingLookupResponseSchema = z.object({
   data: bookingResponseSchema.shape.data.extend({
     contactEmail: z.string(),
     contactPhone: z.string(),
     refundAmount: z.number().int().nonnegative(),
-    cancelledAt: z.string().nullable().optional(),
+    cancelledAt: z.iso.datetime({ offset: true }).nullable(),
   }),
 });
 

@@ -14,6 +14,7 @@ import { up as upBookingPaymentInitiating } from '../../migrations/007_booking_p
 import { up as upBookingRefundDue } from '../../migrations/008_booking_refund_due.js';
 import { loadJwtConfig } from '../../src/config/jwt-config.js';
 import { createServerApp } from '../../src/create-server-app.js';
+import { cancelBookingResponseSchema } from '../../src/modules/booking/booking.schema.js';
 import { signAccessToken } from '../../src/utils/access-token.js';
 
 const NOW = new Date('2026-12-25T10:00:00.000Z');
@@ -347,10 +348,42 @@ describe('Booking cancel, lookup & history HTTP routes (3.6e, via createServerAp
     expect(cancelRes.status).toBe(200);
     expect(cancelRes.headers['cache-control']).toBe('no-store');
     expect(cancelRes.body.data.status).toBe('cancelled');
+    expect(cancelBookingResponseSchema.safeParse(cancelRes.body).success).toBe(true);
+    expect(
+      cancelBookingResponseSchema.safeParse({
+        data: { ...cancelRes.body.data, extraUnexpectedField: true },
+      }).success,
+    ).toBe(false);
     expect(f.paymentClient.refundPayment).toHaveBeenCalledWith(payRes.body.data.paymentId, {
       amount: booking.totalAmount,
       requestId: expect.any(String),
     });
+  });
+
+  it('POST /me/bookings/:id/cancel trả 200 khớp chặt cancelBookingResponseSchema (có refundAmount, cancelledAt)', async () => {
+    const f = await setupServerFixture();
+    const holdRes = await request(f.app)
+      .post(`/api/v1/showtimes/${f.showtime.id}/holds`)
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`)
+      .send({ seatIds: [f.seat1.id, f.seat2.id] });
+    const createRes = await request(f.app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`)
+      .send({ holdId: holdRes.body.data.holdId, contact: CONTACT, combos: [] });
+    const booking = createRes.body.data;
+
+    const cancelRes = await request(f.app)
+      .post(`/api/v1/me/bookings/${booking.id}/cancel`)
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`);
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.headers['cache-control']).toBe('no-store');
+    expect(cancelRes.body.data.status).toBe('expired');
+    expect(cancelBookingResponseSchema.safeParse(cancelRes.body).success).toBe(true);
+    expect(
+      cancelBookingResponseSchema.safeParse({
+        data: { ...cancelRes.body.data, extraUnexpectedField: true },
+      }).success,
+    ).toBe(false);
   });
 
   it('guest lookup/cancel: validate 422, sai code và sai email cùng trả 404 giống hệt, rate limit 5 req/phút/IP trả 429', async () => {

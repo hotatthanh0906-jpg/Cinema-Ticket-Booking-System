@@ -19077,7 +19077,8 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -19094,7 +19095,8 @@
                         "tickets",
                         "contactEmail",
                         "contactPhone",
-                        "refundAmount"
+                        "refundAmount",
+                        "cancelledAt"
                       ]
                     }
                   },
@@ -19531,7 +19533,8 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -19548,7 +19551,8 @@
                         "tickets",
                         "contactEmail",
                         "contactPhone",
-                        "refundAmount"
+                        "refundAmount",
+                        "cancelledAt"
                       ]
                     }
                   },
@@ -20819,6 +20823,17 @@
                               "status"
                             ]
                           }
+                        },
+                        "refundAmount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cancelledAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -20832,13 +20847,17 @@
                         "seatAmount",
                         "comboAmount",
                         "totalAmount",
-                        "tickets"
-                      ]
+                        "tickets",
+                        "refundAmount",
+                        "cancelledAt"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "data"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -21328,6 +21347,17 @@
                               "status"
                             ]
                           }
+                        },
+                        "refundAmount": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cancelledAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
                         }
                       },
                       "required": [
@@ -21341,13 +21371,17 @@
                         "seatAmount",
                         "comboAmount",
                         "totalAmount",
-                        "tickets"
-                      ]
+                        "tickets",
+                        "refundAmount",
+                        "cancelledAt"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "data"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

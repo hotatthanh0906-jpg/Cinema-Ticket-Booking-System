@@ -4,6 +4,7 @@ import {
   bookingErrorResponseSchema,
   bookingResponseSchema,
   cancelBookingParamsSchema,
+  cancelBookingResponseSchema,
   createBookingBodySchema,
   createPaymentSchema,
   getBookingSchema,
@@ -337,7 +338,7 @@ export function registerBookingOpenApi(registry) {
       200: {
         description: 'Hủy đặt chỗ thành công.',
         headers: noStoreHeader,
-        content: jsonContent(bookingResponseSchema),
+        content: jsonContent(cancelBookingResponseSchema),
       },
       401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
       403: errorResponse('FORBIDDEN: Chỉ dành cho customer.'),
@@ -388,7 +389,7 @@ export function registerBookingOpenApi(registry) {
       200: {
         description: 'Hủy hộ khách thành công.',
         headers: noStoreHeader,
-        content: jsonContent(bookingResponseSchema),
+        content: jsonContent(cancelBookingResponseSchema),
       },
       401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
       403: errorResponse('FORBIDDEN: Chỉ dành cho manager hoặc admin.'),
