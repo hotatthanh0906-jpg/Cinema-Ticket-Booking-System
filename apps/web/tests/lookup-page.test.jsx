@@ -269,4 +269,85 @@ describe('LookupPage (5.6)', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByText('Mùa Hè Trên Phố Cổ')).not.toBeInTheDocument();
   });
+
+  it('đổi code/email khi đang hủy: response hủy về muộn không được hiển thị', async () => {
+    const user = userEvent.setup();
+    const lateCancel = createDeferred();
+    const cancelGuestBooking = vi.fn(() => lateCancel.promise);
+
+    renderLookup({ cancelGuestBooking });
+    await user.type(screen.getByLabelText('Mã đặt chỗ'), 'CB7K9Q2M');
+    await user.type(screen.getByLabelText('Email đặt vé'), 'nguyen@gmail.com');
+    await user.click(screen.getByRole('button', { name: 'Tra cứu vé' }));
+    await screen.findByText('Mùa Hè Trên Phố Cổ');
+
+    await user.click(screen.getByRole('button', { name: 'Hủy vé' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận hủy' }));
+    await waitFor(() => expect(cancelGuestBooking).toHaveBeenCalledTimes(1));
+
+    // Đổi input trong lúc request hủy đang chạy (mock không ném AbortError để mô phỏng race thực tế).
+    await user.type(screen.getByLabelText('Mã đặt chỗ'), 'X');
+
+    lateCancel.resolve(
+      makeBooking({
+        status: 'cancelled',
+        cancelledAt: '2026-12-26T08:00:00.000Z',
+        refundAmount: 0,
+        tickets: [],
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(screen.queryByText('Mùa Hè Trên Phố Cổ')).not.toBeInTheDocument();
+    expect(screen.queryByText(/đang xử lý hoàn tiền/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      '429',
+      Object.assign(new Error('Rate limited'), {
+        status: 429,
+        code: 'RATE_LIMITED',
+        retryAfter: 30,
+      }),
+      /30 giây/,
+    ],
+    [
+      '500',
+      Object.assign(new Error('Internal error'), {
+        status: 500,
+        code: 'INTERNAL_ERROR',
+      }),
+      /Không thể/,
+    ],
+    ['lỗi mạng', new TypeError('Failed to fetch'), /Failed to fetch|Không thể/],
+  ])(
+    '"Cập nhật trạng thái" gặp %s thì giữ nguyên kết quả cũ và chỉ hiện cảnh báo',
+    async (_label, error, expectedText) => {
+      const user = userEvent.setup();
+      const pendingBooking = makeBooking({
+        status: 'cancelled',
+        cancelledAt: '2026-12-26T08:00:00.000Z',
+        refundAmount: 0,
+        tickets: [],
+      });
+      const lookupGuestBooking = vi
+        .fn()
+        .mockResolvedValueOnce(pendingBooking)
+        .mockRejectedValueOnce(error);
+
+      renderLookup({ lookupGuestBooking });
+      await user.type(screen.getByLabelText('Mã đặt chỗ'), 'CB7K9Q2M');
+      await user.type(screen.getByLabelText('Email đặt vé'), 'nguyen@gmail.com');
+      await user.click(screen.getByRole('button', { name: 'Tra cứu vé' }));
+      await screen.findByText(/đang xử lý hoàn tiền/i);
+
+      await user.click(screen.getByRole('button', { name: 'Cập nhật trạng thái' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(expectedText);
+      expect(screen.getByText('Mùa Hè Trên Phố Cổ')).toBeInTheDocument();
+      expect(screen.getByText('CB7K9Q2M')).toBeInTheDocument();
+      expect(screen.getByText(/đang xử lý hoàn tiền/i)).toBeInTheDocument();
+    },
+  );
 });

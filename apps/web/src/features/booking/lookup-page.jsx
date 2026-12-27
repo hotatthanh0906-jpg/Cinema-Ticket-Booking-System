@@ -62,6 +62,7 @@ export function LookupPage({
 
   const mountedRef = useRef(true);
   const lookupSeqRef = useRef(0);
+  const cancelSeqRef = useRef(0);
   const lookupControllerRef = useRef(null);
   const cancelControllerRef = useRef(null);
   const cancellingRef = useRef(false);
@@ -100,19 +101,23 @@ export function LookupPage({
   }, [abortLookup, abortCancel]);
 
   const handleCredentialChange = useCallback(() => {
-    // Vô hiệu hóa mọi response tra cứu cũ đang bay và xóa kết quả hiển thị ngay khi đổi input.
+    // Vô hiệu hóa mọi response tra cứu/hủy cũ đang bay và xóa kết quả hiển thị ngay khi đổi input.
     lookupSeqRef.current += 1;
+    cancelSeqRef.current += 1;
     abortLookup();
+    abortCancel();
+    cancellingRef.current = false;
     setBooking(null);
     setActiveCredentials(null);
     setLookupError(null);
     setCancelError(null);
     setConfirmCancelOpen(false);
     setIsLookingUp(false);
-  }, [abortLookup]);
+    setIsCancelling(false);
+  }, [abortLookup, abortCancel]);
 
   const runLookup = useCallback(
-    async ({ code, email }) => {
+    async ({ code, email }, { preserveBooking = false } = {}) => {
       abortLookup();
       const seq = lookupSeqRef.current + 1;
       lookupSeqRef.current = seq;
@@ -139,8 +144,17 @@ export function LookupPage({
         if (!mountedRef.current || controller.signal.aborted || lookupSeqRef.current !== seq) {
           return;
         }
-        setBooking(null);
-        setActiveCredentials(null);
+        const isTransientRefreshError =
+          preserveBooking &&
+          (error?.status === 429 ||
+            (typeof error?.status === 'number' && error.status >= 500) ||
+            typeof error?.status !== 'number' ||
+            error.status === 0);
+
+        if (!isTransientRefreshError) {
+          setBooking(null);
+          setActiveCredentials(null);
+        }
 
         if (error?.status === 404) {
           setLookupError(NEUTRAL_NOT_FOUND_MESSAGE);
@@ -188,6 +202,8 @@ export function LookupPage({
       return;
     }
     cancellingRef.current = true;
+    const cancelSeq = cancelSeqRef.current + 1;
+    cancelSeqRef.current = cancelSeq;
     setIsCancelling(true);
     setCancelError(null);
 
@@ -200,14 +216,14 @@ export function LookupPage({
         email: activeCredentials.email,
         signal: controller.signal,
       });
-      if (!mountedRef.current || controller.signal.aborted) {
+      if (!mountedRef.current || controller.signal.aborted || cancelSeqRef.current !== cancelSeq) {
         return;
       }
       // Cập nhật thẳng từ response hủy — KHÔNG tự gọi lại lookup (chung hạn mức 5 req/phút/IP).
       setBooking(updated);
       setConfirmCancelOpen(false);
     } catch (error) {
-      if (!mountedRef.current || controller.signal.aborted) {
+      if (!mountedRef.current || controller.signal.aborted || cancelSeqRef.current !== cancelSeq) {
         return;
       }
       setConfirmCancelOpen(false);
@@ -236,9 +252,11 @@ export function LookupPage({
       if (cancelControllerRef.current === controller) {
         cancelControllerRef.current = null;
       }
-      cancellingRef.current = false;
-      if (mountedRef.current) {
-        setIsCancelling(false);
+      if (cancelSeqRef.current === cancelSeq) {
+        cancellingRef.current = false;
+        if (mountedRef.current) {
+          setIsCancelling(false);
+        }
       }
     }
   }, [activeCredentials, cancelGuestBooking]);
@@ -398,7 +416,9 @@ export function LookupPage({
                 variant="outline"
                 size="sm"
                 disabled={isLookingUp}
-                onClick={() => activeCredentials && void runLookup(activeCredentials)}
+                onClick={() =>
+                  activeCredentials && void runLookup(activeCredentials, { preserveBooking: true })
+                }
               >
                 Cập nhật trạng thái
               </Button>
