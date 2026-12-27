@@ -13,6 +13,7 @@ const ADMIN_ROUTE_LAZY = {
   'cinemas/:cinemaId/rooms': () => import('@/features/admin/cinemas/cinema-rooms-page.jsx'),
   movies: () => import('@/features/admin/movies/movies-page.jsx'),
   showtimes: () => import('@/features/admin/showtimes/showtimes-page.jsx'),
+  bookings: () => import('@/features/admin/bookings/bookings-page.jsx'),
   pricing: () => import('@/features/admin/pricing/pricing-page.jsx'),
   users: () => import('@/features/admin/users/users-page'),
 };
