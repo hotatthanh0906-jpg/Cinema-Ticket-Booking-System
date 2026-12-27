@@ -138,11 +138,11 @@ export function createShowtimeRepository(db) {
       return db('movies').where({ id }).forShare().first('id', 'duration_minutes');
     },
 
-    // Locking the room serializes overlap checks of concurrent writes in that room.
+    // Locking the room serializes overlap checks and room status changes for concurrent writes.
     lockRoom(id, scope) {
       const query = db('rooms').where({ id });
       if (scope !== null) query.andWhere('cinema_id', scope);
-      return query.forUpdate().first('id', 'cinema_id');
+      return query.forUpdate().first('id', 'cinema_id', 'status');
     },
 
     async hasOverlap({ roomId, startsAt, blockedUntil, excludeId }) {
