@@ -536,4 +536,25 @@ describe('seat-status.service', () => {
       service.getSeatStatus({ showtimeId: fixture.showtime.id, actor: null }),
     ).rejects.toThrow(/showtime\.room\.name/);
   });
+
+  it('21. marks a hold attached to a booking_id as held even for its owner', async () => {
+    await setupIsolatedDb();
+    const fixture = await createBaseFixture();
+    const seatA1 = fixture.seats[0];
+    await insert('seat_holds', {
+      holdId: randomUUID(),
+      showtimeId: fixture.showtime.id,
+      seatId: seatA1.id,
+      userId: fixture.user1.id,
+      bookingId: fixture.booking.id,
+      expiresAt: new Date('2026-12-25T12:10:00Z'),
+    });
+
+    const { service } = makeService(fixture);
+    const res = await service.getSeatStatus({
+      showtimeId: fixture.showtime.id,
+      actor: { type: 'user', userId: fixture.user1.id },
+    });
+    expect(res.data.seats.find((s) => s.id === seatA1.id).status).toBe('held');
+  });
 });

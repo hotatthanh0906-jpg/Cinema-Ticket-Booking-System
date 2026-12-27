@@ -7,11 +7,18 @@ import RequireRole from '@/features/auth/require-role';
 import { ADMIN_ROUTE_ITEMS } from '@/features/admin/admin-navigation';
 
 const CUSTOMER_PAGES = [
-  { path: 'movies', title: 'Phim' },
-  { path: 'movies/:movieId', title: 'Chi tiết phim' },
   { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
   { path: 'lookup', title: 'Tra cứu vé' },
 ];
+
+const ADMIN_ROUTE_LAZY = {
+  cinemas: () => import('@/features/admin/cinemas/cinemas-page.jsx'),
+  'cinemas/:cinemaId/rooms': () => import('@/features/admin/cinemas/cinema-rooms-page.jsx'),
+  movies: () => import('@/features/admin/movies/movies-page.jsx'),
+  showtimes: () => import('@/features/admin/showtimes/showtimes-page.jsx'),
+  pricing: () => import('@/features/admin/pricing/pricing-page.jsx'),
+  users: () => import('@/features/admin/users/users-page'),
+};
 
 function RouteLoading() {
   return (
@@ -34,7 +41,17 @@ export const routes = [
       {
         index: true,
         handle: { title: 'Phim đang chiếu' },
-        lazy: () => import('./pages/placeholder-page.jsx'),
+        lazy: () => import('@/features/catalog/pages/home-page.jsx'),
+      },
+      {
+        path: 'movies',
+        handle: { title: 'Phim' },
+        lazy: () => import('@/features/catalog/pages/movies-page.jsx'),
+      },
+      {
+        path: 'movies/:movieId',
+        handle: { title: 'Chi tiết phim' },
+        lazy: () => import('@/features/catalog/pages/movie-detail-page.jsx'),
       },
       ...CUSTOMER_PAGES.map(({ path, title }) => ({
         path,
@@ -87,10 +104,7 @@ export const routes = [
           {
             ...(path ? { path } : { index: true }),
             handle: { title: label },
-            lazy:
-              path === 'users'
-                ? () => import('@/features/admin/users/users-page')
-                : () => import('./pages/placeholder-page.jsx'),
+            lazy: ADMIN_ROUTE_LAZY[path] ?? (() => import('./pages/placeholder-page.jsx')),
           },
         ],
       })),

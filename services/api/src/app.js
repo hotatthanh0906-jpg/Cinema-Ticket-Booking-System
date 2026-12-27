@@ -89,6 +89,7 @@ export function createApp({
   app.use('/share/movies', createMovieShareRouter({ db, webBaseUrl }));
 
   mountRoutes(app, {
+    db,
     webhookRepository,
     bookingService,
     webhookSecret,
