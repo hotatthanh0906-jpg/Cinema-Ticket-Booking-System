@@ -113,6 +113,9 @@ export function mountRoutes(app, deps = {}) {
     );
   }
 
+  const resolvedAuthenticate =
+    deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate;
+
   if (deps.bookingRouter) {
     apiRouter.use(deps.bookingRouter);
   } else if (deps.bookingService) {
@@ -121,7 +124,9 @@ export function mountRoutes(app, deps = {}) {
         bookingService: deps.bookingService,
         resolveActor: deps.resolveActor,
         optionalAuthenticate: deps.optionalAuthenticate,
+        authenticate: resolvedAuthenticate,
         rateLimit: deps.bookingRateLimit,
+        lookupRateLimit: deps.lookupRateLimit,
       }),
     );
   }
@@ -131,8 +136,7 @@ export function mountRoutes(app, deps = {}) {
     createCatalogRouter({
       db,
       AppError,
-      authenticate:
-        deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate,
+      authenticate: resolvedAuthenticate,
       authorize,
       scopeToCinema,
       validate,

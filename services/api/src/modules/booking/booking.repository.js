@@ -1,3 +1,21 @@
+const MY_BOOKING_SORT_COLUMNS = Object.freeze({
+  createdAt: 'b.created_at',
+});
+
+const ADMIN_BOOKING_SORT_COLUMNS = Object.freeze({
+  createdAt: 'b.created_at',
+  totalAmount: 'b.total_amount',
+});
+
+function parseSortSpec(sort, allowedColumns) {
+  const [columnKey = 'createdAt', rawDirection = 'desc'] = String(sort ?? '').split(':');
+  if (!Object.hasOwn(allowedColumns, columnKey)) {
+    return { column: allowedColumns.createdAt, direction: 'desc' };
+  }
+  const direction = rawDirection === 'asc' ? 'asc' : 'desc';
+  return { column: allowedColumns[columnKey], direction };
+}
+
 /**
  * Repository cho đặt chỗ (`bookings`, `booking_seats`, `booking_combos`, `tickets`)
  * và các bước khóa phối hợp với `seat_holds`.
@@ -110,12 +128,18 @@ export function createBookingRepository() {
           'b.code',
           'b.user_id',
           'b.guest_token_hash',
+          'b.contact_email',
+          'b.contact_phone',
           'b.showtime_id',
           'b.status',
           'b.seat_amount',
           'b.combo_amount',
           'b.total_amount',
+          'b.refund_amount',
+          'b.refund_due_amount',
+          'b.confirmed_payment_id',
           'b.expires_at',
+          'b.cancelled_at',
           'st.format as showtime_format',
           'st.starts_at as showtime_starts_at',
           'm.title as movie_title',
@@ -125,6 +149,127 @@ export function createBookingRepository() {
         )
         .where('b.id', bookingId)
         .first();
+    },
+
+    findBookingByCodeAndEmail(conn, { code, email }) {
+      return conn('bookings as b')
+        .join('showtimes as st', 'st.id', 'b.showtime_id')
+        .join('movies as m', 'm.id', 'st.movie_id')
+        .join('rooms as r', 'r.id', 'st.room_id')
+        .join('cinemas as c', 'c.id', 'r.cinema_id')
+        .select(
+          'b.id',
+          'b.code',
+          'b.user_id',
+          'b.guest_token_hash',
+          'b.contact_email',
+          'b.contact_phone',
+          'b.showtime_id',
+          'b.status',
+          'b.seat_amount',
+          'b.combo_amount',
+          'b.total_amount',
+          'b.refund_amount',
+          'b.refund_due_amount',
+          'b.confirmed_payment_id',
+          'b.expires_at',
+          'b.cancelled_at',
+          'st.format as showtime_format',
+          'st.starts_at as showtime_starts_at',
+          'm.title as movie_title',
+          'c.name as cinema_name',
+          'r.name as room_name',
+          'r.cinema_id',
+        )
+        .where('b.code', code)
+        .andWhere('b.contact_email', email)
+        .first();
+    },
+
+    async listBookingsByUserId(conn, { userId, page = 1, pageSize = 20, sort = 'createdAt:desc' }) {
+      const { column, direction } = parseSortSpec(sort, MY_BOOKING_SORT_COLUMNS);
+      const baseQuery = conn('bookings as b').where('b.user_id', userId);
+      const countRow = await baseQuery.clone().count({ total: 'b.id' }).first();
+      const total = Number.parseInt(countRow?.total ?? '0', 10);
+
+      const rows = await baseQuery
+        .clone()
+        .select('b.id', 'b.code', 'b.status', 'b.total_amount', 'b.created_at')
+        .orderBy(column, direction)
+        .orderBy('b.id', direction)
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+      return { rows, total };
+    },
+
+    async listAdminBookings(
+      conn,
+      {
+        cinemaScope = null,
+        cinemaId = null,
+        showtimeId = null,
+        status = null,
+        code = null,
+        from = null,
+        to = null,
+        page = 1,
+        pageSize = 20,
+        sort = 'createdAt:desc',
+      },
+    ) {
+      const { column, direction } = parseSortSpec(sort, ADMIN_BOOKING_SORT_COLUMNS);
+      const baseQuery = conn('bookings as b')
+        .join('showtimes as st', 'st.id', 'b.showtime_id')
+        .join('rooms as r', 'r.id', 'st.room_id');
+
+      if (cinemaScope !== null) {
+        baseQuery.where('r.cinema_id', cinemaScope);
+      }
+      if (cinemaId) {
+        baseQuery.andWhere('r.cinema_id', cinemaId);
+      }
+      if (showtimeId) {
+        baseQuery.andWhere('b.showtime_id', showtimeId);
+      }
+      if (status) {
+        baseQuery.andWhere('b.status', status);
+      }
+      if (code) {
+        baseQuery.andWhere('b.code', code);
+      }
+      if (from) {
+        baseQuery.andWhere('st.starts_at', '>=', from);
+      }
+      if (to) {
+        baseQuery.andWhere('st.starts_at', '<=', to);
+      }
+
+      const countRow = await baseQuery.clone().count({ total: 'b.id' }).first();
+      const total = Number.parseInt(countRow?.total ?? '0', 10);
+
+      const rows = await baseQuery
+        .clone()
+        .select(
+          'b.id',
+          'b.code',
+          'b.status',
+          'b.total_amount',
+          'b.refund_amount',
+          'b.contact_name',
+          'b.contact_email',
+          'b.contact_phone',
+          'b.showtime_id',
+          'r.cinema_id',
+          'b.created_at',
+          'b.cancelled_at',
+        )
+        .orderBy(column, direction)
+        .orderBy('b.id', direction)
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+      return { rows, total };
     },
 
     findBookingSeats(conn, bookingId) {
@@ -333,12 +478,43 @@ export function createBookingRepository() {
       return trx('seat_holds').where({ bookingId }).del();
     },
 
+    lockTicketsForBookingForUpdate(trx, bookingId) {
+      return trx('tickets')
+        .select(
+          'id',
+          'booking_id',
+          'showtime_id',
+          'seat_id',
+          'ticket_code',
+          'seat_label',
+          'status',
+          'checked_in_at',
+        )
+        .where({ bookingId })
+        .orderBy('id', 'asc')
+        .forUpdate();
+    },
+
+    cancelTicketsByBookingId(trx, bookingId) {
+      return trx('tickets').where({ bookingId, status: 'valid' }).update({
+        status: 'cancelled',
+        updatedAt: trx.fn.now(),
+      });
+    },
+
     async findPendingRefundPayments(conn) {
       const result = await conn.raw(
         `SELECT
            bp.booking_id AS "bookingId",
            bp.payment_id AS "paymentId",
-           bp.amount,
+           CASE
+             WHEN b.status = 'cancelled'
+               AND b.confirmed_payment_id IS NOT NULL
+               AND bp.payment_id = b.confirmed_payment_id
+               AND b.refund_due_amount > 0
+             THEN b.refund_due_amount
+             ELSE bp.amount
+           END AS "amount",
            b.status AS "bookingStatus"
          FROM booking_payments bp
          JOIN bookings b ON b.id = bp.booking_id
@@ -347,6 +523,12 @@ export function createBookingRepository() {
            AND (
              (b.confirmed_at IS NULL AND b.status <> 'confirmed')
              OR (b.confirmed_payment_id IS NOT NULL AND bp.payment_id <> b.confirmed_payment_id)
+             OR (
+               b.status = 'cancelled'
+               AND b.confirmed_payment_id IS NOT NULL
+               AND bp.payment_id = b.confirmed_payment_id
+               AND b.refund_due_amount > b.refund_amount
+             )
            )
          ORDER BY bp.booking_id ASC, bp.payment_id ASC`,
       );

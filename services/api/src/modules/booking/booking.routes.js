@@ -1,13 +1,19 @@
 import { Router } from 'express';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
-import { allowGuestOrCustomer } from '../../middlewares/authorize.js';
+import { allowGuestOrCustomer, authorize } from '../../middlewares/authorize.js';
+import { scopeToCinema } from '../../middlewares/scope-to-cinema.js';
 import { validate } from '../../middlewares/validate.js';
 import { AppError } from '../../utils/app-error.js';
 import { defaultResolveActor } from './seat-status.routes.js';
 import {
+  cancelBookingParamsSchema,
   createBookingSchema,
   createPaymentSchema,
   getBookingSchema,
+  guestCancelSchema,
+  guestLookupSchema,
+  listAdminBookingsQuerySchema,
+  listMyBookingsQuerySchema,
   simulatePaymentSchema,
 } from './booking.schema.js';
 
@@ -15,6 +21,11 @@ export const DEFAULT_BOOKING_RATE_LIMITS = Object.freeze({
   windowMs: 60_000,
   actorMax: 10,
   ipMax: 30,
+});
+
+export const DEFAULT_GUEST_LOOKUP_RATE_LIMIT = Object.freeze({
+  windowMs: 60_000,
+  limit: 5,
 });
 
 const passthroughMiddleware = (_req, _res, next) => next();
@@ -34,6 +45,7 @@ function resolveBookingActor(req, resolveActor) {
 function createRateLimitHandler(windowMs, message) {
   const retryAfterSeconds = String(Math.max(1, Math.ceil(windowMs / 1000)));
   return (req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.set('Retry-After', retryAfterSeconds);
     res.status(429).json({
       error: {
@@ -44,6 +56,22 @@ function createRateLimitHandler(windowMs, message) {
       },
     });
   };
+}
+
+function buildGuestLookupRateLimiter(options = {}) {
+  const windowMs = options.windowMs ?? DEFAULT_GUEST_LOOKUP_RATE_LIMIT.windowMs;
+  const limit = options.limit ?? DEFAULT_GUEST_LOOKUP_RATE_LIMIT.limit;
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip)}`,
+    handler: createRateLimitHandler(
+      windowMs,
+      'Bạn tra cứu hoặc hủy vé quá nhanh. Vui lòng thử lại sau 1 phút.',
+    ),
+  });
 }
 
 function buildRateLimiters(resolveActor, options = {}, message) {
@@ -78,17 +106,27 @@ function buildRateLimiters(resolveActor, options = {}, message) {
 }
 
 /**
- * Tạo router cho các endpoint đặt chỗ & thanh toán (tiền tố `/api/v1` do app gắn):
+ * Tạo router cho các endpoint đặt chỗ, thanh toán, tra cứu & hủy vé (tiền tố `/api/v1` do app gắn):
  * - `POST /bookings`
+ * - `GET /bookings`
  * - `GET /bookings/:id`
+ * - `POST /bookings/:id/cancel`
  * - `POST /bookings/:id/payments`
  * - `POST /bookings/:id/payments/:paymentId/simulate`
+ * - `POST /guest/bookings/lookup`
+ * - `POST /guest/bookings/cancel`
+ * - `GET /me/bookings`
+ * - `GET /me/bookings/:id`
+ * - `POST /me/bookings/:id/cancel`
  */
 export function createBookingRouter({
   bookingService,
   resolveActor = defaultResolveActor,
   optionalAuthenticate = passthroughMiddleware,
+  authenticate = (_req, _res, next) =>
+    next(new AppError('INTERNAL_ERROR', 500, 'Chưa cấu hình xác thực cho đặt chỗ.')),
   rateLimit: rateLimitOptions = {},
+  lookupRateLimit: lookupRateLimitOptions = {},
 }) {
   const router = Router();
   const createBookingRateLimiters = buildRateLimiters(
@@ -101,6 +139,7 @@ export function createBookingRouter({
     rateLimitOptions.createPayment ?? rateLimitOptions,
     'Bạn thao tác thanh toán quá nhanh. Vui lòng thử lại sau.',
   );
+  const guestLookupLimiter = buildGuestLookupRateLimiter(lookupRateLimitOptions);
 
   router.post(
     '/bookings',
@@ -191,6 +230,144 @@ export function createBookingRouter({
 
       res.set('Cache-Control', 'no-store');
       res.status(202).json({ data });
+    },
+  );
+
+  router.post(
+    '/guest/bookings/lookup',
+    guestLookupLimiter,
+    validate(guestLookupSchema),
+    async (_req, res) => {
+      const { code, email } = res.locals.validated.body;
+      const booking = await bookingService.lookupGuestBooking({ code, email });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ data: booking });
+    },
+  );
+
+  router.post(
+    '/guest/bookings/cancel',
+    guestLookupLimiter,
+    validate(guestCancelSchema),
+    async (req, res) => {
+      const { code, email } = res.locals.validated.body;
+      const booking = await bookingService.cancelBooking({
+        code,
+        email,
+        requestId: req.id,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ data: booking });
+    },
+  );
+
+  router.get(
+    '/me/bookings',
+    authenticate,
+    authorize('customer'),
+    validate(listMyBookingsQuerySchema),
+    async (req, res) => {
+      const { page, pageSize, sort } = res.locals.validated.query;
+      const result = await bookingService.listMyBookings({
+        userId: req.user.id,
+        page,
+        pageSize,
+        sort,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json(result);
+    },
+  );
+
+  router.get(
+    '/me/bookings/:id',
+    authenticate,
+    authorize('customer'),
+    validate(getBookingSchema),
+    async (req, res) => {
+      const { id } = res.locals.validated.params;
+      const booking = await bookingService.getMyBookingById({
+        bookingId: id,
+        userId: req.user.id,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ data: booking });
+    },
+  );
+
+  router.post(
+    '/me/bookings/:id/cancel',
+    authenticate,
+    authorize('customer'),
+    validate(cancelBookingParamsSchema),
+    async (req, res) => {
+      const { id } = res.locals.validated.params;
+      const booking = await bookingService.cancelBooking({
+        bookingId: id,
+        actor: {
+          type: 'user',
+          userId: req.user.id,
+          role: req.user.role,
+          cinemaId: req.user.cinemaId ?? null,
+        },
+        requestId: req.id,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ data: booking });
+    },
+  );
+
+  router.get(
+    '/bookings',
+    authenticate,
+    authorize('manager', 'admin'),
+    scopeToCinema,
+    validate(listAdminBookingsQuerySchema),
+    async (req, res) => {
+      const filters = res.locals.validated.query;
+      const result = await bookingService.listAdminBookings({
+        actor: {
+          type: 'user',
+          userId: req.user.id,
+          role: req.user.role,
+          cinemaId: req.user.cinemaId ?? null,
+        },
+        cinemaScope: req.cinemaScope,
+        filters,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json(result);
+    },
+  );
+
+  router.post(
+    '/bookings/:id/cancel',
+    authenticate,
+    authorize('manager', 'admin'),
+    scopeToCinema,
+    validate(cancelBookingParamsSchema),
+    async (req, res) => {
+      const { id } = res.locals.validated.params;
+      const booking = await bookingService.cancelBooking({
+        bookingId: id,
+        actor: {
+          type: 'user',
+          userId: req.user.id,
+          role: req.user.role,
+          cinemaId: req.user.cinemaId ?? null,
+        },
+        cinemaScope: req.cinemaScope,
+        requestId: req.id,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ data: booking });
     },
   );
 
