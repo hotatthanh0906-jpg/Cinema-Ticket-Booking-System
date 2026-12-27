@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, Outlet, RouterProvider, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { BookingProvider, useBooking } from './booking-provider.jsx';
 import { CheckoutPage } from './checkout-page.jsx';
@@ -50,6 +50,18 @@ function HoldSeeder({ shouldHold, children }) {
   );
 }
 
+function SeatsPageStub({ selectedSeats }) {
+  const navigate = useNavigate();
+  return (
+    <div>
+      <h1>Trang chọn ghế</h1>
+      <button type="button" onClick={() => navigate('/checkout', { state: { selectedSeats } })}>
+        Quay lại checkout
+      </button>
+    </div>
+  );
+}
+
 async function renderCheckout({
   initialPath = '/checkout',
   selectedSeats = [SEAT_1, SEAT_2],
@@ -75,7 +87,7 @@ async function renderCheckout({
   const router = createMemoryRouter(
     [
       {
-        path: '/checkout',
+        path: '/',
         element: (
           <BookingProvider
             bookingApi={bookingApiStub}
@@ -83,18 +95,24 @@ async function renderCheckout({
             now={() => nowMs}
           >
             <HoldSeeder shouldHold={withActiveHold}>
-              <CheckoutPage fetchCombos={fetchCombos} createBooking={createBooking} />
+              <Outlet />
             </HoldSeeder>
           </BookingProvider>
         ),
-      },
-      {
-        path: '/payment/:bookingId',
-        element: <h1>Trang thanh toán</h1>,
-      },
-      {
-        path: '/showtimes/:showtimeId/seats',
-        element: <h1>Trang chọn ghế</h1>,
+        children: [
+          {
+            path: '/checkout',
+            element: <CheckoutPage fetchCombos={fetchCombos} createBooking={createBooking} />,
+          },
+          {
+            path: '/payment/:bookingId',
+            element: <h1>Trang thanh toán</h1>,
+          },
+          {
+            path: '/showtimes/:showtimeId/seats',
+            element: <SeatsPageStub selectedSeats={selectedSeats} />,
+          },
+        ],
       },
     ],
     {
@@ -252,5 +270,88 @@ describe('CheckoutPage (5.5b)', () => {
     expect(realCreateBooking).not.toHaveBeenCalled();
     expect(router.state.location.pathname).toMatch(/^\/payment\//);
     expect(router.state.location.search).toBe('?mock=1');
+  });
+
+  it('chặn submit và cho phép tải lại khi tải lại combo thất bại lúc đã có combo đã chọn', async () => {
+    const user = userEvent.setup();
+    const fetchCombos = vi
+      .fn()
+      .mockResolvedValueOnce(COMBOS)
+      .mockRejectedValueOnce(new Error('Lỗi mạng khi tải combo'))
+      .mockResolvedValueOnce(COMBOS);
+    const createBooking = vi.fn().mockResolvedValue({ id: BOOKING_ID });
+
+    await renderCheckout({ fetchCombos, createBooking });
+    await screen.findByText('Combo 1 người');
+    await user.click(screen.getByRole('button', { name: 'Tăng Combo 1 người' }));
+    expect(screen.getByLabelText('Số lượng Combo 1 người')).toHaveTextContent('1');
+
+    // Quay lại chọn ghế rồi vào lại checkout (state.combos vẫn giữ Combo 1 người = 1)
+    await user.click(screen.getByRole('button', { name: 'Quay lại chọn ghế' }));
+    await screen.findByRole('heading', { name: 'Trang chọn ghế' });
+    await user.click(screen.getByRole('button', { name: 'Quay lại checkout' }));
+
+    await screen.findByText(/Lỗi mạng khi tải combo/);
+    await fillValidContact(user);
+
+    const submitBtn = screen.getByRole('button', { name: 'Đặt chỗ và thanh toán' });
+    expect(submitBtn).toBeDisabled();
+    expect(createBooking).not.toHaveBeenCalled();
+
+    const reloadBtn = screen.getByRole('button', { name: 'Tải lại danh sách combo' });
+    await user.click(reloadBtn);
+
+    await screen.findByText('Combo 1 người');
+    expect(submitBtn).toBeEnabled();
+    await user.click(submitBtn);
+
+    await screen.findByRole('heading', { name: 'Trang thanh toán' });
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    expect(createBooking).toHaveBeenCalledWith({
+      holdId: HOLD_ID,
+      contact: {
+        fullName: 'Nguyễn Văn An',
+        email: 'an@example.com',
+        phone: '+84901234567',
+      },
+      combos: [{ comboId: COMBOS[0].id, quantity: 1 }],
+    });
+  });
+
+  it('chặn submit khi đang tải lại danh sách combo lúc đã có combo đã chọn', async () => {
+    const user = userEvent.setup();
+    let resolveSecondFetch;
+    const fetchCombos = vi
+      .fn()
+      .mockResolvedValueOnce(COMBOS)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondFetch = resolve;
+          }),
+      );
+    const createBooking = vi.fn().mockResolvedValue({ id: BOOKING_ID });
+
+    await renderCheckout({ fetchCombos, createBooking });
+    await screen.findByText('Combo 1 người');
+    await user.click(screen.getByRole('button', { name: 'Tăng Combo 1 người' }));
+
+    await user.click(screen.getByRole('button', { name: 'Quay lại chọn ghế' }));
+    await screen.findByRole('heading', { name: 'Trang chọn ghế' });
+    await user.click(screen.getByRole('button', { name: 'Quay lại checkout' }));
+
+    await screen.findByText(/Đang tải danh sách combo/);
+    await fillValidContact(user);
+
+    const submitBtn = screen.getByRole('button', { name: 'Đặt chỗ và thanh toán' });
+    expect(submitBtn).toBeDisabled();
+    expect(createBooking).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSecondFetch(COMBOS);
+    });
+
+    await screen.findByText('Combo 1 người');
+    expect(submitBtn).toBeEnabled();
   });
 });

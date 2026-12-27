@@ -39,6 +39,7 @@ export function CheckoutPage({
   const [combos, setCombos] = useState([]);
   const [combosLoading, setCombosLoading] = useState(false);
   const [combosError, setCombosError] = useState(null);
+  const [combosReloadKey, setCombosReloadKey] = useState(0);
   const [submitError, setSubmitError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -93,12 +94,16 @@ export function CheckoutPage({
       cancelled = true;
       controller.abort();
     };
-  }, [isActive, activeFetchCombos]);
+  }, [isActive, activeFetchCombos, combosReloadKey]);
+
+  const selectedComboEntries = useMemo(
+    () => Object.entries(state.combos).filter(([, quantity]) => quantity > 0),
+    [state.combos],
+  );
 
   const selectedComboItems = useMemo(() => {
     const comboById = new Map(combos.map((item) => [item.id, item]));
-    return Object.entries(state.combos)
-      .filter(([, quantity]) => quantity > 0)
+    return selectedComboEntries
       .map(([comboId, quantity]) => {
         const combo = comboById.get(comboId);
         if (!combo) return null;
@@ -110,7 +115,18 @@ export function CheckoutPage({
         };
       })
       .filter(Boolean);
-  }, [combos, state.combos]);
+  }, [combos, selectedComboEntries]);
+
+  const hasSelectedCombos = selectedComboEntries.length > 0;
+  const hasUnresolvedCombos =
+    hasSelectedCombos &&
+    (combosLoading ||
+      Boolean(combosError) ||
+      selectedComboItems.length !== selectedComboEntries.length);
+
+  const handleReloadCombos = () => {
+    setCombosReloadKey((prev) => prev + 1);
+  };
 
   const totals = useMemo(() => {
     if (selectedSeats.length > 0) {
@@ -145,14 +161,24 @@ export function CheckoutPage({
       return;
     }
 
+    if (hasUnresolvedCombos) {
+      setSubmitError(
+        combosLoading
+          ? 'Đang đối soát combo đã chọn. Vui lòng đợi tải xong danh sách combo.'
+          : 'Không thể đối soát combo đã chọn. Vui lòng tải lại danh sách combo trước khi đặt chỗ.',
+      );
+      return;
+    }
+
     submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
     updateContact(values);
 
-    const comboPayload = Object.entries(state.combos)
-      .filter(([, quantity]) => quantity > 0)
-      .map(([comboId, quantity]) => ({ comboId, quantity }));
+    const comboPayload = selectedComboItems.map(({ comboId, quantity }) => ({
+      comboId,
+      quantity,
+    }));
 
     try {
       const booking = await activeCreateBooking({
@@ -256,9 +282,23 @@ export function CheckoutPage({
             </p>
           ) : null}
           {combosError ? (
-            <p role="status" className="text-sm text-destructive">
-              {combosError}
-            </p>
+            <div role="status" className="space-y-2 text-sm text-destructive">
+              <p>{combosError}</p>
+              <Button type="button" variant="outline" size="sm" onClick={handleReloadCombos}>
+                Tải lại danh sách combo
+              </Button>
+            </div>
+          ) : null}
+          {!combosLoading && !combosError && hasUnresolvedCombos ? (
+            <div role="alert" className="space-y-2 text-sm text-destructive">
+              <p>
+                Có combo đã chọn chưa thể đối soát với danh sách hiện tại. Vui lòng tải lại danh
+                sách combo trước khi đặt chỗ.
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={handleReloadCombos}>
+                Tải lại danh sách combo
+              </Button>
+            </div>
           ) : null}
           {!combosLoading && combos.length === 0 && !combosError ? (
             <p className="text-sm text-muted-foreground">Hiện chưa có combo nào.</p>
@@ -401,7 +441,7 @@ export function CheckoutPage({
             >
               Quay lại chọn ghế
             </Button>
-            <Button type="submit" disabled={isSubmitting} className="flex-1">
+            <Button type="submit" disabled={isSubmitting || hasUnresolvedCombos} className="flex-1">
               {isSubmitting ? 'Đang đặt chỗ…' : 'Đặt chỗ và thanh toán'}
             </Button>
           </div>
