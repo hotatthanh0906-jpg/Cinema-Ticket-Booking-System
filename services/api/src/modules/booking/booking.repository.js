@@ -163,11 +163,69 @@ export function createBookingRepository() {
         .first();
     },
 
+    findOpenPaymentByBookingId(trx, bookingId) {
+      return trx('booking_payments')
+        .select('id', 'booking_id', 'payment_id', 'amount', 'status', 'created_at', 'updated_at')
+        .where({ bookingId })
+        .whereIn('status', ['initiating', 'pending'])
+        .forUpdate()
+        .first();
+    },
+
+    findBookingPaymentByRowIdForUpdate(trx, id) {
+      return trx('booking_payments').select('*').where({ id }).forUpdate().first();
+    },
+
     findBookingPaymentById(conn, bookingId, paymentId) {
+      if (!paymentId) {
+        return Promise.resolve(undefined);
+      }
       return conn('booking_payments')
         .select('id', 'booking_id', 'payment_id', 'amount', 'status')
         .where({ bookingId, paymentId })
         .first();
+    },
+
+    async insertInitiatingPayment(trx, { bookingId, amount, createdAt = null }) {
+      const [row] = await trx('booking_payments')
+        .insert({
+          bookingId,
+          paymentId: null,
+          amount,
+          status: 'initiating',
+          ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
+        })
+        .returning('*');
+      return row;
+    },
+
+    finalizeInitiatingPayment(trx, id, paymentId, status = 'pending') {
+      return trx('booking_payments').where({ id, status: 'initiating' }).update({
+        paymentId,
+        status,
+        updatedAt: trx.fn.now(),
+      });
+    },
+
+    markInitiatingPaymentFailed(conn, id, paymentId = null) {
+      const patch = {
+        status: 'failed',
+        updatedAt: conn.fn.now(),
+      };
+      if (paymentId !== null && paymentId !== undefined) {
+        patch.paymentId = paymentId;
+      }
+      return conn('booking_payments').where({ id, status: 'initiating' }).update(patch);
+    },
+
+    attachPaymentIdToFailedAttempt(trx, id, paymentId) {
+      return trx('booking_payments')
+        .where({ id, status: 'failed' })
+        .whereNull('payment_id')
+        .update({
+          paymentId,
+          updatedAt: trx.fn.now(),
+        });
     },
 
     async insertBookingPayment(conn, { bookingId, paymentId, amount, status = 'pending' }) {
@@ -238,6 +296,9 @@ export function createBookingRepository() {
     },
 
     findPaymentByPaymentIdForUpdate(trx, paymentId) {
+      if (!paymentId) {
+        return Promise.resolve(undefined);
+      }
       return trx('booking_payments').select('*').where({ paymentId }).forUpdate().first();
     },
 
@@ -282,6 +343,7 @@ export function createBookingRepository() {
          FROM booking_payments bp
          JOIN bookings b ON b.id = bp.booking_id
          WHERE bp.status = 'succeeded'
+           AND bp.payment_id IS NOT NULL
            AND (
              (b.confirmed_at IS NULL AND b.status <> 'confirmed')
              OR (b.confirmed_payment_id IS NOT NULL AND bp.payment_id <> b.confirmed_payment_id)

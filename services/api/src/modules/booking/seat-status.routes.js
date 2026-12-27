@@ -32,20 +32,31 @@ export function defaultResolveActor(req) {
   };
 }
 
+const passthroughMiddleware = (_req, _res, next) => next();
+
 /**
  * Tạo router cho endpoint `GET /showtimes/:id/seats` (tiền tố `/api/v1` do app gắn).
  */
-export function createSeatStatusRouter({ seatStatusService, resolveActor = defaultResolveActor }) {
+export function createSeatStatusRouter({
+  seatStatusService,
+  resolveActor = defaultResolveActor,
+  optionalAuthenticate = passthroughMiddleware,
+}) {
   const router = Router();
 
-  router.get('/showtimes/:id/seats', validate(seatStatusParamsSchema), async (req, res) => {
-    const { id } = res.locals.validated.params;
-    const actor = resolveActor(req);
-    const result = await seatStatusService.getSeatStatus({ showtimeId: id, actor });
+  router.get(
+    '/showtimes/:id/seats',
+    optionalAuthenticate,
+    validate(seatStatusParamsSchema),
+    async (req, res) => {
+      const { id } = res.locals.validated.params;
+      const actor = resolveActor(req);
+      const result = await seatStatusService.getSeatStatus({ showtimeId: id, actor });
 
-    res.set('Cache-Control', 'no-store');
-    res.status(200).json(result);
-  });
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json(result);
+    },
+  );
 
   return router;
 }

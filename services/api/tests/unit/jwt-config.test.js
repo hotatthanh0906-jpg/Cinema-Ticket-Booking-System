@@ -47,4 +47,33 @@ describe('loadJwtConfig', () => {
       new Error(`Cấu hình JWT không hợp lệ: ${field}`),
     );
   });
+
+  it('cho phép giá trị mặc định dev khi NODE_ENV là development hoặc chưa đặt', () => {
+    const devDefault = 'dev-only-jwt-secret-must-be-at-least-32-bytes';
+
+    expect(() =>
+      loadJwtConfig({ ...TEST_ENV, NODE_ENV: 'development', JWT_SECRET: devDefault }),
+    ).not.toThrow();
+    expect(() => loadJwtConfig({ ...TEST_ENV, JWT_SECRET: devDefault })).not.toThrow();
+  });
+
+  it('từ chối khi NODE_ENV=production và thiếu JWT_SECRET', () => {
+    expect(() =>
+      loadJwtConfig({ ...TEST_ENV, NODE_ENV: 'production', JWT_SECRET: undefined }),
+    ).toThrow('Cấu hình JWT không hợp lệ: JWT_SECRET');
+  });
+
+  it('từ chối giá trị mặc định dev khi NODE_ENV=production và không in giá trị khóa', () => {
+    const devDefault = 'dev-only-jwt-secret-must-be-at-least-32-bytes';
+    let caught;
+    try {
+      loadJwtConfig({ ...TEST_ENV, NODE_ENV: 'production', JWT_SECRET: devDefault });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught.message).toBe('Cấu hình JWT không hợp lệ: JWT_SECRET');
+    expect(caught.message).not.toContain(devDefault);
+  });
 });
