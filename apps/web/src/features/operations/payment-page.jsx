@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { QrTicket } from './QrTicket.jsx';
 import { paymentApi } from './payment-api.js';
 
 const POLL_INTERVAL_MS = 2000;
+const DEFAULT_MAX_POLL_ATTEMPTS = 20;
 
 function formatRemainingTime(expiresAt) {
   if (!expiresAt) return null;
@@ -18,14 +19,62 @@ function formatRemainingTime(expiresAt) {
   return `${minutes}:${seconds}`;
 }
 
-export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_MS }) {
+function getSafeErrorMessage(error, fallback) {
+  if (error?.status === 502 || (typeof error?.status === 'number' && error.status >= 500)) {
+    return fallback;
+  }
+  if (typeof error?.message === 'string' && error.message.trim() !== '') {
+    return error.message.trim();
+  }
+  return fallback;
+}
+
+export function PaymentPage({
+  api = paymentApi,
+  pollIntervalMs = POLL_INTERVAL_MS,
+  maxPollAttempts = DEFAULT_MAX_POLL_ATTEMPTS,
+}) {
   const { bookingId = '' } = useParams();
   const queryClient = useQueryClient();
 
   const [paymentId, setPaymentId] = useState(null);
+  const [failedPaymentId, setFailedPaymentId] = useState(null);
   const [isPollingConfirm, setIsPollingConfirm] = useState(false);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [expiredOverride, setExpiredOverride] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [remainingText, setRemainingText] = useState(null);
+
+  const mountedRef = useRef(true);
+  const submittingRef = useRef(false);
+  const pollAttemptsRef = useRef(0);
+  const controllersRef = useRef(new Set());
+
+  const createController = useCallback(() => {
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    return controller;
+  }, []);
+
+  const releaseController = useCallback((controller) => {
+    controllersRef.current.delete(controller);
+  }, []);
+
+  const abortAllRequests = useCallback(() => {
+    for (const controller of controllersRef.current) {
+      controller.abort();
+    }
+    controllersRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortAllRequests();
+    };
+  }, [abortAllRequests]);
 
   const bookingQuery = useQuery({
     queryKey: ['booking', bookingId],
@@ -33,33 +82,60 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
     queryFn: ({ signal }) => api.getBookingDetail(bookingId, { signal }),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (isPollingConfirm && status === 'pending_payment') {
-        return pollIntervalMs;
+      if (!isPollingConfirm || expiredOverride || status !== 'pending_payment') {
+        return false;
       }
-      return false;
+      if (pollAttemptsRef.current >= maxPollAttempts) {
+        return false;
+      }
+      return pollIntervalMs;
     },
   });
 
   const booking = bookingQuery.data;
+  const effectiveStatus = expiredOverride ? 'expired' : booking?.status;
 
   useEffect(() => {
+    abortAllRequests();
+    submittingRef.current = false;
+    pollAttemptsRef.current = 0;
     setPaymentId(null);
+    setFailedPaymentId(null);
     setIsPollingConfirm(false);
+    setPollTimedOut(false);
+    setSubmittedSuccess(false);
+    setExpiredOverride(false);
     setFeedback(null);
-  }, [bookingId]);
+  }, [bookingId, abortAllRequests]);
 
   useEffect(() => {
     if (
-      booking?.status === 'confirmed' ||
-      booking?.status === 'expired' ||
-      booking?.status === 'cancelled'
+      effectiveStatus === 'confirmed' ||
+      effectiveStatus === 'expired' ||
+      effectiveStatus === 'cancelled'
     ) {
       setIsPollingConfirm(false);
+      setPollTimedOut(false);
     }
-  }, [booking?.status]);
+  }, [effectiveStatus]);
+
+  // Theo dõi số lần refetch trong lúc chờ xác nhận webhook.
+  useEffect(() => {
+    if (!isPollingConfirm || !bookingQuery.dataUpdatedAt) {
+      return;
+    }
+    if (effectiveStatus !== 'pending_payment') {
+      return;
+    }
+    pollAttemptsRef.current += 1;
+    if (pollAttemptsRef.current >= maxPollAttempts) {
+      setIsPollingConfirm(false);
+      setPollTimedOut(true);
+    }
+  }, [isPollingConfirm, bookingQuery.dataUpdatedAt, effectiveStatus, maxPollAttempts]);
 
   useEffect(() => {
-    if (booking?.status !== 'pending_payment' || !booking?.expiresAt) {
+    if (effectiveStatus !== 'pending_payment' || !booking?.expiresAt) {
       setRemainingText(null);
       return () => {};
     }
@@ -68,21 +144,42 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
       setRemainingText(formatRemainingTime(booking.expiresAt));
     }, 1000);
     return () => clearInterval(timer);
-  }, [booking?.status, booking?.expiresAt]);
+  }, [effectiveStatus, booking?.expiresAt]);
 
   const simulateMutation = useMutation({
-    mutationFn: async (outcome) => {
+    mutationFn: async ({ outcome, signal }) => {
       let currentPaymentId = paymentId;
       if (!currentPaymentId) {
-        const created = await api.createBookingPayment(bookingId);
-        currentPaymentId = created.paymentId;
-        setPaymentId(currentPaymentId);
+        const created = await api.createBookingPayment(bookingId, { signal });
+        currentPaymentId = created?.paymentId ?? null;
+        if (failedPaymentId && currentPaymentId === failedPaymentId) {
+          return { outcome, paymentId: currentPaymentId, staleFailedPayment: true };
+        }
+        if (mountedRef.current && !signal.aborted) {
+          setPaymentId(currentPaymentId);
+        }
       }
-      await api.simulateBookingPayment(bookingId, currentPaymentId, outcome);
-      return { outcome, paymentId: currentPaymentId };
+      await api.simulateBookingPayment(bookingId, currentPaymentId, outcome, { signal });
+      return { outcome, paymentId: currentPaymentId, staleFailedPayment: false };
     },
-    onSuccess: ({ outcome }) => {
+    onSuccess: ({ outcome, paymentId: resolvedPaymentId, staleFailedPayment }, { signal }) => {
+      if (!mountedRef.current || signal.aborted) {
+        return;
+      }
+      if (staleFailedPayment) {
+        setIsPollingConfirm(false);
+        setPaymentId(null);
+        setFeedback({
+          type: 'warning',
+          message:
+            'Giao dịch trước đang cập nhật trạng thái. Vui lòng chờ một lát rồi bấm thử lại.',
+        });
+        return;
+      }
       if (outcome === 'success') {
+        pollAttemptsRef.current = 0;
+        setPollTimedOut(false);
+        setSubmittedSuccess(true);
         setFeedback({
           type: 'info',
           message:
@@ -93,20 +190,86 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
       } else {
         setIsPollingConfirm(false);
         setPaymentId(null);
+        setFailedPaymentId(resolvedPaymentId);
         setFeedback({
           type: 'error',
           message: 'Thanh toán giả lập thất bại. Bạn có thể thử thanh toán lại trước khi hết hạn.',
         });
       }
     },
-    onError: (err) => {
+    onError: (err, { signal }) => {
+      if (!mountedRef.current || signal.aborted) {
+        return;
+      }
       setIsPollingConfirm(false);
+
+      if (err?.status === 409 && err?.code === 'HOLD_EXPIRED') {
+        setPaymentId(null);
+        setExpiredOverride(true);
+        setFeedback({
+          type: 'error',
+          message: 'Đặt chỗ đã hết hạn thanh toán. Vui lòng chọn lại ghế.',
+        });
+        return;
+      }
+
+      if (err?.status === 409 && err?.code === 'INVALID_STATE') {
+        const message = getSafeErrorMessage(
+          err,
+          'Giao dịch thanh toán đang được khởi tạo. Vui lòng thử lại sau.',
+        );
+        if (message.toLowerCase().includes('đang được khởi tạo')) {
+          setFeedback({ type: 'warning', message });
+        } else {
+          setFeedback({ type: 'error', message });
+          void bookingQuery.refetch();
+        }
+        return;
+      }
+
+      if (err?.status === 429) {
+        setFeedback({
+          type: 'error',
+          message: 'Bạn thao tác quá nhanh. Vui lòng chờ một lát rồi thử lại.',
+        });
+        return;
+      }
+
       setFeedback({
         type: 'error',
-        message: err?.message || 'Không thể xử lý yêu cầu thanh toán. Vui lòng thử lại.',
+        message: getSafeErrorMessage(
+          err,
+          'Không thể xử lý yêu cầu thanh toán. Vui lòng thử lại sau.',
+        ),
       });
     },
+    onSettled: (_data, _error, { signal, controller }) => {
+      releaseController(controller);
+      if (!signal.aborted) {
+        submittingRef.current = false;
+      }
+    },
   });
+
+  const handleSimulate = useCallback(
+    (outcome) => {
+      if (submittingRef.current || simulateMutation.isPending || isPollingConfirm) {
+        return;
+      }
+      submittingRef.current = true;
+      setFeedback(null);
+      const controller = createController();
+      simulateMutation.mutate({ outcome, signal: controller.signal, controller });
+    },
+    [createController, isPollingConfirm, simulateMutation],
+  );
+
+  const handleManualRecheck = useCallback(() => {
+    pollAttemptsRef.current = 0;
+    setPollTimedOut(false);
+    setIsPollingConfirm(true);
+    void bookingQuery.refetch();
+  }, [bookingQuery]);
 
   if (bookingQuery.isLoading) {
     return (
@@ -118,14 +281,16 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
     );
   }
 
-  if (bookingQuery.isError || !booking) {
+  if (bookingQuery.isError && !booking) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-10">
         <section className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-center">
           <h1 className="text-xl font-semibold text-foreground">Không tìm thấy đặt chỗ</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {bookingQuery.error?.message ||
-              'Đặt chỗ không tồn tại hoặc bạn không có quyền truy cập.'}
+            {getSafeErrorMessage(
+              bookingQuery.error,
+              'Đặt chỗ không tồn tại hoặc bạn không có quyền truy cập.',
+            )}
           </p>
           <Button asChild className="mt-4" variant="outline">
             <Link to="/movies">Quay lại danh sách phim</Link>
@@ -135,11 +300,22 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
     );
   }
 
+  if (!booking) {
+    return null;
+  }
+
   const seatsLabel =
     booking.seats
       ?.map((seat) => seat.label)
       .filter(Boolean)
       .join(', ') || '—';
+
+  const feedbackClassName =
+    feedback?.type === 'error'
+      ? 'rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive'
+      : feedback?.type === 'warning'
+        ? 'rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200'
+        : 'rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-300';
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
@@ -148,12 +324,35 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Mã đặt chỗ</p>
           <h1 className="font-mono text-2xl font-bold text-foreground">{booking.code}</h1>
         </div>
-        {booking.status === 'pending_payment' && remainingText && (
+        {effectiveStatus === 'pending_payment' && remainingText && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-sm font-medium text-amber-300">
-            Thời gian giữ chỗ còn: <span className="font-mono">{remainingText}</span>
+            {remainingText === '00:00' && isPollingConfirm ? (
+              <span>Đang chờ xác nhận giao dịch…</span>
+            ) : (
+              <>
+                Thời gian giữ chỗ còn: <span className="font-mono">{remainingText}</span>
+              </>
+            )}
           </div>
         )}
       </header>
+
+      {bookingQuery.isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <p>
+            {getSafeErrorMessage(
+              bookingQuery.error,
+              'Không thể cập nhật trạng thái đặt chỗ. Vui lòng thử lại sau.',
+            )}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={handleManualRecheck}>
+            Kiểm tra lại
+          </Button>
+        </div>
+      )}
 
       <section className="grid gap-4 rounded-xl border border-border bg-card p-5 md:grid-cols-2">
         <div className="space-y-2">
@@ -195,19 +394,21 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
       </section>
 
       {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={
-            feedback.type === 'error'
-              ? 'rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive'
-              : 'rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-300'
-          }
-        >
+        <div role={feedback.type === 'error' ? 'alert' : 'status'} className={feedbackClassName}>
           {feedback.message}
         </div>
       )}
 
-      {booking.status === 'pending_payment' && (
+      {pollTimedOut && effectiveStatus === 'pending_payment' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+          <p role="status">Đang xác nhận giao dịch, vui lòng kiểm tra lại sau ít phút.</p>
+          <Button type="button" variant="outline" size="sm" onClick={handleManualRecheck}>
+            Kiểm tra lại
+          </Button>
+        </div>
+      )}
+
+      {effectiveStatus === 'pending_payment' && (
         <section className="space-y-4 rounded-xl border border-border bg-card p-5">
           <div>
             <h2 className="text-lg font-semibold text-foreground">Cổng thanh toán giả lập</h2>
@@ -219,7 +420,7 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
             <Button
               type="button"
               disabled={simulateMutation.isPending || isPollingConfirm}
-              onClick={() => simulateMutation.mutate('success')}
+              onClick={() => handleSimulate('success')}
             >
               {isPollingConfirm
                 ? 'Đang chờ xác nhận vé…'
@@ -231,7 +432,7 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
               type="button"
               variant="destructive"
               disabled={simulateMutation.isPending || isPollingConfirm}
-              onClick={() => simulateMutation.mutate('failed')}
+              onClick={() => handleSimulate('failed')}
             >
               Mô phỏng thanh toán thất bại
             </Button>
@@ -239,7 +440,7 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
         </section>
       )}
 
-      {booking.status === 'confirmed' && (
+      {effectiveStatus === 'confirmed' && (
         <section className="space-y-4">
           <div
             role="status"
@@ -269,15 +470,17 @@ export function PaymentPage({ api = paymentApi, pollIntervalMs = POLL_INTERVAL_M
         </section>
       )}
 
-      {(booking.status === 'expired' || booking.status === 'cancelled') && (
+      {(effectiveStatus === 'expired' || effectiveStatus === 'cancelled') && (
         <section className="space-y-3 rounded-xl border border-border bg-card p-6 text-center">
           <h2 className="text-lg font-semibold text-foreground">
-            {booking.status === 'expired' ? 'Đặt chỗ đã hết hạn thanh toán' : 'Đặt chỗ đã bị hủy'}
+            {effectiveStatus === 'expired' ? 'Đặt chỗ đã hết hạn thanh toán' : 'Đặt chỗ đã bị hủy'}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {booking.status === 'expired'
-              ? 'Thời gian giữ ghế đã kết thúc. Vui lòng chọn lại suất chiếu khác.'
-              : 'Đặt chỗ này đã được hủy theo yêu cầu.'}
+            {submittedSuccess
+              ? 'Nếu tài khoản của bạn đã bị trừ tiền, giao dịch sẽ được hoàn tiền tự động.'
+              : effectiveStatus === 'expired'
+                ? 'Thời gian giữ ghế đã kết thúc. Vui lòng chọn lại suất chiếu khác.'
+                : 'Đặt chỗ này đã được hủy theo yêu cầu.'}
           </p>
           <Button asChild>
             <Link to="/movies">Chọn suất chiếu khác</Link>
