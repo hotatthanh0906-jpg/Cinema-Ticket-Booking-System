@@ -1,10 +1,17 @@
 import { z } from 'zod';
 import {
+  adminBookingsListResponseSchema,
   bookingErrorResponseSchema,
   bookingResponseSchema,
+  cancelBookingParamsSchema,
   createBookingBodySchema,
   createPaymentSchema,
   getBookingSchema,
+  guestBookingLookupResponseSchema,
+  guestLookupBodySchema,
+  listAdminBookingsQuerySchema,
+  listMyBookingsQuerySchema,
+  myBookingsListResponseSchema,
   paymentResponseSchema,
   simulatePaymentBodySchema,
   simulatePaymentSchema,
@@ -184,6 +191,213 @@ export function registerBookingOpenApi(registry) {
       ),
       422: errorResponse('VALIDATION_ERROR: Tham số hoặc outcome không hợp lệ.'),
       500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ hoặc dịch vụ thanh toán.'),
+    },
+  });
+
+  const noStoreHeader = {
+    'Cache-Control': {
+      description: 'Luôn đặt `no-store`.',
+      schema: { type: 'string', enum: ['no-store'] },
+    },
+  };
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/guest/bookings/lookup',
+    operationId: 'lookupGuestBooking',
+    tags: ['Booking'],
+    summary: 'Khách vãng lai tra cứu đặt chỗ bằng mã và email (thông tin bị che)',
+    security: [],
+    request: {
+      body: {
+        required: true,
+        content: jsonContent(guestLookupBodySchema),
+      },
+    },
+    responses: {
+      200: {
+        description: 'Thông tin đặt chỗ đã che email và số điện thoại.',
+        headers: noStoreHeader,
+        content: jsonContent(guestBookingLookupResponseSchema),
+      },
+      404: errorResponse('NOT_FOUND: Sai mã đặt chỗ hoặc sai email (thông báo giống hệt nhau).'),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ hoặc email không hợp lệ.'),
+      429: {
+        description: 'RATE_LIMITED: Vượt giới hạn 5 lần/phút/IP.',
+        headers: {
+          ...noStoreHeader,
+          'Retry-After': {
+            description: 'Số giây cần chờ trước khi thử lại.',
+            schema: { type: 'string' },
+          },
+        },
+        content: jsonContent(bookingErrorResponseSchema),
+      },
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/guest/bookings/cancel',
+    operationId: 'cancelGuestBooking',
+    tags: ['Booking'],
+    summary: 'Khách vãng lai hủy đặt chỗ bằng mã và email',
+    security: [],
+    request: {
+      body: {
+        required: true,
+        content: jsonContent(guestLookupBodySchema),
+      },
+    },
+    responses: {
+      200: {
+        description: 'Hủy đặt chỗ thành công (hoặc nhả ghế/chuyển expired nếu pending_payment).',
+        headers: noStoreHeader,
+        content: jsonContent(guestBookingLookupResponseSchema),
+      },
+      404: errorResponse('NOT_FOUND: Sai mã đặt chỗ hoặc sai email (thông báo giống hệt nhau).'),
+      409: errorResponse(
+        'CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.',
+      ),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ hoặc email không hợp lệ.'),
+      429: {
+        description: 'RATE_LIMITED: Vượt giới hạn 5 lần/phút/IP.',
+        headers: {
+          ...noStoreHeader,
+          'Retry-After': {
+            description: 'Số giây cần chờ trước khi thử lại.',
+            schema: { type: 'string' },
+          },
+        },
+        content: jsonContent(bookingErrorResponseSchema),
+      },
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/me/bookings',
+    operationId: 'listMyBookings',
+    tags: ['Booking'],
+    summary: 'Lịch sử đặt vé của customer đang đăng nhập',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: listMyBookingsQuerySchema.shape.query,
+    },
+    responses: {
+      200: {
+        description: 'Danh sách lịch sử đặt vé có phân trang.',
+        headers: noStoreHeader,
+        content: jsonContent(myBookingsListResponseSchema),
+      },
+      401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
+      403: errorResponse('FORBIDDEN: Chỉ dành cho customer.'),
+      422: errorResponse('VALIDATION_ERROR: Tham số truy vấn không hợp lệ.'),
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/me/bookings/{id}',
+    operationId: 'getMyBookingById',
+    tags: ['Booking'],
+    summary: 'Chi tiết đặt chỗ của customer đang đăng nhập',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: getBookingSchema.shape.params,
+    },
+    responses: {
+      200: {
+        description: 'Chi tiết đặt chỗ.',
+        headers: noStoreHeader,
+        content: jsonContent(bookingResponseSchema),
+      },
+      401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
+      403: errorResponse('FORBIDDEN: Chỉ dành cho customer.'),
+      404: errorResponse('NOT_FOUND: Không tìm thấy đặt chỗ hoặc không phải của bạn.'),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ không hợp lệ.'),
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/me/bookings/{id}/cancel',
+    operationId: 'cancelMyBooking',
+    tags: ['Booking'],
+    summary: 'Customer hủy đặt chỗ của chính mình theo chính sách',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: cancelBookingParamsSchema.shape.params,
+    },
+    responses: {
+      200: {
+        description: 'Hủy đặt chỗ thành công.',
+        headers: noStoreHeader,
+        content: jsonContent(bookingResponseSchema),
+      },
+      401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
+      403: errorResponse('FORBIDDEN: Chỉ dành cho customer.'),
+      404: errorResponse('NOT_FOUND: Không tìm thấy đặt chỗ hoặc không phải của bạn.'),
+      409: errorResponse(
+        'CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.',
+      ),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ không hợp lệ.'),
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/bookings',
+    operationId: 'listAdminBookings',
+    tags: ['Booking'],
+    summary: 'Danh sách đặt chỗ cho manager (rạp mình) và admin',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: listAdminBookingsQuerySchema.shape.query,
+    },
+    responses: {
+      200: {
+        description: 'Danh sách đặt chỗ có phân trang và bộ lọc.',
+        headers: noStoreHeader,
+        content: jsonContent(adminBookingsListResponseSchema),
+      },
+      401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
+      403: errorResponse('FORBIDDEN: Chỉ dành cho manager hoặc admin.'),
+      404: errorResponse('NOT_FOUND: Manager lọc cụm rạp ngoài phạm vi.'),
+      422: errorResponse('VALIDATION_ERROR: Tham số lọc hoặc phân trang không hợp lệ.'),
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/bookings/{id}/cancel',
+    operationId: 'cancelBookingByStaff',
+    tags: ['Booking'],
+    summary: 'Manager (rạp mình) hoặc admin hủy hộ khách theo chính sách',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: cancelBookingParamsSchema.shape.params,
+    },
+    responses: {
+      200: {
+        description: 'Hủy hộ khách thành công.',
+        headers: noStoreHeader,
+        content: jsonContent(bookingResponseSchema),
+      },
+      401: errorResponse('UNAUTHENTICATED: Chưa đăng nhập.'),
+      403: errorResponse('FORBIDDEN: Chỉ dành cho manager hoặc admin.'),
+      404: errorResponse('NOT_FOUND: Không tìm thấy hoặc ngoài phạm vi cụm rạp.'),
+      409: errorResponse(
+        'CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.',
+      ),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ không hợp lệ.'),
+      500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
     },
   });
 }

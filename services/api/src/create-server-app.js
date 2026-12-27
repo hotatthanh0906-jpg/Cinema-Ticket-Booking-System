@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { loadJwtConfig } from './config/jwt-config.js';
 import { notificationClient as defaultNotificationClient } from './integrations/notification-client.js';
 import { paymentClient as defaultPaymentClient } from './integrations/payment-client.js';
-import { createOptionalAuthenticate } from './middlewares/authenticate.js';
+import { createAuthenticate, createOptionalAuthenticate } from './middlewares/authenticate.js';
 import { createAuthorizationRepository } from './modules/auth/authorization.repository.js';
 import { createBookingService } from './modules/booking/booking.service.js';
 import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
@@ -27,6 +27,11 @@ export function createServerApp({
   ...appOptions
 }) {
   const authorizationRepository = createAuthorizationRepository(db);
+  const authenticate = createAuthenticate({
+    jwtConfig,
+    repository: authorizationRepository,
+    ...(now ? { now } : {}),
+  });
   const optionalAuthenticate = createOptionalAuthenticate({
     jwtConfig,
     repository: authorizationRepository,
@@ -57,6 +62,7 @@ export function createServerApp({
   const app = createApp({
     db,
     logger,
+    authenticate,
     optionalAuthenticate,
     seatStatusService,
     seatHoldService,
@@ -64,5 +70,12 @@ export function createServerApp({
     ...appOptions,
   });
 
-  return { app, bookingService, seatHoldService, seatStatusService, optionalAuthenticate };
+  return {
+    app,
+    bookingService,
+    seatHoldService,
+    seatStatusService,
+    authenticate,
+    optionalAuthenticate,
+  };
 }
