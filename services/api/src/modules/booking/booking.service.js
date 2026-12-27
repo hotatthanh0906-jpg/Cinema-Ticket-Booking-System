@@ -2,10 +2,13 @@ import { calculateTotals } from '@cinema/shared/totals';
 import { AppError } from '../../utils/app-error.js';
 import { generateBookingCode, generateTicketCode } from './booking-codes.js';
 import { createBookingRepository } from './booking.repository.js';
+import { maskEmail, maskPhone } from './masking.js';
 
 const UNIQUE_VIOLATION = '23505';
 const MAX_CODE_ATTEMPTS = 5;
 const DEFAULT_INITIATING_TIMEOUT_MS = 15_000;
+const CANCELLATION_DEADLINE_MS = 4 * 60 * 60 * 1000;
+const NOT_FOUND_MESSAGE = 'Không tìm thấy đặt chỗ.';
 
 function isValidCustomerOrGuestActor(actor) {
   if (!actor) {
@@ -71,6 +74,16 @@ function toBookingDto(header, seats, combos, tickets = []) {
       seatLabel: ticket.seatLabel,
       status: ticket.status,
     })),
+  };
+}
+
+function toGuestBookingDto(header, seats, combos, tickets = []) {
+  return {
+    ...toBookingDto(header, seats, combos, tickets),
+    contactEmail: maskEmail(header.contactEmail),
+    contactPhone: maskPhone(header.contactPhone),
+    refundAmount: Number(header.refundAmount ?? 0),
+    cancelledAt: header.cancelledAt ? toIsoString(header.cancelledAt) : null,
   };
 }
 
@@ -725,6 +738,13 @@ export function createBookingService({
       });
       return true;
     } catch (error) {
+      if (error?.status === 409 && error?.code === 'INVALID_STATE') {
+        logger?.warn?.(
+          { bookingId, paymentId, ...describeError(error) },
+          'Payment service returned 409 INVALID_STATE for refund; waiting for payment.refunded webhook',
+        );
+        return true;
+      }
       logger?.error(
         { bookingId, paymentId, ...describeError(error) },
         'Failed to refund payment via payment service',
@@ -848,8 +868,9 @@ export function createBookingService({
         };
       }
 
-      // Nhánh B: booking đã cancelled -> ghi succeeded, không tạo vé, hoàn tiền.
-      if (booking.status === 'cancelled') {
+      // Nhánh B: booking đã cancelled hoặc bị hủy khi pending_payment (cancelled_at IS NOT NULL)
+      // -> ghi succeeded, không tạo vé, hoàn tiền.
+      if (booking.status === 'cancelled' || booking.cancelledAt != null) {
         await repository.updatePaymentStatus(trx, paymentId, 'succeeded');
         return {
           status: 'booking_cancelled',
@@ -964,12 +985,13 @@ export function createBookingService({
   }
 
   /**
-   * Xử lý webhook `payment.refunded` (idempotent).
+   * Xử lý webhook `payment.refunded` (idempotent, hoàn 1 lần đủ 100%).
    * Không cộng `refund_amount` nếu booking đang `confirmed` (hoàn payment thừa).
-   * Gọi trùng không cộng hai lần.
+   * Gọi trùng không cộng hai lần. Sau commit, nếu booking `cancelled` và có cộng tiền hoàn
+   * thì gửi email `sendBookingCancellation`.
    */
-  async function markRefunded({ bookingId, paymentId, amount }) {
-    return db.transaction(async (trx) => {
+  async function markRefunded({ bookingId, paymentId, requestId }) {
+    const result = await db.transaction(async (trx) => {
       const booking = await repository.lockBookingForUpdate(trx, bookingId);
       if (!booking) {
         logger?.warn({ bookingId, paymentId }, 'Booking not found for refund confirmation');
@@ -995,17 +1017,335 @@ export function createBookingService({
         return { status: 'refunded', refundAdded: 0 };
       }
 
-      const refundToAdd =
-        amount !== undefined && amount !== null ? Number(amount) : Number(payment.amount);
       const currentRefund = Number(booking.refundAmount);
-      const nextRefund = Math.min(Number(booking.totalAmount), currentRefund + refundToAdd);
+      const nextRefund = Number(booking.totalAmount);
+      const refundAdded = Math.max(0, nextRefund - currentRefund);
 
       await repository.updateBookingStatus(trx, bookingId, {
         refundAmount: nextRefund,
       });
 
-      return { status: 'refunded', refundAdded: nextRefund - currentRefund };
+      const cancellationNotification =
+        booking.status === 'cancelled' && refundAdded > 0
+          ? {
+              to: booking.contactEmail,
+              booking: {
+                code: booking.code,
+                refundAmount: nextRefund,
+              },
+            }
+          : null;
+
+      return { status: 'refunded', refundAdded, cancellationNotification };
     });
+
+    if (
+      result.cancellationNotification &&
+      notificationClient &&
+      typeof notificationClient.sendBookingCancellation === 'function'
+    ) {
+      try {
+        await notificationClient.sendBookingCancellation({
+          ...result.cancellationNotification,
+          ...(requestId ? { requestId } : {}),
+        });
+      } catch (error) {
+        logger?.error(
+          { bookingId, paymentId, ...describeError(error) },
+          'Failed to send booking cancellation email',
+        );
+      }
+    }
+
+    return {
+      status: result.status,
+      refundAdded: result.refundAdded,
+    };
+  }
+
+  /**
+   * Tra cứu đặt chỗ cho khách vãng lai bằng `code` + `email`.
+   * Sai `code` hay sai `email` đều trả đúng 1 lỗi `404 NOT_FOUND` giống hệt nhau.
+   */
+  async function lookupGuestBooking({ code, email }) {
+    const header = await repository.findBookingByCodeAndEmail(db, { code, email });
+    if (!header) {
+      throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+    }
+
+    const seats = await repository.findBookingSeats(db, header.id);
+    const combos = await repository.findBookingCombos(db, header.id);
+    const tickets =
+      header.status === 'confirmed' ? await repository.findBookingTickets(db, header.id) : [];
+
+    return toGuestBookingDto(header, seats, combos, tickets);
+  }
+
+  /**
+   * Lịch sử đặt vé của customer đang đăng nhập (khớp DTO PR #47).
+   */
+  async function listMyBookings({ userId, page = 1, pageSize = 20, sort = 'createdAt:desc' }) {
+    if (!userId) {
+      throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập để xem lịch sử đặt vé.');
+    }
+
+    const { rows, total } = await repository.listBookingsByUserId(db, {
+      userId,
+      page,
+      pageSize,
+      sort,
+    });
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        status: row.status,
+        totalAmount: Number(row.totalAmount),
+        createdAt: toIsoString(row.createdAt),
+      })),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+      },
+    };
+  }
+
+  /**
+   * Chi tiết đặt chỗ của chính customer đang đăng nhập.
+   */
+  async function getMyBookingById({ bookingId, userId }) {
+    if (!userId) {
+      throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập để xem chi tiết đặt vé.');
+    }
+    return getBookingById({
+      bookingId,
+      actor: { type: 'user', userId, role: 'customer', cinemaId: null },
+    });
+  }
+
+  /**
+   * Danh sách đặt chỗ cho manager (ép về cụm rạp mình) hoặc admin.
+   * Manager truyền `cinemaId` khác cụm rạp mình nhận `404 NOT_FOUND`.
+   */
+  async function listAdminBookings({ actor = null, cinemaScope = null, filters = {} }) {
+    if (!actor || actor.type !== 'user') {
+      throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập.');
+    }
+    if (actor.role !== 'admin' && actor.role !== 'manager') {
+      throw new AppError('FORBIDDEN', 403, 'Bạn không có quyền xem danh sách đặt chỗ.');
+    }
+
+    const effectiveScope =
+      actor.role === 'manager' ? (cinemaScope ?? actor.cinemaId ?? null) : null;
+    if (actor.role === 'manager' && !effectiveScope) {
+      throw new AppError('FORBIDDEN', 403, 'Tài khoản quản lý chưa được gán cụm rạp.');
+    }
+    if (
+      actor.role === 'manager' &&
+      filters.cinemaId &&
+      filters.cinemaId.toLowerCase() !== effectiveScope.toLowerCase()
+    ) {
+      throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+    }
+
+    const page = filters.page ?? 1;
+    const pageSize = filters.pageSize ?? 20;
+    const { rows, total } = await repository.listAdminBookings(db, {
+      ...filters,
+      cinemaScope: effectiveScope,
+      page,
+      pageSize,
+    });
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        status: row.status,
+        totalAmount: Number(row.totalAmount),
+        refundAmount: Number(row.refundAmount ?? 0),
+        contactName: row.contactName,
+        contactEmail: row.contactEmail,
+        contactPhone: row.contactPhone,
+        showtimeId: row.showtimeId,
+        cinemaId: row.cinemaId,
+        createdAt: toIsoString(row.createdAt),
+        cancelledAt: row.cancelledAt ? toIsoString(row.cancelledAt) : null,
+      })),
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+      },
+    };
+  }
+
+  /**
+   * Hủy đặt chỗ dùng chung cho guest (`code` + `email`), customer, manager (rạp mình), admin.
+   *
+   * Thứ tự khóa bắt buộc trong transaction:
+   * `bookings (FOR UPDATE)` -> `showtimes (FOR SHARE)` -> `tickets (ORDER BY id ASC FOR UPDATE)`.
+   *
+   * - `pending_payment`: đặt `status = 'expired'`, ghi `cancelled_at = now()`, xóa `seat_holds`
+   *   (KHÔNG set `refund_due_amount`, KHÔNG gọi refund).
+   * - `confirmed`: áp chung hạn >= 4 giờ trước giờ chiếu và chưa có vé `checked_in` cho MỌI vai trò.
+   *   Đủ điều kiện -> vé `cancelled`, booking `cancelled`, `cancelled_at = now()`,
+   *   `refund_due_amount = total_amount`. Sau commit gọi `refundPayment(confirmedPaymentId)` đủ 100%.
+   *   Refund lỗi không làm hỏng kết quả hủy; `retryPendingRefunds` sẽ thử lại.
+   */
+  async function cancelBooking({
+    bookingId = null,
+    code = null,
+    email = null,
+    actor = null,
+    cinemaScope = null,
+    requestId = undefined,
+  }) {
+    const isGuestLookupCancel = code !== null || email !== null;
+    const isAdmin = !isGuestLookupCancel && actor?.type === 'user' && actor.role === 'admin';
+    const isManager = !isGuestLookupCancel && actor?.type === 'user' && actor.role === 'manager';
+    const isCustomer =
+      !isGuestLookupCancel &&
+      actor?.type === 'user' &&
+      actor.role === 'customer' &&
+      typeof actor.userId === 'string' &&
+      actor.userId.length > 0;
+
+    if (!isGuestLookupCancel) {
+      if (!actor || actor.type !== 'user') {
+        throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập để hủy đặt chỗ.');
+      }
+      if (actor.role === 'staff') {
+        throw new AppError('FORBIDDEN', 403, 'Bạn không có quyền hủy đặt chỗ.');
+      }
+      if (!isAdmin && !isManager && !isCustomer) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Vui lòng đăng nhập để hủy đặt chỗ.');
+      }
+    }
+
+    const effectiveScope = isManager ? (cinemaScope ?? actor.cinemaId ?? null) : null;
+    if (isManager && !effectiveScope) {
+      throw new AppError('FORBIDDEN', 403, 'Tài khoản quản lý chưa được gán cụm rạp.');
+    }
+
+    const result = await db.transaction(async (trx) => {
+      let targetBookingId = bookingId;
+      if (isGuestLookupCancel) {
+        const ref = await repository.findBookingByCodeAndEmail(trx, { code, email });
+        if (!ref) {
+          throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+        }
+        targetBookingId = ref.id;
+      }
+
+      // 1. Khóa bookings FOR UPDATE.
+      const booking = await repository.lockBookingForUpdate(trx, targetBookingId);
+      if (!booking) {
+        throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+      }
+
+      // 2. Khóa showtimes FOR SHARE.
+      const showtime = await repository.lockShowtimeForShare(trx, booking.showtimeId);
+      if (!showtime) {
+        throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+      }
+
+      if (isGuestLookupCancel) {
+        if (
+          booking.code !== code ||
+          String(booking.contactEmail).toLowerCase() !== String(email).toLowerCase()
+        ) {
+          throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+        }
+      } else if (isCustomer) {
+        if (booking.userId !== actor.userId) {
+          throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+        }
+      } else if (isManager) {
+        if (String(showtime.cinemaId).toLowerCase() !== String(effectiveScope).toLowerCase()) {
+          throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
+        }
+      }
+
+      let refundNeeded = null;
+
+      if (booking.status === 'pending_payment') {
+        await repository.updateBookingStatus(trx, booking.id, {
+          status: 'expired',
+          cancelledAt: trx.fn.now(),
+        });
+        await repository.deleteHoldsByBookingId(trx, booking.id);
+      } else if (booking.status === 'expired' || booking.status === 'cancelled') {
+        throw new AppError(
+          'CANCELLATION_NOT_ALLOWED',
+          409,
+          'Đặt chỗ không thể hủy ở trạng thái hiện tại.',
+        );
+      } else if (booking.status === 'confirmed') {
+        const currentTime = now();
+        const startsAtMs = new Date(showtime.startsAt).getTime();
+        if (startsAtMs - currentTime.getTime() < CANCELLATION_DEADLINE_MS) {
+          throw new AppError(
+            'CANCELLATION_NOT_ALLOWED',
+            409,
+            'Chỉ có thể hủy đặt chỗ trước giờ chiếu ít nhất 4 giờ.',
+          );
+        }
+
+        // 3. Khóa tickets theo ORDER BY id ASC FOR UPDATE.
+        const lockedTickets = await repository.lockTicketsForBookingForUpdate(trx, booking.id);
+        if (lockedTickets.some((ticket) => ticket.status === 'checked_in')) {
+          throw new AppError(
+            'CANCELLATION_NOT_ALLOWED',
+            409,
+            'Không thể hủy đặt chỗ đã có vé được soát.',
+          );
+        }
+
+        await repository.cancelTicketsByBookingId(trx, booking.id);
+        await repository.updateBookingStatus(trx, booking.id, {
+          status: 'cancelled',
+          cancelledAt: trx.fn.now(),
+          refundDueAmount: Number(booking.totalAmount),
+        });
+
+        if (booking.confirmedPaymentId) {
+          refundNeeded = {
+            bookingId: booking.id,
+            paymentId: booking.confirmedPaymentId,
+            amount: Number(booking.totalAmount),
+          };
+        } else {
+          logger?.warn?.(
+            { bookingId: booking.id },
+            'Confirmed booking cancelled without confirmedPaymentId; skipping automatic refund',
+          );
+        }
+      }
+
+      const header = await repository.findBookingHeaderById(trx, booking.id);
+      const seats = await repository.findBookingSeats(trx, booking.id);
+      const combos = await repository.findBookingCombos(trx, booking.id);
+      const bookingDto = isGuestLookupCancel
+        ? toGuestBookingDto(header, seats, combos, [])
+        : {
+            ...toBookingDto(header, seats, combos, []),
+            refundAmount: Number(header.refundAmount ?? 0),
+            cancelledAt: header.cancelledAt ? toIsoString(header.cancelledAt) : null,
+          };
+
+      return { booking: bookingDto, refundNeeded };
+    });
+
+    if (result.refundNeeded) {
+      await triggerRefund({ ...result.refundNeeded, requestId });
+    }
+
+    return result.booking;
   }
 
   /**
@@ -1047,5 +1387,10 @@ export function createBookingService({
     markPaymentFailed,
     markRefunded,
     retryPendingRefunds,
+    lookupGuestBooking,
+    listMyBookings,
+    getMyBookingById,
+    listAdminBookings,
+    cancelBooking,
   };
 }
