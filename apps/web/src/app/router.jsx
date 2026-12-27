@@ -6,10 +6,7 @@ import BookingLayout from '../features/booking/booking-layout.jsx';
 import RequireRole from '@/features/auth/require-role';
 import { ADMIN_ROUTE_ITEMS } from '@/features/admin/admin-navigation';
 
-const CUSTOMER_PAGES = [
-  { path: 'payment/:bookingId', title: 'Thanh toán và vé' },
-  { path: 'lookup', title: 'Tra cứu vé' },
-];
+const CUSTOMER_PAGES = [{ path: 'lookup', title: 'Tra cứu vé' }];
 
 const ADMIN_ROUTE_LAZY = {
   cinemas: () => import('@/features/admin/cinemas/cinemas-page.jsx'),
@@ -52,6 +49,11 @@ export const routes = [
         path: 'movies/:movieId',
         handle: { title: 'Chi tiết phim' },
         lazy: () => import('@/features/catalog/pages/movie-detail-page.jsx'),
+      },
+      {
+        path: 'payment/:bookingId',
+        handle: { title: 'Thanh toán và vé QR' },
+        lazy: () => import('@/features/operations/payment-page.jsx'),
       },
       ...CUSTOMER_PAGES.map(({ path, title }) => ({
         path,
