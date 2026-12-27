@@ -9,6 +9,7 @@ import { up as upCatalog } from '../../migrations/003_catalog.js';
 import { up as upBooking } from '../../migrations/004_booking.js';
 import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
 import { up as upBookingPaymentInitiating } from '../../migrations/007_booking_payment_initiating.js';
+import { up as upBookingRefundDue } from '../../migrations/008_booking_refund_due.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
 
@@ -75,6 +76,7 @@ async function setupIsolatedPool() {
   await upBooking(testDb);
   await upBookingConfirmedPayment(testDb);
   await upBookingPaymentInitiating(testDb);
+  await upBookingRefundDue(testDb);
 }
 
 async function insert(table, values) {

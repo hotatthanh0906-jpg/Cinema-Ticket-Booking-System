@@ -11,6 +11,7 @@ import {
   down as downBookingPaymentInitiating,
   up as upBookingPaymentInitiating,
 } from '../../migrations/007_booking_payment_initiating.js';
+import { up as upBookingRefundDue } from '../../migrations/008_booking_refund_due.js';
 import { hashOpaqueToken } from '../../src/utils/opaque-token.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
@@ -81,6 +82,7 @@ async function setupIsolatedPool({ apply007 = true } = {}) {
   if (apply007) {
     await upBookingPaymentInitiating(testDb);
   }
+  await upBookingRefundDue(testDb);
 }
 
 async function insert(table, values) {

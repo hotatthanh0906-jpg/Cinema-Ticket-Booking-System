@@ -12,6 +12,7 @@ import { up as upBooking } from '../../migrations/004_booking.js';
 import { up as upWebhooks } from '../../migrations/005_webhooks.js';
 import { up as upBookingConfirmedPayment } from '../../migrations/006_booking_confirmed_payment.js';
 import { up as upBookingPaymentInitiating } from '../../migrations/007_booking_payment_initiating.js';
+import { up as upBookingRefundDue } from '../../migrations/008_booking_refund_due.js';
 import { createApp } from '../../src/app.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createSeatHoldService } from '../../src/modules/booking/seat-hold.service.js';
@@ -81,6 +82,7 @@ async function setupIsolatedApp({ bookingRateLimit } = {}) {
   await upWebhooks(testDb);
   await upBookingConfirmedPayment(testDb);
   await upBookingPaymentInitiating(testDb);
+  await upBookingRefundDue(testDb);
 
   const insert = async (table, values) => {
     const [row] = await testDb(table).insert(values).returning('*');
