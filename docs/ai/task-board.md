@@ -48,7 +48,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 6.2 | DataTable dùng chung | 2 | FE | 3 | 2 | | Chưa làm |
 | 6.3 | CRUD cụm rạp, phòng chiếu, trình chỉnh sơ đồ ghế | 2 | FE | 5 | 2 | | Chưa làm |
 | 6.4 | CRUD phim, suất chiếu, bảng giá, combo | 2 | FE | 5 | 3 | | Chưa làm |
-| 6.5a | Quản lý người dùng (admin) | 1 | FE | 1 | 3 | | Chưa làm |
+| 6.5a | Quản lý người dùng (admin) | 1 | FE | 1 | 3 | PHTA | Chờ review |
 | 6.5b | Quản lý đặt chỗ (admin, manager) | 3 | FE | 1 | 3 | | Chưa làm |
 | 6.5c | Màn hình soát vé cho staff | 4 | FE | 1 | 3 | | Chưa làm |
 | 6.6 | Dashboard báo cáo với Recharts | 4 | FE | 3 | 3 | | Chưa làm |

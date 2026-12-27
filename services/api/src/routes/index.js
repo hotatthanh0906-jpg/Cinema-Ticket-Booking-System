@@ -7,6 +7,7 @@ import { scopeToCinema } from '../middlewares/scope-to-cinema.js';
 import { createApiSecurity } from '../middlewares/security.js';
 import { validate } from '../middlewares/validate.js';
 import { createAuthRouter } from '../modules/auth/auth.routes.js';
+import { createUsersRouter } from '../modules/users/users.routes.js';
 import { createAuthorizationRepository } from '../modules/auth/authorization.repository.js';
 import { createBookingRouter } from '../modules/booking/booking.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
@@ -88,6 +89,21 @@ export function mountRoutes(app, deps = {}) {
     );
   }
 
+  const resolvedAuthenticate =
+    deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate;
+
+  if (deps.usersRouter) {
+    apiRouter.use('/users', deps.usersRouter);
+  } else if (deps.usersService) {
+    apiRouter.use(
+      '/users',
+      createUsersRouter({
+        service: deps.usersService,
+        authenticate: deps.authenticate ?? deps.auth?.authenticate ?? resolvedAuthenticate,
+      }),
+    );
+  }
+
   if (deps.seatStatusRouter) {
     apiRouter.use(deps.seatStatusRouter);
   } else if (deps.seatStatusService) {
@@ -112,9 +128,6 @@ export function mountRoutes(app, deps = {}) {
       }),
     );
   }
-
-  const resolvedAuthenticate =
-    deps.authenticate === undefined ? createLazyAuthenticate(db) : deps.authenticate;
 
   if (deps.bookingRouter) {
     apiRouter.use(deps.bookingRouter);

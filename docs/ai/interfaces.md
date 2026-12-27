@@ -239,3 +239,23 @@ AdminLayout bọc toàn bộ shell bằng guard staff/manager/admin, kể cả r
 cho cả menu lẫn guard từng trang theo bảng route trong 01-conventions.md. Trang
 phòng có guard admin dù không có mục sidebar. Header tái sử dụng AccountNavigation
 và luồng đăng xuất 5.7. Các mảng thêm trang quản trị giữ lại guard server của API.
+
+### Quản lý người dùng — task 6.5a
+
+`createUsersService` bổ sung `listUsers(filters)`, `createUser(actorId, input)` và
+`updateUser(actorId, targetId, input)`; DTO/schema ở `@cinema/shared/users`.
+`mountRoutes` nhận `usersService` + `authenticate` (hoặc `auth.authenticate`), hoặc
+`usersRouter` đã cấu hình. Server khởi tạo repository/service và authenticate thật
+từ JWT config; thiếu cấu hình JWT làm khởi động thất bại, không có auth giả.
+OpenAPI registry chung đăng ký cả users/me và ba endpoint quản trị.
+
+Repository serialize thay đổi quản trị bằng advisory lock trong transaction, rồi
+khóa admin active theo id và user mục tiêu. Kiểm tra lại quyền người thao tác sau
+khi khóa; mọi thu hồi refresh dùng transaction hiện tại, users trước token.
+Không đổi DB schema. Quy tắc role–rạp, tài khoản pending và DTO ở API contract.
+
+FE `/admin/users` dùng guard 6.1, query key `['admin-users', 'list', authVersion,
+filters]`, bộ lọc/phân trang trên URL và invalidate sau mutation. Bảng riêng trong
+feature users, không thay DataTable task 6.2. Danh sách rạp đọc đủ các trang từ
+API; chỉ dùng fixture rạp khi DEV và VITE_ADMIN_CINEMAS_MOCK=1, không fallback tự
+động khi API lỗi. Fixture này không cấp danh tính hay bỏ qua route guard.

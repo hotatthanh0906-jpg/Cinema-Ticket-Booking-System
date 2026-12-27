@@ -7,6 +7,8 @@ import { createAuthorizationRepository } from './modules/auth/authorization.repo
 import { createBookingService } from './modules/booking/booking.service.js';
 import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
 import { createSeatStatusService } from './modules/booking/seat-status.service.js';
+import { createUsersRepository } from './modules/users/users.repository.js';
+import { createUsersService } from './modules/users/users.service.js';
 import { getPriceMap as defaultGetPriceMap } from './modules/catalog/pricing.service.js';
 import { getShowtimeForSale as defaultGetShowtimeForSale } from './modules/catalog/showtime.service.js';
 
@@ -59,6 +61,11 @@ export function createServerApp({
     ...(now ? { now } : {}),
   });
 
+  const usersService = createUsersService({
+    repository: createUsersRepository(db),
+    ...(now ? { now } : {}),
+  });
+
   const app = createApp({
     db,
     logger,
@@ -67,6 +74,7 @@ export function createServerApp({
     seatStatusService,
     seatHoldService,
     bookingService,
+    usersService,
     ...appOptions,
   });
 

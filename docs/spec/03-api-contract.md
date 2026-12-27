@@ -96,6 +96,35 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
 
+### Quản lý người dùng — task 6.5a
+
+- Ba endpoint quản trị chỉ dành cho admin; GET/PATCH `/users/me` vẫn cho C/S/M/A.
+  Mọi phản hồi users có `Cache-Control: no-store`. DTO quản trị chỉ gồm
+  `{ id, email, fullName, role, cinemaId, status, createdAt }`; không có mật khẩu,
+  hash, bộ đếm đăng nhập hoặc token. `createdAt` là ISO 8601 UTC.
+- GET `/users` lọc `role`, `status`, `q` (tối đa 200 ký tự, tìm chuỗi con không
+  phân biệt hoa thường trong email/họ tên; `%`, `_`, `\` là ký tự thường).
+  `page` mặc định 1, `pageSize` mặc định 20/tối đa 100. Sort cho phép `createdAt`,
+  `fullName`, `email` với asc/desc, mặc định `createdAt:desc`, thêm id để ổn định.
+  Response `{ data: [DTO], meta: { page, pageSize, total, totalPages } }`.
+- POST chỉ tạo staff/manager gắn một rạp tồn tại. Admin xác nhận email khi tạo,
+  nên tài khoản có `status: active`, `emailVerifiedAt` bằng thời điểm tạo và có
+  thể đăng nhập ngay. Mật khẩu theo rule đăng ký. Thành công 201 `{ data: DTO }`,
+  `Location: /api/v1/users/<id>`. Trùng email (kể cả đồng thời) trả 409 EMAIL_TAKEN;
+  rạp không tồn tại trả 422 VALIDATION_ERROR với field cinemaId.
+- PATCH body không rỗng, chỉ nhận role/cinemaId/status; trả 200 `{ data: DTO }`.
+  Kiểm tra cặp role–cinema sau khi kết hợp body với bản ghi hiện tại: staff/manager
+  bắt buộc có rạp hợp lệ; customer/admin không có rạp. Chuyển khỏi vai trò nhân sự
+  tự xóa cinemaId; cố gửi cinemaId khác null cho customer/admin trả 422.
+- Không được tự khóa/tự hạ quyền hoặc làm mất admin active cuối cùng: 409
+  INVALID_STATE. Cập nhật quản trị khóa các admin active theo thứ tự id, kiểm tra
+  lại người thao tác, sau đó khóa user mục tiêu; thu hồi token sau khóa user.
+- Có thể khóa tài khoản pending_verification; vẫn giữ emailVerifiedAt null.
+  Không cho chuyển sang active khi chưa xác thực email: 409 INVALID_STATE,
+  kể cả sau khi đã khóa. Mở khóa tài khoản đã xác thực xóa khóa tạm/bộ đếm sai;
+  không khôi phục các phiên đã thu hồi. Khóa user và revokeAllForUser commit
+  trong cùng transaction. Tài khoản không tồn tại trả 404 NOT_FOUND.
+
 ### Hồ sơ cá nhân — phụ thuộc task 5.7
 
 `GET /users/me` và `PATCH /users/me` yêu cầu authenticate thật, cho mọi vai trò

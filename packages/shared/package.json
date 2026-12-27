@@ -8,6 +8,7 @@
     "./knex-mappers": "./src/knex-mappers.js",
     "./knex-config": "./src/knex-config.js",
     "./auth": "./src/auth.js",
+    "./users": "./src/users.js",
     "./seat-rules": "./src/seat-rules.js",
     "./totals": "./src/totals.js",
     "./webhooks": "./src/webhooks.js",
