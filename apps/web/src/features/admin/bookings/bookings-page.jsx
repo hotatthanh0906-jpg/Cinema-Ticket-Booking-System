@@ -97,6 +97,7 @@ export function BookingsPage({ api = adminBookingsApi }) {
   const [selectedRow, setSelectedRow] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailLoaded, setDetailLoaded] = useState(false);
   const [detailError, setDetailError] = useState(null);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState(null);
@@ -142,6 +143,7 @@ export function BookingsPage({ api = adminBookingsApi }) {
     setSelectedRow(null);
     setSelectedDetail(null);
     setDetailLoading(false);
+    setDetailLoaded(false);
     setDetailError(null);
     setConfirmCancelOpen(false);
     setCancelError(null);
@@ -162,6 +164,7 @@ export function BookingsPage({ api = adminBookingsApi }) {
       setNotice(null);
       setSelectedRow(row);
       setSelectedDetail(row);
+      setDetailLoaded(false);
       setDetailError(null);
       setCancelError(null);
       setConfirmCancelOpen(false);
@@ -174,6 +177,7 @@ export function BookingsPage({ api = adminBookingsApi }) {
           return;
         }
         setSelectedDetail(mergeDetailWithRow(row, detail));
+        setDetailLoaded(true);
       } catch (error) {
         if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
           return;
@@ -203,10 +207,11 @@ export function BookingsPage({ api = adminBookingsApi }) {
 
   const handleConfirmCancel = useCallback(async () => {
     const activeId = selectedDetail?.id ?? selectedRow?.id;
-    if (!activeId || cancellingRef.current) {
+    if (!activeId || cancellingRef.current || !detailLoaded || detailError) {
       return;
     }
 
+    const expectedStatus = selectedDetail?.status;
     const seq = detailSeqRef.current;
     cancellingRef.current = true;
     setIsCancelling(true);
@@ -216,12 +221,73 @@ export function BookingsPage({ api = adminBookingsApi }) {
     cancelControllerRef.current = controller;
 
     try {
+      let latestRaw;
+      try {
+        latestRaw = await api.getBooking(activeId, { signal: controller.signal });
+      } catch (refreshError) {
+        if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
+          return;
+        }
+        setConfirmCancelOpen(false);
+        if (refreshError?.status === 404) {
+          closeDetail();
+          setNotice({
+            type: 'error',
+            message: 'Không tìm thấy đặt chỗ hoặc đặt chỗ nằm ngoài phạm vi cụm rạp của bạn.',
+          });
+          void queryClient.invalidateQueries({ queryKey: ['admin-bookings', 'list'] });
+          return;
+        }
+        setDetailLoaded(false);
+        setDetailError(
+          getSafeErrorMessage(
+            refreshError,
+            'Không thể tải lại chi tiết đặt chỗ. Chưa thực hiện hủy.',
+          ),
+        );
+        return;
+      }
+
+      if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
+        return;
+      }
+
+      const latestMergedRaw = mergeDetailWithRow(selectedDetail ?? selectedRow, latestRaw);
+      const latestMerged =
+        latestMergedRaw.status === 'confirmed'
+          ? latestMergedRaw
+          : { ...latestMergedRaw, tickets: [] };
+
+      if (latestMerged.status !== expectedStatus) {
+        setSelectedDetail(latestMerged);
+        setDetailLoaded(true);
+        setDetailError(null);
+        setSelectedRow((prev) =>
+          prev && prev.id === activeId
+            ? {
+                ...prev,
+                status: latestMerged.status,
+                refundAmount: latestMerged.refundAmount,
+                cancelledAt: latestMerged.cancelledAt,
+              }
+            : prev,
+        );
+        setConfirmCancelOpen(false);
+        setCancelError(
+          latestMerged.status === 'confirmed' || latestMerged.status === 'pending_payment'
+            ? `Trạng thái đặt chỗ đã đổi sang "${STATUS_LABELS[latestMerged.status] ?? latestMerged.status}". Vui lòng kiểm tra lại thông tin và xác nhận lại nếu vẫn muốn hủy.`
+            : `Trạng thái đặt chỗ đã đổi sang "${STATUS_LABELS[latestMerged.status] ?? latestMerged.status}" nên không thể hủy.`,
+        );
+        void queryClient.invalidateQueries({ queryKey: ['admin-bookings', 'list'] });
+        return;
+      }
+
       const updated = await api.cancelBooking(activeId, { signal: controller.signal });
       if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
         return;
       }
 
-      const rawMerged = mergeDetailWithRow(selectedDetail ?? selectedRow, updated);
+      const rawMerged = mergeDetailWithRow(latestMerged, updated);
       const merged = rawMerged.status === 'confirmed' ? rawMerged : { ...rawMerged, tickets: [] };
       setSelectedDetail(merged);
       setSelectedRow((prev) =>
@@ -292,7 +358,16 @@ export function BookingsPage({ api = adminBookingsApi }) {
         }
       }
     }
-  }, [api, closeDetail, listQueryKey, queryClient, selectedDetail, selectedRow]);
+  }, [
+    api,
+    closeDetail,
+    detailError,
+    detailLoaded,
+    listQueryKey,
+    queryClient,
+    selectedDetail,
+    selectedRow,
+  ]);
 
   const tableFilters = useMemo(() => {
     const items = [{ key: 'status', label: 'Trạng thái', options: STATUS_OPTIONS }];
@@ -484,9 +559,20 @@ export function BookingsPage({ api = adminBookingsApi }) {
             {detailError ? (
               <div
                 role="alert"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
               >
-                {detailError}
+                <p>{detailError}</p>
+                {selectedRow ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={detailLoading || isCancelling}
+                    onClick={() => void openDetail(selectedRow)}
+                  >
+                    Tải lại chi tiết
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 
@@ -609,7 +695,7 @@ export function BookingsPage({ api = adminBookingsApi }) {
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={isCancelling || detailLoading}
+                  disabled={isCancelling || detailLoading || !detailLoaded || Boolean(detailError)}
                   onClick={() => {
                     setCancelError(null);
                     setConfirmCancelOpen(true);
@@ -635,7 +721,9 @@ export function BookingsPage({ api = adminBookingsApi }) {
                   <Button
                     type="button"
                     variant="destructive"
-                    disabled={isCancelling}
+                    disabled={
+                      isCancelling || detailLoading || !detailLoaded || Boolean(detailError)
+                    }
                     onClick={() => void handleConfirmCancel()}
                   >
                     {isCancelling ? 'Đang hủy…' : 'Xác nhận hủy'}

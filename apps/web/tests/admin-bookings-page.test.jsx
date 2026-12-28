@@ -348,4 +348,86 @@ describe('BookingsPage (6.5b)', () => {
     await within(dialog).findByText(/Đang xử lý hoàn tiền/i);
     expect(closeBtn).toBeEnabled();
   });
+
+  it('khóa nút hủy và hiện "Tải lại chi tiết" khi GET chi tiết lỗi 500', async () => {
+    const user = userEvent.setup();
+    const getBooking = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Lỗi máy chủ'), { status: 500 }))
+      .mockResolvedValueOnce(DETAIL_CONFIRMED);
+    const cancelBooking = vi.fn();
+
+    renderBookingsPage({ api: { getBooking, cancelBooking } });
+    await screen.findByText('CB7K9Q2M');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[0]);
+    const dialog = await screen.findByRole('dialog');
+
+    const reloadBtn = await within(dialog).findByRole('button', { name: 'Tải lại chi tiết' });
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' });
+    expect(cancelBtn).toBeDisabled();
+    expect(cancelBooking).not.toHaveBeenCalled();
+
+    await user.click(reloadBtn);
+    await within(dialog).findByText('Mùa Hè Trên Phố Cổ');
+    expect(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' })).toBeEnabled();
+  });
+
+  it('pending_payment đổi thành confirmed trước khi xác nhận hủy thì cập nhật, đóng xác nhận cũ và không gọi POST', async () => {
+    const user = userEvent.setup();
+    const getBooking = vi
+      .fn()
+      .mockResolvedValueOnce(DETAIL_PENDING)
+      .mockResolvedValueOnce({
+        ...DETAIL_PENDING,
+        status: 'confirmed',
+        tickets: [{ ticketCode: 'TKT-NEW-01', seatLabel: 'A1', status: 'valid' }],
+      });
+    const cancelBooking = vi.fn();
+
+    renderBookingsPage({ api: { getBooking, cancelBooking } });
+    await screen.findByText('PD123456');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[1]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Biên Giới Sao Hỏa');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy giữ chỗ' }));
+    expect(within(dialog).getByText(/không phát sinh hoàn tiền/i)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /đã đổi sang.*xác nhận lại/i,
+    );
+    expect(within(dialog).queryByText(/không phát sinh hoàn tiền/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('TKT-NEW-01')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' })).toBeEnabled();
+    expect(cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it('không gọi POST hủy khi GET lại chi tiết bị lỗi 500 lúc xác nhận hủy', async () => {
+    const user = userEvent.setup();
+    const getBooking = vi
+      .fn()
+      .mockResolvedValueOnce(DETAIL_CONFIRMED)
+      .mockRejectedValueOnce(Object.assign(new Error('Lỗi mạng'), { status: 500 }));
+    const cancelBooking = vi.fn();
+
+    renderBookingsPage({ api: { getBooking, cancelBooking } });
+    await screen.findByText('CB7K9Q2M');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Mùa Hè Trên Phố Cổ');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
+
+    expect(
+      await within(dialog).findByRole('button', { name: 'Tải lại chi tiết' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' })).toBeDisabled();
+    expect(cancelBooking).not.toHaveBeenCalled();
+  });
 });
