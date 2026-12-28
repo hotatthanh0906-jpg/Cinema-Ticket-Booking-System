@@ -5,12 +5,16 @@ import pino from 'pino';
 import pinoHttp from 'pino-http';
 import { errorHandler } from './middlewares/error-handler.js';
 import { createServiceAuthMiddleware } from './middlewares/service-auth.js';
+import { createNotificationController } from './modules/notifications/controller.js';
+import { createNotificationRoutes } from './modules/notifications/routes.js';
+import { createNotificationService } from './modules/notifications/service.js';
 import { AppError } from './utils/app-error.js';
 
 export function createApp({
   logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
   requireServiceAuth = true,
   serviceAuthConfig,
+  notificationService,
   v1Router,
 } = {}) {
   const app = express();
@@ -58,11 +62,15 @@ export function createApp({
     ? createServiceAuthMiddleware(serviceAuthConfig)
     : () => (_req, _res, next) => next();
 
+  const resolvedNotificationService = notificationService || createNotificationService({ logger });
+  const resolvedV1Router =
+    v1Router || createNotificationRoutes(createNotificationController(resolvedNotificationService));
+
   app.use(
     '/v1',
     authGuard('notifications:send'),
     express.json({ limit: '100kb' }),
-    v1Router || ((_req, _res, next) => next()),
+    resolvedV1Router,
   );
 
   app.use((_req, _res, next) => {

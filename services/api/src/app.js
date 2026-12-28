@@ -1,15 +1,15 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import pino from 'pino';
-import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import { checkDbHealth, db as defaultDb } from './db.js';
 import { openApiDocument } from './docs/openapi.js';
 import { createMovieShareRouter } from './modules/catalog/movie-share.routes.js';
 import { errorHandler } from './middlewares/error-handler.js';
+import { createHttpLogger } from './middlewares/http-logger.js';
 import { loadSecurityConfig } from './config/security-config.js';
 import { createDocsCsp, createSecurityHeaders } from './middlewares/security.js';
 import { mountRoutes } from './routes/index.js';
+import { createLogger } from './utils/logger.js';
 
 function resolveDefaultWebBaseUrl() {
   const configured = process.env.WEB_BASE_URL?.trim();
@@ -20,7 +20,7 @@ function resolveDefaultWebBaseUrl() {
 export function createApp({
   db = defaultDb,
   webBaseUrl = resolveDefaultWebBaseUrl(),
-  logger = pino({ level: process.env.LOG_LEVEL || 'info' }),
+  logger = createLogger({ level: process.env.LOG_LEVEL || 'info' }),
   dbCheck = checkDbHealth,
   trustProxy = Number.parseInt(
     process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '2' : '0'),
@@ -44,16 +44,7 @@ export function createApp({
     next();
   });
 
-  app.use(
-    pinoHttp({
-      logger,
-      genReqId: (req) => req.id,
-      redact: {
-        paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]'],
-        censor: '[REDACTED]',
-      },
-    }),
-  );
+  app.use(createHttpLogger(logger));
 
   app.use(createSecurityHeaders());
 

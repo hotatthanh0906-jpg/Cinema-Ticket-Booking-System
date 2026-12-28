@@ -18,6 +18,9 @@ import {
   SHOWTIME_FORMAT_OPTIONS,
   buildCreateShowtimePayload,
   buildUpdateShowtimePayload,
+  findRoomById,
+  formatRoomOptionLabel,
+  isInactiveRoom,
   showtimeFormSchema,
 } from './showtime-validation.js';
 
@@ -86,30 +89,60 @@ export function ShowtimeFormDialog({
   const watchedLanguageMode = useWatch({ control: form.control, name: 'languageMode' });
 
   const effectiveCinemaId = access?.isManager ? (access.lockedCinemaId ?? '') : watchedCinemaId;
+  const hasEffectiveCinema = Boolean(effectiveCinemaId);
   const roomsQuery = useCinemaRoomsLookup(effectiveCinemaId, {
-    enabled: open && Boolean(effectiveCinemaId),
+    enabled: open && hasEffectiveCinema,
   });
+
+  const roomsVerified =
+    hasEffectiveCinema &&
+    roomsQuery.isSuccess &&
+    !roomsQuery.isError &&
+    !roomsQuery.isPending &&
+    !roomsQuery.isFetching &&
+    roomsQuery.fetchStatus === 'idle' &&
+    Array.isArray(roomsQuery.data);
+  const isRoomsLoading = hasEffectiveCinema && (roomsQuery.isPending || roomsQuery.isFetching);
+  const isRoomsBlocked = hasEffectiveCinema && !roomsVerified;
 
   const sortedRooms = useMemo(() => {
     const list = Array.isArray(roomsQuery.data) ? [...roomsQuery.data] : [];
     return list.sort((a, b) => {
-      const aActive = a.status === 'active' ? 0 : 1;
-      const bActive = b.status === 'active' ? 0 : 1;
+      const aActive = isInactiveRoom(a) ? 1 : 0;
+      const bActive = isInactiveRoom(b) ? 1 : 0;
       if (aActive !== bActive) return aActive - bActive;
       return String(a.name ?? '').localeCompare(String(b.name ?? ''), 'vi');
     });
   }, [roomsQuery.data]);
 
+  const activeRooms = useMemo(
+    () => sortedRooms.filter((room) => !isInactiveRoom(room)),
+    [sortedRooms],
+  );
+  const inactiveRoomCount = roomsVerified ? sortedRooms.length - activeRooms.length : 0;
+  const selectedRoom = useMemo(
+    () => (roomsVerified ? findRoomById(sortedRooms, watchedRoomId) : null),
+    [roomsVerified, sortedRooms, watchedRoomId],
+  );
+  const selectedRoomIsInactive = isInactiveRoom(selectedRoom);
+  const selectedRoomName = selectedRoom?.name?.trim() || 'đã chọn';
+  const hasOnlyInactiveRooms = roomsVerified && sortedRooms.length > 0 && activeRooms.length === 0;
+  const hasRoomHint =
+    roomsQuery.isError ||
+    (isRoomsLoading && !roomsQuery.isPending) ||
+    (isRoomsBlocked && !roomsQuery.isPending) ||
+    selectedRoomIsInactive ||
+    hasOnlyInactiveRooms ||
+    inactiveRoomCount > 0;
+
   // Clear roomId if the selected cinema changes and the room no longer belongs to it.
   useEffect(() => {
-    if (!open || !watchedRoomId || !roomsQuery.isSuccess) return;
-    const belongs = sortedRooms.some(
-      (room) => room.id?.toLowerCase() === watchedRoomId.toLowerCase(),
-    );
+    if (!open || !watchedRoomId || !roomsVerified) return;
+    const belongs = Boolean(findRoomById(sortedRooms, watchedRoomId));
     if (!belongs) {
       form.setValue('roomId', '', { shouldDirty: true, shouldValidate: false });
     }
-  }, [open, watchedRoomId, roomsQuery.isSuccess, sortedRooms, form]);
+  }, [open, watchedRoomId, roomsVerified, sortedRooms, form]);
 
   const selectedMovie = useMemo(
     () => movies.find((movie) => movie.id?.toLowerCase() === watchedMovieId?.toLowerCase()) ?? null,
@@ -123,15 +156,48 @@ export function ShowtimeFormDialog({
 
   const { errors, isDirty, isSubmitting } = form.formState;
 
-  const handleFormSubmit = form.handleSubmit(async (values) => {
-    if (pendingRef.current) return;
-    pendingRef.current = true;
+  const runSubmit = form.handleSubmit(async (values) => {
     form.clearErrors('root');
 
     try {
       const normalizedValues = access?.isManager
         ? { ...values, cinemaId: access.lockedCinemaId ?? values.cinemaId }
         : values;
+
+      const submittedCinemaId =
+        typeof normalizedValues.cinemaId === 'string'
+          ? normalizedValues.cinemaId.trim().toLowerCase()
+          : '';
+      const lookupCinemaId =
+        typeof effectiveCinemaId === 'string' ? effectiveCinemaId.trim().toLowerCase() : '';
+
+      if (!submittedCinemaId || submittedCinemaId !== lookupCinemaId || !roomsVerified) {
+        form.setError('roomId', {
+          type: 'manual',
+          message: roomsQuery.isError
+            ? 'Không thể xác minh trạng thái phòng chiếu. Vui lòng tải lại danh sách phòng trước khi lưu.'
+            : 'Đang xác minh danh sách phòng chiếu. Vui lòng chờ trong giây lát rồi thử lại.',
+        });
+        return;
+      }
+
+      const matchedRoom = findRoomById(sortedRooms, normalizedValues.roomId);
+      if (!matchedRoom) {
+        form.setError('roomId', {
+          type: 'manual',
+          message:
+            'Phòng chiếu đã chọn không thuộc cụm rạp này. Vui lòng chọn phòng đang hoạt động.',
+        });
+        return;
+      }
+      if (isInactiveRoom(matchedRoom)) {
+        const roomName = matchedRoom.name?.trim() || 'đã chọn';
+        form.setError('roomId', {
+          type: 'manual',
+          message: `Không thể lưu suất chiếu với phòng "${roomName}" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.`,
+        });
+        return;
+      }
 
       const payload = isEdit
         ? buildUpdateShowtimePayload(normalizedValues, showtime)
@@ -148,10 +214,19 @@ export function ShowtimeFormDialog({
       await onSubmit(payload);
     } catch (error) {
       applyShowtimeApiFormError(error, form, SHOWTIME_FIELD_NAMES);
+    }
+  });
+
+  async function handleFormSubmit(event) {
+    event.preventDefault();
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    try {
+      await runSubmit(event);
     } finally {
       pendingRef.current = false;
     }
-  });
+  }
 
   const cinemaIdAttr = `${idPrefix}-cinema`;
   const roomIdAttr = `${idPrefix}-room`;
@@ -273,33 +348,39 @@ export function ShowtimeFormDialog({
                         ref={field.ref}
                         value={field.value ?? ''}
                         onBlur={field.onBlur}
-                        onChange={(event) => field.onChange(event.target.value)}
-                        disabled={isSubmitting || !effectiveCinemaId || roomsQuery.isPending}
+                        onChange={(event) => {
+                          field.onChange(event.target.value);
+                          form.clearErrors('roomId');
+                        }}
+                        disabled={isSubmitting || !hasEffectiveCinema || isRoomsBlocked}
                         aria-invalid={Boolean(errors.roomId)}
                         aria-describedby={describeField(roomIdAttr, {
-                          hasHint: roomsQuery.isError,
+                          hasHint: hasRoomHint,
                           hasError: Boolean(errors.roomId),
                         })}
                         className={SELECT_CLASS}
                       >
                         <option value="" className="bg-popover text-popover-foreground">
-                          {!effectiveCinemaId
+                          {!hasEffectiveCinema
                             ? 'Chọn cụm rạp trước'
                             : roomsQuery.isPending
                               ? 'Đang tải phòng chiếu…'
-                              : sortedRooms.length === 0
-                                ? 'Chưa có phòng chiếu'
-                                : 'Chọn phòng chiếu'}
+                              : roomsQuery.isError
+                                ? 'Không thể tải phòng chiếu'
+                                : sortedRooms.length === 0
+                                  ? 'Chưa có phòng chiếu'
+                                  : hasOnlyInactiveRooms
+                                    ? 'Không có phòng đang hoạt động'
+                                    : 'Chọn phòng chiếu'}
                         </option>
                         {sortedRooms.map((room) => (
                           <option
                             key={room.id}
                             value={room.id}
+                            disabled={isInactiveRoom(room)}
                             className="bg-popover text-popover-foreground"
                           >
-                            {room.status === 'inactive'
-                              ? `${room.name} (Ngừng hoạt động)`
-                              : room.name}
+                            {formatRoomOptionLabel(room)}
                           </option>
                         ))}
                       </select>
@@ -320,13 +401,69 @@ export function ShowtimeFormDialog({
                     </span>
                     <button
                       type="button"
-                      onClick={() => roomsQuery.refetch()}
-                      className="inline-flex shrink-0 items-center gap-1 font-medium underline"
+                      disabled={isSubmitting || roomsQuery.isFetching}
+                      onClick={() => {
+                        if (roomsQuery.isFetching) return;
+                        form.clearErrors('roomId');
+                        void roomsQuery.refetch();
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 font-medium underline disabled:opacity-50"
+                    >
+                      <RefreshCw className="size-3" aria-hidden="true" />
+                      {roomsQuery.isFetching ? 'Đang thử lại…' : 'Thử lại'}
+                    </button>
+                  </div>
+                ) : isRoomsLoading && !roomsQuery.isPending ? (
+                  <p id={`${roomIdAttr}-hint`} className="text-xs text-muted-foreground">
+                    Đang xác minh danh sách phòng chiếu…
+                  </p>
+                ) : isRoomsBlocked && !roomsQuery.isPending ? (
+                  <div
+                    id={`${roomIdAttr}-hint`}
+                    className="flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300"
+                  >
+                    <span>Chưa thể xác minh danh sách phòng chiếu.</span>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || roomsQuery.isFetching}
+                      onClick={() => {
+                        if (roomsQuery.isFetching) return;
+                        form.clearErrors('roomId');
+                        void roomsQuery.refetch();
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 font-medium underline disabled:opacity-50"
                     >
                       <RefreshCw className="size-3" aria-hidden="true" />
                       Thử lại
                     </button>
                   </div>
+                ) : selectedRoomIsInactive ? (
+                  <p
+                    id={`${roomIdAttr}-hint`}
+                    className="flex items-start gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                  >
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {activeRooms.length > 0
+                        ? `Phòng "${selectedRoomName}" hiện đang ngừng hoạt động. Hãy chuyển sang phòng đang hoạt động khác.`
+                        : `Phòng "${selectedRoomName}" hiện đang ngừng hoạt động và cụm rạp này chưa có phòng đang hoạt động nào khác.`}
+                    </span>
+                  </p>
+                ) : hasOnlyInactiveRooms ? (
+                  <p
+                    id={`${roomIdAttr}-hint`}
+                    className="flex items-start gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                  >
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Cụm rạp này hiện không có phòng đang hoạt động. Các phòng ngừng hoạt động
+                      không thể dùng để lập lịch suất chiếu.
+                    </span>
+                  </p>
+                ) : inactiveRoomCount > 0 ? (
+                  <p id={`${roomIdAttr}-hint`} className="text-xs text-muted-foreground">
+                    Các phòng ngừng hoạt động đã bị vô hiệu hóa và không thể chọn.
+                  </p>
                 ) : null}
                 {errors.roomId ? (
                   <p id={`${roomIdAttr}-error`} role="alert" className="text-xs text-destructive">
@@ -567,7 +704,11 @@ export function ShowtimeFormDialog({
             <Button type="button" variant="outline" onClick={requestClose} disabled={isSubmitting}>
               Hủy
             </Button>
-            <Button type="submit" disabled={isSubmitting} className={GOLD_CTA_CLASS}>
+            <Button
+              type="submit"
+              disabled={isSubmitting || isRoomsBlocked}
+              className={GOLD_CTA_CLASS}
+            >
               {isSubmitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
