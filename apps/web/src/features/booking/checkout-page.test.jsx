@@ -354,4 +354,124 @@ describe('CheckoutPage (5.5b)', () => {
     await screen.findByText('Combo 1 người');
     expect(submitBtn).toBeEnabled();
   });
+
+  it('hiện nút "Bỏ combo không còn bán" khi combo đã chọn không còn trong danh sách tải thành công và cho đặt vé tiếp', async () => {
+    const user = userEvent.setup();
+    const fetchCombos = vi.fn().mockResolvedValueOnce(COMBOS).mockResolvedValueOnce([COMBOS[1]]);
+    const createBooking = vi.fn().mockResolvedValue({ id: BOOKING_ID });
+
+    await renderCheckout({ fetchCombos, createBooking });
+    await screen.findByText('Combo 1 người');
+    await user.click(screen.getByRole('button', { name: 'Tăng Combo 1 người' }));
+    await user.click(screen.getByRole('button', { name: 'Tăng Nước ngọt' }));
+
+    // Quay lại chọn ghế rồi vào lại checkout; Combo 1 người đã ngừng bán, Nước ngọt vẫn còn bán.
+    await user.click(screen.getByRole('button', { name: 'Quay lại chọn ghế' }));
+    await screen.findByRole('heading', { name: 'Trang chọn ghế' });
+    await user.click(screen.getByRole('button', { name: 'Quay lại checkout' }));
+
+    const removeBtn = await screen.findByRole('button', { name: 'Bỏ combo không còn bán' });
+    const submitBtn = screen.getByRole('button', { name: 'Đặt chỗ và thanh toán' });
+    expect(submitBtn).toBeDisabled();
+
+    await user.click(removeBtn);
+
+    expect(
+      screen.queryByRole('button', { name: 'Bỏ combo không còn bán' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Số lượng Nước ngọt')).toHaveTextContent('1');
+    expect(submitBtn).toBeEnabled();
+
+    await fillValidContact(user);
+    await user.click(submitBtn);
+
+    await screen.findByRole('heading', { name: 'Trang thanh toán' });
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    expect(createBooking).toHaveBeenCalledWith({
+      holdId: HOLD_ID,
+      contact: {
+        fullName: 'Nguyễn Văn An',
+        email: 'an@example.com',
+        phone: '+84901234567',
+      },
+      combos: [{ comboId: COMBOS[1].id, quantity: 1 }],
+    });
+  });
+
+  it('tự tải lại danh sách combo khi createBooking trả 422 với field combos.0.comboId', async () => {
+    const user = userEvent.setup();
+    const fetchCombos = vi.fn().mockResolvedValueOnce(COMBOS).mockResolvedValueOnce([COMBOS[1]]);
+    const createBooking = vi.fn().mockRejectedValueOnce({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Một số combo không tồn tại hoặc đã ngừng bán',
+      details: [{ field: 'combos.0.comboId', message: 'Combo không tồn tại hoặc đã ngừng bán' }],
+    });
+
+    await renderCheckout({ fetchCombos, createBooking });
+    await screen.findByText('Combo 1 người');
+    await user.click(screen.getByRole('button', { name: 'Tăng Combo 1 người' }));
+    await fillValidContact(user);
+
+    await user.click(screen.getByRole('button', { name: 'Đặt chỗ và thanh toán' }));
+
+    await waitFor(() => expect(fetchCombos).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByRole('button', { name: 'Bỏ combo không còn bán' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đặt chỗ và thanh toán' })).toBeDisabled();
+  });
+
+  it('không hiện nút bỏ combo và không xóa combo đã chọn khi danh sách đang tải hoặc tải lỗi', async () => {
+    const user = userEvent.setup();
+    let resolvePending;
+    const fetchCombos = vi
+      .fn()
+      .mockResolvedValueOnce(COMBOS)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error('Lỗi tải combo'))
+      .mockResolvedValueOnce(COMBOS);
+    const createBooking = vi.fn().mockResolvedValue({ id: BOOKING_ID });
+
+    await renderCheckout({ fetchCombos, createBooking });
+    await screen.findByText('Combo 1 người');
+    await user.click(screen.getByRole('button', { name: 'Tăng Combo 1 người' }));
+
+    // Đang tải lại
+    await user.click(screen.getByRole('button', { name: 'Quay lại chọn ghế' }));
+    await screen.findByRole('heading', { name: 'Trang chọn ghế' });
+    await user.click(screen.getByRole('button', { name: 'Quay lại checkout' }));
+
+    await screen.findByText(/Đang tải danh sách combo/);
+    expect(
+      screen.queryByRole('button', { name: 'Bỏ combo không còn bán' }),
+    ).not.toBeInTheDocument();
+
+    // Tải lỗi sau khi resolve rỗng? Resolve thành công không; trigger error bằng reload khi lỗi.
+    await act(async () => {
+      resolvePending(COMBOS);
+    });
+    await screen.findByText('Combo 1 người');
+    expect(screen.getByLabelText('Số lượng Combo 1 người')).toHaveTextContent('1');
+
+    // Quay lại để kích hoạt lần fetch thứ 3 bị lỗi
+    await user.click(screen.getByRole('button', { name: 'Quay lại chọn ghế' }));
+    await screen.findByRole('heading', { name: 'Trang chọn ghế' });
+    await user.click(screen.getByRole('button', { name: 'Quay lại checkout' }));
+
+    await screen.findByText(/Lỗi tải combo/);
+    expect(
+      screen.queryByRole('button', { name: 'Bỏ combo không còn bán' }),
+    ).not.toBeInTheDocument();
+
+    // Tải lại thành công: combo đã chọn vẫn còn nguyên
+    await user.click(screen.getByRole('button', { name: 'Tải lại danh sách combo' }));
+    await screen.findByText('Combo 1 người');
+    expect(screen.getByLabelText('Số lượng Combo 1 người')).toHaveTextContent('1');
+  });
 });

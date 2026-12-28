@@ -21,6 +21,7 @@ import { createMockBooking, fetchMockCombos } from './mocks/checkout.mock.js';
 import { useHoldCountdown } from './use-hold-countdown.js';
 
 const MAX_COMBO_QTY = 20;
+const STALE_COMBO_FIELD_PATTERN = /^combos\.\d+\.comboId$/;
 
 export function CheckoutPage({
   fetchCombos = bookingApi.fetchCombos,
@@ -38,6 +39,7 @@ export function CheckoutPage({
 
   const [combos, setCombos] = useState([]);
   const [combosLoading, setCombosLoading] = useState(false);
+  const [combosLoaded, setCombosLoaded] = useState(false);
   const [combosError, setCombosError] = useState(null);
   const [combosReloadKey, setCombosReloadKey] = useState(0);
   const [submitError, setSubmitError] = useState(null);
@@ -77,11 +79,13 @@ export function CheckoutPage({
       .then((list) => {
         if (!cancelled) {
           setCombos(Array.isArray(list) ? list : []);
+          setCombosLoaded(true);
         }
       })
       .catch((err) => {
         if (!cancelled && !controller.signal.aborted) {
           setCombosError(err?.message || 'Không thể tải danh sách combo. Bạn vẫn có thể đặt vé.');
+          setCombosLoaded(false);
         }
       })
       .finally(() => {
@@ -101,8 +105,9 @@ export function CheckoutPage({
     [state.combos],
   );
 
+  const comboById = useMemo(() => new Map(combos.map((item) => [item.id, item])), [combos]);
+
   const selectedComboItems = useMemo(() => {
-    const comboById = new Map(combos.map((item) => [item.id, item]));
     return selectedComboEntries
       .map(([comboId, quantity]) => {
         const combo = comboById.get(comboId);
@@ -115,7 +120,16 @@ export function CheckoutPage({
         };
       })
       .filter(Boolean);
-  }, [combos, selectedComboEntries]);
+  }, [comboById, selectedComboEntries]);
+
+  const staleComboIds = useMemo(() => {
+    if (combosLoading || combosError || !combosLoaded) {
+      return [];
+    }
+    return selectedComboEntries
+      .filter(([comboId]) => !comboById.has(comboId))
+      .map(([comboId]) => comboId);
+  }, [combosLoading, combosError, combosLoaded, selectedComboEntries, comboById]);
 
   const hasSelectedCombos = selectedComboEntries.length > 0;
   const hasUnresolvedCombos =
@@ -126,6 +140,15 @@ export function CheckoutPage({
 
   const handleReloadCombos = () => {
     setCombosReloadKey((prev) => prev + 1);
+  };
+
+  const handleRemoveStaleCombos = () => {
+    if (staleComboIds.length === 0) {
+      return;
+    }
+    for (const comboId of staleComboIds) {
+      setComboQuantity(comboId, 0);
+    }
   };
 
   const totals = useMemo(() => {
@@ -203,6 +226,7 @@ export function CheckoutPage({
       }
       if (error?.status === 422) {
         const details = Array.isArray(error.details) ? error.details : [];
+        let hasStaleComboError = false;
         for (const detail of details) {
           if (detail?.field === 'contact.fullName') {
             setError('fullName', { message: detail.message });
@@ -210,7 +234,15 @@ export function CheckoutPage({
             setError('email', { message: detail.message });
           } else if (detail?.field === 'contact.phone') {
             setError('phone', { message: detail.message });
+          } else if (
+            typeof detail?.field === 'string' &&
+            STALE_COMBO_FIELD_PATTERN.test(detail.field)
+          ) {
+            hasStaleComboError = true;
           }
+        }
+        if (hasStaleComboError) {
+          handleReloadCombos();
         }
         setSubmitError(error.message || 'Thông tin đặt chỗ chưa hợp lệ. Vui lòng kiểm tra lại.');
         return;
@@ -289,15 +321,20 @@ export function CheckoutPage({
               </Button>
             </div>
           ) : null}
-          {!combosLoading && !combosError && hasUnresolvedCombos ? (
+          {!combosLoading && !combosError && staleComboIds.length > 0 ? (
             <div role="alert" className="space-y-2 text-sm text-destructive">
               <p>
-                Có combo đã chọn chưa thể đối soát với danh sách hiện tại. Vui lòng tải lại danh
-                sách combo trước khi đặt chỗ.
+                Có combo đã chọn không còn bán. Bạn có thể bỏ các combo này để tiếp tục đặt vé hoặc
+                tải lại danh sách combo.
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={handleReloadCombos}>
-                Tải lại danh sách combo
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={handleRemoveStaleCombos}>
+                  Bỏ combo không còn bán
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={handleReloadCombos}>
+                  Tải lại danh sách combo
+                </Button>
+              </div>
             </div>
           ) : null}
           {!combosLoading && combos.length === 0 && !combosError ? (
