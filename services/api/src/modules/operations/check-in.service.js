@@ -29,6 +29,15 @@ export function maskPhone(phone) {
   return `${'*'.repeat(Math.max(3, str.length - 3))}${str.slice(-3)}`;
 }
 
+function throwTicketAlreadyUsed(checkedInAt) {
+  const checkedInAtIso = checkedInAt ? new Date(checkedInAt).toISOString() : '';
+  throw new AppError(
+    'TICKET_ALREADY_USED',
+    409,
+    checkedInAtIso ? `Vé đã được soát trước đó lúc ${checkedInAtIso}` : 'Vé đã được soát trước đó',
+  );
+}
+
 export function createCheckInService({
   repository = createCheckInRepository(),
   now = () => new Date(),
@@ -54,14 +63,7 @@ export function createCheckInService({
       }
 
       if (ticket.status === 'checked_in') {
-        const checkedInAtIso = ticket.checkedInAt ? new Date(ticket.checkedInAt).toISOString() : '';
-        throw new AppError(
-          'TICKET_ALREADY_USED',
-          409,
-          checkedInAtIso
-            ? `Vé đã được soát trước đó lúc ${checkedInAtIso}`
-            : 'Vé đã được soát trước đó',
-        );
+        throwTicketAlreadyUsed(ticket.checkedInAt);
       }
 
       if (ticket.status === 'cancelled') {
@@ -91,7 +93,7 @@ export function createCheckInService({
       if (!updated) {
         const latest = await repository.findTicketByCodeWithContext(ticketCode);
         if (latest?.status === 'checked_in') {
-          throw new AppError('TICKET_ALREADY_USED', 409, 'Vé đã được soát trước đó');
+          throwTicketAlreadyUsed(latest.checkedInAt);
         }
         throw new AppError('INVALID_STATE', 409, 'Trạng thái vé không hợp lệ để soát vé');
       }

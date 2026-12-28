@@ -23,6 +23,22 @@ npm.cmd run dev:web
 
 Mở địa chỉ `Local` mà Vite in ra, mặc định là http://localhost:5173.
 
+### Chế độ dữ liệu giả cho danh mục phim (chỉ dùng khi dev)
+
+Khi backend catalog chưa chạy cục bộ, có thể bật bộ giả lập cô lập cho trang chủ,
+danh sách phim, gợi ý tìm kiếm và lịch chiếu bằng biến môi trường:
+
+```powershell
+$env:VITE_CATALOG_MOCK='1'; npm.cmd run dev:web
+```
+
+- Chỉ hoạt động khi `import.meta.env.DEV && import.meta.env.VITE_CATALOG_MOCK === '1'`;
+  không bao giờ tự kích hoạt ở bản build production.
+- Dùng trực tiếp fixture và bộ lọc thuần khiết tại `src/mocks/catalog/` và
+  `src/features/catalog/`, luôn trả lịch chiếu theo múi giờ `Asia/Ho_Chi_Minh` và
+  loại bỏ suất đã qua hoặc chưa mở bán.
+- Bỏ biến `VITE_CATALOG_MOCK` (hoặc đặt khác `1`) để gọi thẳng Core API qua `apiFetch`.
+
 ## Cấu trúc chính
 
 | Đường dẫn trong `apps/web` | Vai trò |
@@ -52,7 +68,11 @@ Inter. `font-variant-numeric: tabular-nums` được kế thừa từ body để
 
 ## Token màu dùng chung
 
-Thanh đầu trang khách hàng và quản trị có nút chuyển giao diện sáng/tối tạm thời.
+Thanh đầu trang khách hàng và quản trị có nút icon mở dropdown chọn Sáng/Tối.
+Menu hiển thị lựa chọn hiện tại và hỗ trợ bàn phím, Escape, trả focus về nút.
+Logo tự đổi giữa `lumia_logo_dark.png` và `lumia_logo_light.png` theo mode,
+kể cả khi đổi mode mà không remount layout. `lib/theme.js` giữ thao tác cập nhật
+class, màu trình duyệt và subscription dùng chung cho logo/nút.
 Lựa chọn giữ nguyên khi điều hướng trong SPA; tải lại trang sẽ trở về nền tối.
 Nút không lưu tùy chọn vào Web Storage hay thay đổi phiên đăng nhập.
 
@@ -250,3 +270,90 @@ Xem [checklist bàn giao 5.2](docs/task-5.2-checklist.md) để kiểm tra cuố
 Tham khảo API trình duyệt: [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API),
 [BroadcastChannel](https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel),
 [storage event](https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).
+
+## Bảng dữ liệu dùng chung (`DataTable`)
+
+Import `DataTable` và `useDataTable` từ `@/components/data-table`.
+
+- `useDataTable({ sortKeys, filterKeys, defaultSort, filters })`: đồng bộ `page`,
+  `pageSize`, `sort` và các bộ lọc được phép lên URL, giữ nguyên tham số URL không
+  liên quan và `#hash` qua mọi thao tác, tự đặt lại về trang 1 khi đổi lọc, sắp xếp
+  hoặc số dòng mỗi trang, và giữ tham chiếu `query` ổn định với cấu hình inline.
+  - `filterKeys`: danh sách khóa lọc tự do (ví dụ `q` cho tìm kiếm).
+  - `filters`: dùng chung cấu trúc `[{ key, label, options: [{ value, label }] }]`
+    với `DataTable`; các khóa trong `filters` được tự động gộp vào danh sách lọc và
+    chỉ chấp nhận các `value` không rỗng đã khai báo (chuẩn hóa sang chuỗi), bỏ qua
+    giá trị lạ từ URL hoặc `setFilter` trước khi gửi API.
+  - Trả về `{ query, setPage, setPageSize, setSort, setFilter, reset }`; `setPage`
+    hỗ trợ tùy chọn `{ replace: true }` để thay thế mục lịch sử hiện tại.
+- `DataTable`: hiển thị bảng dữ liệu, thanh tìm kiếm/lọc, phân trang và các trạng
+  thái đang tải, rỗng, lỗi (kèm `onRetry`). Ô mặc định hiển thị `—` cho giá trị
+  rỗng và `Có`/`Không` cho giá trị `boolean` (cột có `render` tùy biến giữ nguyên).
+  Khi `loading` hoặc `error`, ẩn phạm vi kết quả và vô hiệu hóa điều khiển phân
+  trang (gồm chọn số dòng mỗi trang); ở trạng thái rỗng vẫn hiển thị nút trang
+  trước/sau bị vô hiệu hóa. Khi dữ liệu tải thành công và `meta` mới khớp trang hiện
+  tại nhưng vượt quá `meta.totalPages` (`totalPages === 0` quy về trang 1), tự động
+  chuyển về trang hợp lệ cuối bằng điều hướng `replace`.
+
+```jsx
+import { useQuery } from '@tanstack/react-query';
+import { DataTable, useDataTable } from '@/components/data-table';
+import { apiFetch } from '@/lib/api';
+
+const COLUMNS = [
+  { key: 'title', label: 'Tên phim', sortable: true },
+  { key: 'status', label: 'Trạng thái' },
+  {
+    key: 'durationMinutes',
+    label: 'Thời lượng',
+    render: (row) => `${row.durationMinutes} phút`,
+  },
+];
+
+const FILTERS = [
+  {
+    key: 'status',
+    label: 'Trạng thái',
+    options: [
+      { value: 'now_showing', label: 'Đang chiếu' },
+      { value: 'coming_soon', label: 'Sắp chiếu' },
+      { value: 'ended', label: 'Đã kết thúc' },
+    ],
+  },
+];
+
+export function MoviesTable() {
+  const table = useDataTable({
+    sortKeys: ['title'],
+    filterKeys: ['q'],
+    filters: FILTERS,
+    defaultSort: 'title:asc',
+  });
+
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ['admin-movies', table.query],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams(
+        Object.entries(table.query).map(([key, value]) => [key, String(value)]),
+      );
+      return apiFetch(`/movies?${params}`, { signal });
+    },
+  });
+
+  return (
+    <DataTable
+      title="Danh sách phim"
+      columns={COLUMNS}
+      data={data?.data ?? []}
+      meta={data?.meta}
+      table={table}
+      searchKey="q"
+      searchPlaceholder="Tìm theo tên phim…"
+      filters={FILTERS}
+      loading={isPending}
+      error={error}
+      onRetry={refetch}
+    />
+  );
+}
+```

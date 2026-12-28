@@ -8,16 +8,19 @@
     "./knex-mappers": "./src/knex-mappers.js",
     "./knex-config": "./src/knex-config.js",
     "./auth": "./src/auth.js",
+    "./users": "./src/users.js",
     "./seat-rules": "./src/seat-rules.js",
     "./totals": "./src/totals.js",
     "./webhooks": "./src/webhooks.js",
-    "./operations": "./src/operations.js"
+    "./operations": "./src/operations.js",
+    "./service-auth": "./src/service-auth.js"
   },
   "scripts": {
     "lint": "eslint .",
     "test": "vitest run"
   },
   "dependencies": {
+    "jose": "^6.3.1",
     "zod": "^4.6.7"
   }
 }

@@ -57,9 +57,21 @@ services:
       SEED_ON_START: ${SEED_ON_START:-true}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-Demo@12345}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:?Cần cấu hình JWT_SECRET trong .env}
+      JWT_ISSUER: ${JWT_ISSUER:-cinema-core}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cinema-web}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:8080}
       PAYMENT_BASE_URL: http://payment:3002
       NOTIFICATION_BASE_URL: http://notification:3003
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-must-be-at-least-32-bytes}
+      JWT_ISSUER: ${JWT_ISSUER:-cinema-core}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cinema-web}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
+      NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY:-}
+      SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:-}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-}
     ports:
       - '3001:3001'
     healthcheck:
@@ -95,6 +107,10 @@ services:
       DB_POOL_MAX: ${DB_POOL_MAX:-5}
       STATEMENT_TIMEOUT_MS: ${STATEMENT_TIMEOUT_MS:-5000}
       CORE_WEBHOOK_URL: http://api:3001/internal/webhooks/payment
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:-}
+      SERVICE_TOKEN_AUDIENCE: payment
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-}
     ports:
       - '3002:3002'
     healthcheck:
@@ -127,6 +143,9 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
       SMTP_FROM: ${SMTP_FROM:-Cinema <no-reply@cinema.test>}
+      NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY:-}
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:-}
+      SERVICE_TOKEN_AUDIENCE: notification
     ports:
       - '3003:3003'
     healthcheck:

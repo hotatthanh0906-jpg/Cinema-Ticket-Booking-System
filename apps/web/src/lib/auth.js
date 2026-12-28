@@ -2,6 +2,17 @@ let accessToken = null;
 let authVersion = 0;
 
 const authListeners = new Set();
+const accessTokenListeners = new Set();
+
+export function subscribeAccessTokenChange(listener) {
+  if (typeof listener !== 'function') throw new TypeError('Listener phải là một hàm.');
+  accessTokenListeners.add(listener);
+  return () => accessTokenListeners.delete(listener);
+}
+
+function notifyAccessTokenChange() {
+  for (const listener of [...accessTokenListeners]) listener();
+}
 
 function notifyAuthChange() {
   for (const listener of [...authListeners]) {
@@ -40,10 +51,12 @@ export function setAccessToken(token, { newSession = true } = {}) {
     authVersion += 1;
     notifyAuthChange();
   }
+  notifyAccessTokenChange();
 }
 
 export function clearAccessToken() {
   accessToken = null;
   authVersion += 1;
   notifyAuthChange();
+  notifyAccessTokenChange();
 }

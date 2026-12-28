@@ -293,6 +293,7 @@ describe('Operations API: POST /check-ins & GET /showtimes/:id/attendees', () =>
     expect(statuses).toEqual([200, 409]);
     const failed = r1.status === 409 ? r1 : r2;
     expect(failed.body.error.code).toBe('TICKET_ALREADY_USED');
+    expect(failed.body.error.message).toContain('2026-12-25T13:00:00.000Z');
   });
 
   it('từ chối 404 khi staff rạp khác soát vé (chống IDOR) và cho phép admin (200)', async () => {

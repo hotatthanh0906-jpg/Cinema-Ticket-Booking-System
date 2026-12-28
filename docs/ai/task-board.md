@@ -15,7 +15,7 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 1.3 | Refresh token: băm, cookie, xoay vòng, phát hiện dùng lại | 1 | BE | 4 | 2 | PHTA | Chờ review |
 | 1.4 | Đổi/quên mật khẩu, khóa tài khoản, đăng xuất | 1 | BE | 2 | 2 | PHTA | Chờ review |
 | 1.5 | Middleware authorize, scopeToCinema, kiểm tra quyền sở hữu | 1 | BE | 3 | 2 | PHTA | Chờ review |
-| 1.6 | helmet, CORS, kiểm tra Origin, rate limit đăng nhập | 1 | BE | 1 | 2 | | Chưa làm |
+| 1.6 | helmet, CORS, kiểm tra Origin, rate limit đăng nhập | 1 | BE | 1 | 2 | PHTA | Chờ review |
 | 2.1 | Schema, migration, seed danh mục (cinemas, rooms, seats, genres, movies, showtimes, price_rules, combos) | 2 | BE | 2 | 1 | Duy Anh | Đang làm |
 | 2.2 | CRUD cụm rạp, phòng chiếu, sơ đồ ghế | 2 | BE | 3 | 1 | Duy Anh | Đang làm |
 | 2.3 | CRUD phim, thể loại | 2 | BE | 2 | 1 | Duy Anh | Đang làm |
@@ -43,12 +43,12 @@ Tuần là tuần dự kiến hoàn thành (1, 2 hoặc 3). Mã task dùng trong
 | 5.5a | Bước thanh toán (gọi Payment qua Core) và trang vé QR | 4 | FE | 3 | 2 | | Chưa làm |
 | 5.5b | BookingProvider (Context + useReducer), chọn bắp nước, form thông tin, đếm ngược giữ ghế | 3 | FE | 5 | 2 | | Chưa làm |
 | 5.6 | Guest checkout, tra cứu và hủy vé bằng mã | 3 | FE | 3 | 3 | | Chưa làm |
-| 5.7 | Đăng ký, đăng nhập, xác thực email, hồ sơ, lịch sử đặt vé | 1 | FE | 4 | 2 | | Chưa làm |
-| 6.1 | Layout admin, route guard theo vai trò | 1 | FE | 3 | 3 | | Chưa làm |
+| 5.7 | Đăng ký, đăng nhập, xác thực email, hồ sơ, lịch sử đặt vé | 1 | FE | 4 | 2 | PHTA | Chờ review |
+| 6.1 | Layout admin, route guard theo vai trò | 1 | FE | 3 | 3 | PHTA | Chờ review |
 | 6.2 | DataTable dùng chung | 2 | FE | 3 | 2 | | Chưa làm |
 | 6.3 | CRUD cụm rạp, phòng chiếu, trình chỉnh sơ đồ ghế | 2 | FE | 5 | 2 | | Chưa làm |
 | 6.4 | CRUD phim, suất chiếu, bảng giá, combo | 2 | FE | 5 | 3 | | Chưa làm |
-| 6.5a | Quản lý người dùng (admin) | 1 | FE | 1 | 3 | | Chưa làm |
+| 6.5a | Quản lý người dùng (admin) | 1 | FE | 1 | 3 | PHTA | Chờ review |
 | 6.5b | Quản lý đặt chỗ (admin, manager) | 3 | FE | 1 | 3 | | Chưa làm |
 | 6.5c | Màn hình soát vé cho staff | 4 | FE | 1 | 3 | | Chưa làm |
 | 6.6 | Dashboard báo cáo với Recharts | 4 | FE | 3 | 3 | | Chưa làm |

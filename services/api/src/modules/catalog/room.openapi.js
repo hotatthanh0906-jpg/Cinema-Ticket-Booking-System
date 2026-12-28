@@ -27,7 +27,7 @@ const readErrors = {
 export function registerRoomPaths(registry) {
   const path = '/api/v1/cinemas/{cinemaId}/rooms';
   const byId = '/api/v1/rooms/{id}';
-  const security = [{ bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
   const scope = 'Quản lý chỉ xem được phòng thuộc rạp của mình. Truy cập ngoài phạm vi trả 404.';
   registry.registerPath({
     method: 'get',

@@ -17,7 +17,7 @@ Trong lúc mảng chủ sở hữu chưa xong, mảng khác dùng bản giả (s
 | Mảng 2 | `modules/catalog/showtime.service` | `getShowtimeForSale(showtimeId)` trả suất kèm phòng, `cinemaId`, `startsAt`, `endsAt`, `format`, `status`; ném `NOT_FOUND` hoặc `INVALID_STATE` nếu không `on_sale` |
 | Mảng 3 | `modules/booking/booking.service` | `confirmPayment({ bookingId, paymentId, amount })` chuyển `confirmed`, tạo vé, gọi Notification; `markPaymentFailed({ bookingId, paymentId })`; `markRefunded({ bookingId, paymentId })`. Phải idempotent |
 | Mảng 4 | `integrations/service-token` | `signServiceToken({ aud, scope })` trả JWT Ed25519 hạn 60 giây |
-| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount })`, `simulatePayment(paymentId, outcome)`, `refundPayment(paymentId, amount)`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
+| Mảng 4 | `integrations/payment-client` | `createPayment({ bookingId, amount, requestId })`, `simulatePayment(paymentId, { outcome, failureReason, requestId })`, `refundPayment(paymentId, { amount, requestId })`; có timeout, gửi `X-API-Key`, token dịch vụ, `X-Request-Id` |
 | Mảng 4 | `integrations/notification-client` | `sendEmailVerification`, `sendPasswordReset`, `sendBookingConfirmation`, `sendBookingCancellation`; có retry tối đa 3 lần; lỗi gửi email không làm hỏng giao dịch chính |
 | Mảng 4 | `modules/webhooks/payment.controller` | Xác thực HMAC, timestamp, event id rồi gọi `booking.service` của mảng 3 |
 
@@ -26,6 +26,32 @@ Seed chạy theo tên file tăng dần, danh mục **trước** người dùng (
 Thứ tự migration (theo khóa ngoại): `001_cinemas` (mảng 2, làm ngay ngày đầu), `002_users` (mảng 1), `003_catalog` (mảng 2), `004_booking` (mảng 3), `005_webhooks` (mảng 4). Payment có `services/payment/migrations/001_payments` (mảng 4).
 
 PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo database trong Docker Compose, `knexfile.js`, `src/db.js`, script `migrate`, `migrate:rollback`, `seed`, CSDL test. Mảng khác chỉ viết migration và seed cho bảng của mình, không tự sửa các file nền này; cần đổi thì gửi PR nhỏ cho mảng 4 duyệt.
+
+### Điểm nối bảo mật HTTP — task 1.6
+
+- `loadSecurityConfig(environment?)` ở `config/security-config.js` trả
+  `{ allowedOrigins }`, dùng cùng schema parse origin với `loadRefreshConfig`.
+  Production bắt buộc `ALLOWED_ORIGINS`; development/test mặc định hai origin
+  cục bộ 5173 và 8080. Cấu hình sai làm khởi tạo ứng dụng thất bại.
+- `createSecurityHeaders()` và `createDocsCsp()` ở `middlewares/security.js`
+  dùng cho header toàn app và CSP riêng Swagger UI. SSR đặt CSP riêng như trước.
+- `createApiSecurity({ allowedOrigins })` trả Express Router đã gắn CORS,
+  limiter toàn cục 300 request/phút/IP và JSON parser 100kb. Gắn các router
+  nghiệp vụ lên router trả về, rồi mount đúng một lần tại `/api/v1`, sau webhook.
+  `mountRoutes` tái sử dụng factory này cho mọi router API;
+  không gắn lại một limiter/parser thứ hai.
+- `createApp({ allowedOrigins?, auth?, ... })` nhận `auth` là object dependency
+  đầy đủ của `createAuthRouter` (service, cookie và authenticate). App ghi đè
+  `auth.allowedOrigins` bằng `allowedOrigins` chung để CORS và Origin thống nhất.
+  Khung route vẫn nhận các dependency auth dạng tham số riêng như trước;
+  cả hai cách dùng chung CORS, limiter và JSON parser ở apiRouter.
+  Các module nghiệp vụ khác và composition service thật vẫn thuộc khung mount
+  route của nhóm; không có service giả mặc định để thay thế khâu tích hợp.
+- `createRateLimit({ windowMs, limit })`, `createGlobalRateLimit()` và
+  `createLoginRateLimit()` ở `middlewares/rate-limit.js` tạo instance/store mới
+  mỗi lần gọi. Auth router tự gắn login limiter 10 request/15 phút/IP, trước
+  validate/service, kể cả khi được mount độc lập. Không gắn thêm limiter đăng
+  nhập lần hai tại khung route. Hạn mức khác dùng factory theo task sở hữu.
 
 ### Điểm nối đăng nhập giữa task 1.2, 1.3 và 1.4
 
@@ -176,6 +202,16 @@ Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 - Trả về `{ seats: [{ seatId, label, type, price }], combos: [{ comboId, name, quantity, unitPrice, totalPrice }], seatAmount, comboAmount, totalAmount }` (số nguyên VND, giữ nguyên thứ tự đầu vào).
 - Giả định: mỗi ghế (kể cả ghế đôi `colSpan = 2`) tính 1 dòng giá; dữ liệu đầu vào đã qua zod, nếu sai kiểu hoặc không phải số nguyên ném `TypeError`, nếu `seats` rỗng / giá âm / `quantity < 1` ném `RangeError`.
 
+### Hồ sơ cá nhân — backend phụ thuộc task 5.7
+
+`createUsersRepository(db)` → `createUsersService({ repository })` →
+`createUsersRouter({ service, authenticate })`, mount ở `/api/v1/users` sau JSON
+parser 100kb và middleware bảo mật chung. Dùng `createAuthenticate` mặc định,
+không bỏ qua khóa tạm. Router fail-closed nếu thiếu authenticate và kiểm tra lại
+req.user trước khi gọi service. `registerUsersPaths(registry)` đăng ký GET/PATCH
+`/api/v1/users/me` vào bộ sinh OpenAPI chung. DTO/quy tắc phone nằm trong API
+contract; không cần migration mới. Module không tự gắn endpoint của mảng khác.
+
 ## Front-end (apps/web)
 
 | Chủ sở hữu | Thành phần | Ghi chú |
@@ -189,3 +225,37 @@ Chi tiết `calculateTotals({ seats, combos = [], priceMap })`:
 | Mảng 4 | `features/operations/QrTicket` | Hiển thị vé và mã QR từ `ticketCode` |
 
 Mọi component dùng `lib/api.js` và `lib/format.js`, không tự gọi `fetch` hay tự định dạng tiền, ngày.
+
+### Route guard quản trị — task 6.1
+
+`features/auth/require-role.jsx` xuất mặc định `RequireRole({ roles, children? })`.
+Chờ khôi phục phiên và hồ sơ từ `useAuth`; guest chuyển đến `/login` với
+`state.from` chứa pathname, search và hash; lỗi hồ sơ có nút refetch; sai vai trò
+hiển thị từ chối truy cập. Khi hợp lệ render children hoặc Outlet. RequireCustomer
+dùng lại guard này. Không suy ra quyền từ URL hay dữ liệu lưu trong trình duyệt.
+
+AdminLayout bọc toàn bộ shell bằng guard staff/manager/admin, kể cả route `*`.
+`features/admin/admin-navigation.js` cung cấp ADMIN_NAV_ITEMS và ADMIN_ROUTE_ITEMS
+cho cả menu lẫn guard từng trang theo bảng route trong 01-conventions.md. Trang
+phòng có guard admin dù không có mục sidebar. Header tái sử dụng AccountNavigation
+và luồng đăng xuất 5.7. Các mảng thêm trang quản trị giữ lại guard server của API.
+
+### Quản lý người dùng — task 6.5a
+
+`createUsersService` bổ sung `listUsers(filters)`, `createUser(actorId, input)` và
+`updateUser(actorId, targetId, input)`; DTO/schema ở `@cinema/shared/users`.
+`mountRoutes` nhận `usersService` + `authenticate` (hoặc `auth.authenticate`), hoặc
+`usersRouter` đã cấu hình. Server khởi tạo repository/service và authenticate thật
+từ JWT config; thiếu cấu hình JWT làm khởi động thất bại, không có auth giả.
+OpenAPI registry chung đăng ký cả users/me và ba endpoint quản trị.
+
+Repository serialize thay đổi quản trị bằng advisory lock trong transaction, rồi
+khóa admin active theo id và user mục tiêu. Kiểm tra lại quyền người thao tác sau
+khi khóa; mọi thu hồi refresh dùng transaction hiện tại, users trước token.
+Không đổi DB schema. Quy tắc role–rạp, tài khoản pending và DTO ở API contract.
+
+FE `/admin/users` dùng guard 6.1, query key `['admin-users', 'list', authVersion,
+filters]`, bộ lọc/phân trang trên URL và invalidate sau mutation. Bảng riêng trong
+feature users, không thay DataTable task 6.2. Danh sách rạp đọc đủ các trang từ
+API; chỉ dùng fixture rạp khi DEV và VITE_ADMIN_CINEMAS_MOCK=1, không fallback tự
+động khi API lỗi. Fixture này không cấp danh tính hay bỏ qua route guard.

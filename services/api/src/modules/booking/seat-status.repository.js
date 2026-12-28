@@ -23,7 +23,7 @@ export function createSeatStatusRepository(db) {
 
     findActiveHolds(showtimeId, nowDate) {
       return db('seat_holds')
-        .select('seat_id', 'user_id', 'guest_token_hash')
+        .select('seat_id', 'user_id', 'guest_token_hash', 'booking_id')
         .where({ showtimeId })
         .andWhere('expires_at', '>', nowDate);
     },

@@ -52,6 +52,33 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 
 ## 2. Core API: tài khoản và người dùng (mảng 1)
 
+### Bảo mật HTTP và giới hạn tần suất (task 1.6)
+
+- `/api/v1` giới hạn 300 request/phút/IP; riêng `POST /auth/login` thêm giới hạn
+  10 request/15 phút/IP, tính cả thành công và lỗi validation/nghiệp vụ. Limiter
+  đăng nhập chạy trước validate và service (bcrypt/DB). JSON sai cú pháp hoặc quá
+  lớn bị parser chung từ chối trước khi đến limiter đăng nhập, vẫn tính vào
+  giới hạn toàn cục. Đây là giới hạn theo IP, độc lập với khóa tài khoản sau 5 lần
+  sai mật khẩu của task 1.4.
+- Vượt ngưỡng trả 429 `RATE_LIMITED`, `Retry-After` là số giây nguyên cần chờ,
+  lỗi JSON chuẩn có `requestId`, `Cache-Control: no-store`. Các header `RateLimit`
+  và `RateLimit-Policy` mô tả hạn mức. Bộ đếm trong bộ nhớ riêng cho mỗi instance;
+  khởi động lại process sẽ reset và chưa chia sẻ giữa nhiều replica.
+- CORS chỉ áp dụng `/api/v1`, dùng `ALLOWED_ORIGINS`, bật credentials, không dùng
+  wildcard. Origin ngoài danh sách hoặc `null` không nhận header cho phép CORS;
+  middleware không tự biến chúng thành lỗi 500. Request server-to-server không
+  có Origin vẫn đi tiếp. Refresh/logout luôn có kiểm tra Origin riêng trả 403.
+- Preflight hợp lệ được trả 204 trước parser và limiter. Cho phép các header
+  `Authorization`, `Content-Type`, `X-Guest-Token`, `X-Request-Id`; expose
+  `X-Request-Id`, `Retry-After`, `RateLimit`, `RateLimit-Policy` cho trình duyệt.
+- Helmet gắn header bảo mật chung. `/docs` giữ CSP với script cùng origin,
+  style inline và ảnh data; chỉ tắt `upgrade-insecure-requests` riêng docs khi
+  chạy HTTP cục bộ. CSP chặt của `/share/movies/:id` được giữ nguyên.
+- JSON parser giới hạn 100kb chỉ nằm trong router `/api/v1`, sau nhánh webhook
+  dùng raw body. CORS và limiter API không áp dụng webhook, SSR, docs hay health.
+
+### Endpoint
+
 | Endpoint | Quyền | Mô tả |
 | :-- | :-- | :-- |
 | `POST /auth/register` | G | Body `email`, `password`, `fullName`; `phone` tùy chọn (quy tắc bên dưới). 201, trả hồ sơ chờ xác thực theo mẫu bên dưới và gửi email xác thực. 409 `EMAIL_TAKEN`. |
@@ -68,6 +95,53 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `GET /users` | A | Lọc `role`, `status`, `q`; phân trang. |
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
 | `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
+
+### Quản lý người dùng — task 6.5a
+
+- Ba endpoint quản trị chỉ dành cho admin; GET/PATCH `/users/me` vẫn cho C/S/M/A.
+  Mọi phản hồi users có `Cache-Control: no-store`. DTO quản trị chỉ gồm
+  `{ id, email, fullName, role, cinemaId, status, createdAt }`; không có mật khẩu,
+  hash, bộ đếm đăng nhập hoặc token. `createdAt` là ISO 8601 UTC.
+- GET `/users` lọc `role`, `status`, `q` (tối đa 200 ký tự, tìm chuỗi con không
+  phân biệt hoa thường trong email/họ tên; `%`, `_`, `\` là ký tự thường).
+  `page` mặc định 1, `pageSize` mặc định 20/tối đa 100. Sort cho phép `createdAt`,
+  `fullName`, `email` với asc/desc, mặc định `createdAt:desc`, thêm id để ổn định.
+  Response `{ data: [DTO], meta: { page, pageSize, total, totalPages } }`.
+- POST chỉ tạo staff/manager gắn một rạp tồn tại. Admin xác nhận email khi tạo,
+  nên tài khoản có `status: active`, `emailVerifiedAt` bằng thời điểm tạo và có
+  thể đăng nhập ngay. Mật khẩu theo rule đăng ký. Thành công 201 `{ data: DTO }`,
+  `Location: /api/v1/users/<id>`. Trùng email (kể cả đồng thời) trả 409 EMAIL_TAKEN;
+  rạp không tồn tại trả 422 VALIDATION_ERROR với field cinemaId.
+- PATCH body không rỗng, chỉ nhận role/cinemaId/status; trả 200 `{ data: DTO }`.
+  Kiểm tra cặp role–cinema sau khi kết hợp body với bản ghi hiện tại: staff/manager
+  bắt buộc có rạp hợp lệ; customer/admin không có rạp. Chuyển khỏi vai trò nhân sự
+  tự xóa cinemaId; cố gửi cinemaId khác null cho customer/admin trả 422.
+- Không được tự khóa/tự hạ quyền hoặc làm mất admin active cuối cùng: 409
+  INVALID_STATE. Cập nhật quản trị khóa các admin active theo thứ tự id, kiểm tra
+  lại người thao tác, sau đó khóa user mục tiêu; thu hồi token sau khóa user.
+- Có thể khóa tài khoản pending_verification; vẫn giữ emailVerifiedAt null.
+  Không cho chuyển sang active khi chưa xác thực email: 409 INVALID_STATE,
+  kể cả sau khi đã khóa. Mở khóa tài khoản đã xác thực xóa khóa tạm/bộ đếm sai;
+  không khôi phục các phiên đã thu hồi. Khóa user và revokeAllForUser commit
+  trong cùng transaction. Tài khoản không tồn tại trả 404 NOT_FOUND.
+
+### Hồ sơ cá nhân — phụ thuộc task 5.7
+
+`GET /users/me` và `PATCH /users/me` yêu cầu authenticate thật, cho mọi vai trò
+tài khoản đã active/xác thực theo bảng endpoint; trang FE `/me` vẫn chỉ cho
+customer theo quy ước route. Thành công trả 200:
+
+```json
+{ "data": { "id": "11111111-1111-4111-8111-111111111111", "email": "an@example.com", "fullName": "Nguyễn Văn An", "phone": null, "role": "customer", "cinemaId": null } }
+```
+
+DTO chỉ có sáu trường này; phone là chuỗi +84 hoặc null nếu chưa cung cấp.
+PATCH nhận ít nhất một trong fullName, phone và từ chối trường khác bằng 422.
+fullName theo quy tắc đăng ký. Bỏ phone giữ nguyên; gửi chuỗi rỗng/khoảng trắng
+xóa số (lưu NULL); null bị từ chối. Thành công trả hồ sơ mới. Không đổi email,
+role, cinemaId, status qua endpoint này. Không nhận userId từ body/query.
+Response luôn no-store; thiếu/sai/hết hạn JWT, khóa tài khoản và lỗi DB tuân theo
+middleware task 1.5. Nếu user biến mất sau authenticate, trả 401 INVALID_TOKEN.
 
 ### Mật khẩu, khóa đăng nhập và đăng xuất (task 1.4)
 
@@ -260,6 +334,14 @@ Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_a
 | `POST /me/bookings/:id/cancel` | C | Hủy theo chính sách. |
 | `GET /bookings` | M (rạp mình), A | Lọc `cinemaId`, `showtimeId`, `status`, `code`, `from`, `to`; phân trang. |
 | `POST /bookings/:id/cancel` | M (rạp mình), A | Hủy hộ khách. |
+
+### DTO lịch sử cá nhân dùng cho task 5.7
+
+`GET /me/bookings` trả `{ data: [...], meta: { page, pageSize, total, totalPages } }`.
+Mỗi phần tử có tối thiểu `id`, `code`, `status`, `totalAmount` (số nguyên VND),
+`createdAt` (ISO UTC). FE dùng pageSize 20, sort `createdAt:desc`; backend lọc theo
+userId đã xác thực, không nhận userId của người khác từ client. API do mảng 3
+triển khai; FE không tự suy ra lịch sử từ sessionStorage hay dữ liệu guest.
 
 ## 5. Core API: vận hành, báo cáo, nội bộ (mảng 4)
 

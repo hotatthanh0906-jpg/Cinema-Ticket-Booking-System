@@ -15,7 +15,7 @@ const missing = failure('Không tìm thấy combo (NOT_FOUND).');
 export function registerComboPaths(registry) {
   const path = '/api/v1/combos';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
 
   registry.registerPath({
     method: 'get',
