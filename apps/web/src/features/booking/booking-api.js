@@ -50,6 +50,32 @@ export function createBookingApi(fetcher = apiFetch) {
     },
 
     /**
+     * Lấy danh sách combo đang bán (`GET /api/v1/combos`).
+     *
+     * @param {{ signal?: AbortSignal }} [params]
+     */
+    async fetchCombos({ signal } = {}) {
+      const payload = await fetcher('/combos?pageSize=100', {
+        method: 'GET',
+        signal,
+      });
+      return Array.isArray(payload?.data) ? payload.data : [];
+    },
+
+    /**
+     * Tạo đặt chỗ ở trạng thái `pending_payment` (`POST /api/v1/bookings`).
+     *
+     * @param {{ holdId: string, contact: { fullName: string, email: string, phone: string }, combos?: Array<{ comboId: string, quantity: number }> }} params
+     */
+    async createBooking({ holdId, contact, combos = [] }) {
+      const payload = await fetcher('/bookings', {
+        method: 'POST',
+        json: { holdId, contact, combos },
+      });
+      return payload.data;
+    },
+
+    /**
      * Khách vãng lai tra cứu đặt chỗ bằng mã và email (`POST /api/v1/guest/bookings/lookup`).
      *
      * @param {{ code: string, email: string, signal?: AbortSignal }} params
