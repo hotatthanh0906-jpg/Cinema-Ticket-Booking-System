@@ -217,9 +217,20 @@ schema `password_repo_test_<uuid>` của `cinema_core_test`, có rollback và c�
 thực thật; chỉ callback gửi email còn dùng bản giả. Hook đăng nhập, dịch vụ,
 repository, bcrypt và cookie là thật.
 
-Runtime `app.js` vẫn chưa gắn auth và Notification client. Không đưa bản giả vào
-runtime; không coi callback gửi email trong test là bằng chứng đã chạy Mailpit
-hay E2E Compose/cloud.
+Runtime `server.js` gọi `await createAuthDependencies({ db, logger, jwtConfig })`
+trước khi mở cổng, rồi truyền `auth` vào `createServerApp`. Helper ghép repository,
+auth/refresh/password service, login-attempt hooks và cookie helpers thật. Bản băm
+mật khẩu giả cho email không tồn tại được tạo một lần khi khởi động. `WEB_BASE_URL`
+và cấu hình refresh được kiểm tra trước khi server nhận request.
+
+Callback xác minh email và đặt lại mật khẩu gọi Notification client thật, gộp
+`requestId` của đối số metadata vào object mà client nhận. Middleware riêng cho
+`change-password` bật `allowTemporaryLock: true`; các route bảo vệ khác giữ guard
+thông thường. Khóa quản trị vẫn bị từ chối.
+
+`auth-entrypoint.test.js` dùng đúng composition helper và factory của server,
+PostgreSQL/JWT/bcrypt/cookie thật, chỉ giả lập việc gửi Notification trong test.
+Không coi callback gửi email trong test là bằng chứng đã chạy Mailpit hay E2E cloud.
 
 ### Kết quả kiểm chứng task 1.4 — 23/12/2026
 

@@ -57,7 +57,12 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 
 Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
 `createRefreshTokenService` và `createRefreshCookie`; task 1.4 cung cấp hook
-`createLoginAttemptsService`. Phần khởi tạo ứng dụng đầy đủ còn chờ tích hợp.
+`createLoginAttemptsService`. `server.js` ghép chúng qua helper bất đồng bộ
+`createAuthDependencies({ db, logger, jwtConfig, refreshConfig?, webBaseUrl?,
+notificationClient?, now? })` ở `src/create-auth-dependencies.js`, rồi truyền
+object `auth` vào `createServerApp`. Helper dùng client/repository thật làm mặc
+định và tạo dummy bcrypt hash một lần trước `listen`. Các option bổ sung phục vụ
+kiểm thử hoặc truyền cấu hình đã được kiểm tra; không cần đổi các service hiện có.
 Bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
 
 | Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |

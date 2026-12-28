@@ -25,6 +25,7 @@ export function createServerApp({
   getPriceMap = defaultGetPriceMap,
   paymentClient = defaultPaymentClient,
   notificationClient = defaultNotificationClient,
+  auth,
   now,
   ...appOptions
 }) {
@@ -75,6 +76,7 @@ export function createServerApp({
     seatHoldService,
     bookingService,
     usersService,
+    auth,
     ...appOptions,
   });
 
