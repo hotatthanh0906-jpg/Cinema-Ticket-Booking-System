@@ -375,4 +375,37 @@ describe('QrTicket & PaymentPage (5.5a)', () => {
     unmount();
     expect(capturedSignal.aborted).toBe(true);
   });
+
+  it('GET lỗi liên tục lúc chờ xác nhận vẫn dừng ở giới hạn poll và hiện "Kiểm tra lại"', async () => {
+    const user = userEvent.setup();
+    const getBookingDetail = vi
+      .fn()
+      .mockResolvedValueOnce(SAMPLE_PENDING_BOOKING)
+      .mockRejectedValue(Object.assign(new Error('Network down'), { status: 500 }));
+    const createBookingPayment = vi
+      .fn()
+      .mockResolvedValue({ paymentId: 'pay-err-poll', status: 'pending' });
+    const simulateBookingPayment = vi
+      .fn()
+      .mockResolvedValue({ paymentId: 'pay-err-poll', status: 'pending' });
+
+    renderPaymentPage(
+      { getBookingDetail, createBookingPayment, simulateBookingPayment },
+      { pollIntervalMs: 10, maxPollAttempts: 3 },
+    );
+
+    await screen.findByText('CB7K9Q2M');
+    await user.click(screen.getByRole('button', { name: 'Thanh toán giả lập (Thành công)' }));
+
+    expect(
+      await screen.findByText(/Đang xác nhận giao dịch, vui lòng kiểm tra lại sau ít phút/i),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Kiểm tra lại' }).length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    const callsAfterTimeout = getBookingDetail.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(getBookingDetail.mock.calls.length).toBe(callsAfterTimeout);
+  });
 });

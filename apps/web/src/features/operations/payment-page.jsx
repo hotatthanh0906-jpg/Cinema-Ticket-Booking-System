@@ -49,6 +49,7 @@ export function PaymentPage({
   const mountedRef = useRef(true);
   const submittingRef = useRef(false);
   const pollAttemptsRef = useRef(0);
+  const lastPollKeyRef = useRef('');
   const controllersRef = useRef(new Set());
 
   const createController = useCallback(() => {
@@ -99,6 +100,7 @@ export function PaymentPage({
     abortAllRequests();
     submittingRef.current = false;
     pollAttemptsRef.current = 0;
+    lastPollKeyRef.current = '';
     setPaymentId(null);
     setFailedPaymentId(null);
     setIsPollingConfirm(false);
@@ -119,20 +121,31 @@ export function PaymentPage({
     }
   }, [effectiveStatus]);
 
-  // Theo dõi số lần refetch trong lúc chờ xác nhận webhook.
+  // Theo dõi số lần refetch (kể cả khi GET liên tục lỗi) trong lúc chờ xác nhận webhook.
   useEffect(() => {
-    if (!isPollingConfirm || !bookingQuery.dataUpdatedAt) {
+    if (!isPollingConfirm || effectiveStatus !== 'pending_payment') {
       return;
     }
-    if (effectiveStatus !== 'pending_payment') {
+    const pollKey = `${bookingQuery.dataUpdatedAt}:${bookingQuery.errorUpdatedAt}`;
+    if (
+      (!bookingQuery.dataUpdatedAt && !bookingQuery.errorUpdatedAt) ||
+      lastPollKeyRef.current === pollKey
+    ) {
       return;
     }
+    lastPollKeyRef.current = pollKey;
     pollAttemptsRef.current += 1;
     if (pollAttemptsRef.current >= maxPollAttempts) {
       setIsPollingConfirm(false);
       setPollTimedOut(true);
     }
-  }, [isPollingConfirm, bookingQuery.dataUpdatedAt, effectiveStatus, maxPollAttempts]);
+  }, [
+    isPollingConfirm,
+    bookingQuery.dataUpdatedAt,
+    bookingQuery.errorUpdatedAt,
+    effectiveStatus,
+    maxPollAttempts,
+  ]);
 
   useEffect(() => {
     if (effectiveStatus !== 'pending_payment' || !booking?.expiresAt) {
@@ -178,6 +191,7 @@ export function PaymentPage({
       }
       if (outcome === 'success') {
         pollAttemptsRef.current = 0;
+        lastPollKeyRef.current = `${bookingQuery.dataUpdatedAt}:${bookingQuery.errorUpdatedAt}`;
         setPollTimedOut(false);
         setSubmittedSuccess(true);
         setFeedback({
@@ -266,6 +280,7 @@ export function PaymentPage({
 
   const handleManualRecheck = useCallback(() => {
     pollAttemptsRef.current = 0;
+    lastPollKeyRef.current = `${bookingQuery.dataUpdatedAt}:${bookingQuery.errorUpdatedAt}`;
     setPollTimedOut(false);
     setIsPollingConfirm(true);
     void bookingQuery.refetch();
