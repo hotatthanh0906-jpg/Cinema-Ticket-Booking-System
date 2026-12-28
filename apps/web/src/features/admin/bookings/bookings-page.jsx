@@ -132,6 +132,9 @@ export function BookingsPage({ api = adminBookingsApi }) {
   }, [abortDetail, abortCancel]);
 
   const closeDetail = useCallback(() => {
+    if (cancellingRef.current) {
+      return;
+    }
     detailSeqRef.current += 1;
     abortDetail();
     abortCancel();
@@ -218,7 +221,8 @@ export function BookingsPage({ api = adminBookingsApi }) {
         return;
       }
 
-      const merged = mergeDetailWithRow(selectedDetail ?? selectedRow, updated);
+      const rawMerged = mergeDetailWithRow(selectedDetail ?? selectedRow, updated);
+      const merged = rawMerged.status === 'confirmed' ? rawMerged : { ...rawMerged, tickets: [] };
       setSelectedDetail(merged);
       setSelectedRow((prev) =>
         prev && prev.id === activeId
@@ -459,7 +463,13 @@ export function BookingsPage({ api = adminBookingsApi }) {
                 <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium">
                   {STATUS_LABELS[selectedDetail.status] ?? selectedDetail.status}
                 </span>
-                <Button type="button" variant="outline" size="sm" onClick={closeDetail}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isCancelling}
+                  onClick={closeDetail}
+                >
                   Đóng
                 </Button>
               </div>
@@ -542,7 +552,9 @@ export function BookingsPage({ api = adminBookingsApi }) {
               </div>
             ) : null}
 
-            {Array.isArray(selectedDetail.tickets) && selectedDetail.tickets.length > 0 ? (
+            {selectedDetail.status === 'confirmed' &&
+            Array.isArray(selectedDetail.tickets) &&
+            selectedDetail.tickets.length > 0 ? (
               <div className="space-y-2 border-t border-border pt-3">
                 <p className="text-sm font-medium">Vé ({selectedDetail.tickets.length})</p>
                 <ul className="space-y-1.5 text-sm">

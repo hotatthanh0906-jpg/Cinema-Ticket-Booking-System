@@ -294,4 +294,58 @@ describe('BookingsPage (6.5b)', () => {
     expect(managerParams.get('cinemaId')).toBeNull();
     expect(managerParams.get('status')).toBe('confirmed');
   });
+
+  it('hủy hộ xong không còn hiện vé cũ kể cả khi response hủy không trả trường tickets', async () => {
+    const user = userEvent.setup();
+    const cancelBooking = vi.fn().mockResolvedValue({
+      id: ROW_CONFIRMED.id,
+      code: ROW_CONFIRMED.code,
+      status: 'cancelled',
+      refundAmount: 0,
+      cancelledAt: '2026-12-27T08:00:00.000Z',
+    });
+
+    renderBookingsPage({ api: { cancelBooking } });
+    await screen.findByText('CB7K9Q2M');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('TKT00000000000000001')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
+
+    expect(await within(dialog).findByText(/Đang xử lý hoàn tiền/i)).toBeInTheDocument();
+    expect(within(dialog).queryByText('TKT00000000000000001')).not.toBeInTheDocument();
+  });
+
+  it('khóa nút Đóng trong lúc đang hủy hộ để danh sách luôn được cập nhật', async () => {
+    const user = userEvent.setup();
+    const cancelDeferred = createDeferred();
+    const cancelBooking = vi.fn(() => cancelDeferred.promise);
+
+    renderBookingsPage({ api: { cancelBooking } });
+    await screen.findByText('CB7K9Q2M');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Mùa Hè Trên Phố Cổ');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
+
+    const closeBtn = within(dialog).getByRole('button', { name: 'Đóng' });
+    expect(closeBtn).toBeDisabled();
+
+    cancelDeferred.resolve({
+      ...DETAIL_CONFIRMED,
+      status: 'cancelled',
+      refundAmount: 0,
+      cancelledAt: '2026-12-27T08:00:00.000Z',
+      tickets: [],
+    });
+
+    await within(dialog).findByText(/Đang xử lý hoàn tiền/i);
+    expect(closeBtn).toBeEnabled();
+  });
 });
