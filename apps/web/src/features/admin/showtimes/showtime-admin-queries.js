@@ -4,6 +4,7 @@ import {
   changeAdminShowtimeStatus,
   createAdminShowtime,
   deleteAdminShowtime,
+  isInvalidStateConflictError,
   listAdminShowtimes,
   listAllAdminCinemas,
   listAllAdminMovies,
@@ -17,12 +18,21 @@ export const adminShowtimeKeys = {
   showtimesList: (query) => ['admin', 'catalog', 'showtimes', 'list', query],
   moviesLookup: () => ['admin', 'catalog', 'lookup', 'movies'],
   cinemasLookup: () => ['admin', 'catalog', 'lookup', 'cinemas'],
+  cinemaRoomsLookupRoot: () => ['admin', 'catalog', 'lookup', 'rooms'],
   cinemaRoomsLookup: (cinemaId) => ['admin', 'catalog', 'lookup', 'rooms', cinemaId],
 };
 
 function invalidateShowtimeCaches(queryClient) {
   queryClient.invalidateQueries({ queryKey: ['catalog'] });
   queryClient.invalidateQueries({ queryKey: ['admin', 'catalog'] });
+}
+
+function refreshRoomLookupsOnInvalidState(queryClient, error) {
+  if (isInvalidStateConflictError(error)) {
+    void queryClient.invalidateQueries({
+      queryKey: adminShowtimeKeys.cinemaRoomsLookupRoot(),
+    });
+  }
 }
 
 export function useAdminShowtimes(query, { enabled = true } = {}) {
@@ -102,30 +112,41 @@ export function useRoomsForCinemas(cinemaIds, { enabled = true } = {}) {
 export function useCreateShowtimeMutation() {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: (values) => createAdminShowtime(values),
     onSuccess: () => invalidateShowtimeCaches(queryClient),
+    onError: (error) => refreshRoomLookupsOnInvalidState(queryClient, error),
   });
 }
 
 export function useUpdateShowtimeMutation() {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: ({ showtimeId, values }) => updateAdminShowtime(showtimeId, values),
     onSuccess: () => invalidateShowtimeCaches(queryClient),
+    onError: (error) => refreshRoomLookupsOnInvalidState(queryClient, error),
   });
 }
 
 export function useChangeShowtimeStatusMutation() {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: ({ showtimeId, status }) => changeAdminShowtimeStatus(showtimeId, status),
     onSuccess: () => invalidateShowtimeCaches(queryClient),
+    onError: (error, variables) => {
+      if (variables?.status === 'on_sale') {
+        refreshRoomLookupsOnInvalidState(queryClient, error);
+      }
+    },
   });
 }
 
 export function useDeleteShowtimeMutation() {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: (showtimeId) => deleteAdminShowtime(showtimeId),
     onSuccess: () => invalidateShowtimeCaches(queryClient),
   });

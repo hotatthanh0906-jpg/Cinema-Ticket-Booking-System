@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/lib/query-client';
 import { clearAccessToken, setAccessToken } from '@/lib/auth';
 import { Component as ShowtimesPage } from '@/features/admin/showtimes/showtimes-page.jsx';
+import { adminShowtimeKeys } from '@/features/admin/showtimes/showtime-admin-queries.js';
 
 const authState = vi.hoisted(() => ({ current: null }));
 vi.mock('@/features/auth/use-auth', () => ({ useAuth: () => authState.current }));
@@ -194,7 +195,7 @@ describe('Trang quản trị Suất chiếu (/admin/showtimes)', () => {
         }
         if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms`) {
           return jsonResponse({
-            data: [ROOM_A1, ROOM_A2],
+            data: [ROOM_A1, { ...ROOM_A2, status: 'active' }],
             meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
           });
         }
@@ -931,7 +932,7 @@ describe('Trang quản trị Suất chiếu (/admin/showtimes)', () => {
         }
         if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms`) {
           return jsonResponse({
-            data: [ROOM_A1, ROOM_A2],
+            data: [ROOM_A1, { ...ROOM_A2, status: 'active' }],
             meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
           });
         }
@@ -1060,5 +1061,831 @@ describe('Trang quản trị Suất chiếu (/admin/showtimes)', () => {
     await user.click(within(fallbackDialog).getByRole('button', { name: 'Xóa suất chiếu' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(fallbackDeletes).toEqual([showtimeRoom2.id]);
+  });
+
+  it('vô hiệu hóa phòng ngừng hoạt động khi tạo suất, chặn gửi lựa chọn phòng cũ đã ngừng hoạt động và hiển thị rõ lỗi 409 INVALID_STATE từ backend', async () => {
+    const user = userEvent.setup();
+    let roomsCinemaA = [ROOM_A1, ROOM_A2];
+    const roomBInactive = {
+      id: 'bbbb2222-2222-4222-8222-222222222222',
+      cinemaId: CINEMA_B.id,
+      name: 'Phòng Bảo Trì',
+      status: 'inactive',
+    };
+    let roomsCinemaB = [roomBInactive];
+    const postBodies = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+
+        if (parsed.pathname === '/api/v1/movies' && method === 'GET') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas' && method === 'GET') {
+          return jsonResponse({
+            data: [CINEMA_A, CINEMA_B],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms` && method === 'GET') {
+          return jsonResponse({
+            data: [...roomsCinemaA],
+            meta: { page: 1, pageSize: 100, total: roomsCinemaA.length, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_B.id}/rooms` && method === 'GET') {
+          return jsonResponse({
+            data: [...roomsCinemaB],
+            meta: { page: 1, pageSize: 100, total: roomsCinemaB.length, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [],
+            meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'POST') {
+          postBodies.push(JSON.parse(init.body));
+          return jsonResponse(
+            {
+              error: {
+                code: 'INVALID_STATE',
+                message: 'Không thể tạo suất chiếu cho phòng đang ngừng hoạt động.',
+              },
+            },
+            409,
+          );
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    const { queryClient } = renderShowtimesPage();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Suất chiếu' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Thêm suất chiếu/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Thêm suất chiếu mới' });
+
+    // Select Cinema A: active room enabled, inactive room disabled with Vietnamese status label.
+    await user.selectOptions(within(dialog).getByLabelText(/Cụm rạp/i), CINEMA_A.id);
+    const activeOpt = await within(dialog).findByRole('option', { name: 'Phòng 1' });
+    const inactiveOpt = within(dialog).getByRole('option', {
+      name: 'Phòng 2 (Ngừng hoạt động)',
+    });
+    expect(activeOpt).not.toBeDisabled();
+    expect(inactiveOpt).toBeDisabled();
+    expect(
+      within(dialog).getByText('Các phòng ngừng hoạt động đã bị vô hiệu hóa và không thể chọn.'),
+    ).toBeInTheDocument();
+
+    // Select active room A1, movie, and start time; then room A1 becomes inactive before submit.
+    await user.selectOptions(within(dialog).getByLabelText(/Phòng chiếu/i), ROOM_A1.id);
+    await user.selectOptions(within(dialog).getByLabelText(/Phim/i), MOVIE_1.id);
+    fireEvent.change(within(dialog).getByLabelText(/Giờ bắt đầu/i), {
+      target: { value: '2026-12-28T20:00' },
+    });
+
+    roomsCinemaA = [{ ...ROOM_A1, status: 'inactive' }, ROOM_A2];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_A.id),
+      });
+    });
+
+    expect(
+      await within(dialog).findByRole('option', { name: 'Phòng 1 (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        'Phòng "Phòng 1" hiện đang ngừng hoạt động và cụm rạp này chưa có phòng đang hoạt động nào khác.',
+      ),
+    ).toBeInTheDocument();
+
+    // Submitting stale inactive selection is rejected client-side before POST.
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo suất chiếu nháp' }));
+    expect(
+      await within(dialog).findByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 1" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Phòng chiếu/i)).toHaveAttribute('aria-invalid', 'true');
+    expect(postBodies).toHaveLength(0);
+
+    // Cinema with only inactive rooms displays clear Vietnamese empty-active state.
+    await user.selectOptions(within(dialog).getByLabelText(/Cụm rạp/i), CINEMA_B.id);
+    expect(
+      await within(dialog).findByRole('option', { name: 'Không có phòng đang hoạt động' }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('option', { name: 'Phòng Bảo Trì (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        'Cụm rạp này hiện không có phòng đang hoạt động. Các phòng ngừng hoạt động không thể dùng để lập lịch suất chiếu.',
+      ),
+    ).toBeInTheDocument();
+
+    // Backend race condition: room looks active in client cache, server returns 409 INVALID_STATE.
+    roomsCinemaB = [ROOM_B1];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_B.id),
+      });
+    });
+    await within(dialog).findByRole('option', { name: 'Phòng IMAX' });
+    await user.selectOptions(within(dialog).getByLabelText(/Phòng chiếu/i), ROOM_B1.id);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo suất chiếu nháp' }));
+    expect(
+      await within(dialog).findByText('Không thể tạo suất chiếu cho phòng đang ngừng hoạt động.'),
+    ).toBeInTheDocument();
+    expect(postBodies).toHaveLength(1);
+    expect(within(dialog).getByLabelText(/Giờ bắt đầu/i)).toHaveValue('2026-12-28T20:00');
+  });
+
+  it('chỉnh sửa suất nháp đang gán phòng ngừng hoạt động: hiển thị cảnh báo, chặn lưu khi chưa đổi phòng, cho phép chuyển sang phòng đang hoạt động và hiển thị 409 INVALID_STATE', async () => {
+    const user = userEvent.setup();
+    const draftOnInactiveRoom = {
+      ...SHOWTIME_DRAFT,
+      id: '55555555-5555-4555-8555-555555555588',
+      roomId: ROOM_A2.id,
+      cinemaId: CINEMA_A.id,
+      format: '2D',
+    };
+    let showtimes = [draftOnInactiveRoom];
+    const patchBodies = [];
+    let patchAttempt = 0;
+    let roomFetchCount = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+
+        if (parsed.pathname === '/api/v1/movies' && method === 'GET') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas' && method === 'GET') {
+          return jsonResponse({
+            data: [CINEMA_A, CINEMA_B],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms` && method === 'GET') {
+          roomFetchCount += 1;
+          return jsonResponse({
+            data: [ROOM_A1, ROOM_A2],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [...showtimes],
+            meta: { page: 1, pageSize: 20, total: showtimes.length, totalPages: 1 },
+          });
+        }
+        if (
+          parsed.pathname === `/api/v1/showtimes/${draftOnInactiveRoom.id}` &&
+          method === 'PATCH'
+        ) {
+          patchAttempt += 1;
+          const body = JSON.parse(init.body);
+          patchBodies.push(body);
+          if (patchAttempt === 1) {
+            return jsonResponse(
+              {
+                error: {
+                  code: 'INVALID_STATE',
+                  message: 'Phòng chiếu vừa ngừng hoạt động, không thể cập nhật suất chiếu.',
+                },
+              },
+              409,
+            );
+          }
+          showtimes = showtimes.map((item) =>
+            item.id === draftOnInactiveRoom.id ? { ...item, ...body } : item,
+          );
+          return jsonResponse({
+            data: {
+              ...showtimes[0],
+              movie: { id: MOVIE_1.id, title: MOVIE_1.title },
+              cinema: { id: CINEMA_A.id, name: CINEMA_A.name },
+              room: { id: ROOM_A1.id, name: ROOM_A1.name },
+              minPrice: null,
+            },
+          });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    renderShowtimesPage();
+
+    const editBtn = await screen.findByRole('button', {
+      name: 'Sửa Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 2 · 2D)',
+    });
+    await user.click(editBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Chỉnh sửa suất chiếu nháp' });
+    const roomSelect = within(dialog).getByLabelText(/Phòng chiếu/i);
+    await waitFor(() => expect(roomSelect).toHaveValue(ROOM_A2.id));
+
+    expect(
+      within(dialog).getByRole('option', { name: 'Phòng 2 (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(within(dialog).getByRole('option', { name: 'Phòng 1' })).not.toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        'Phòng "Phòng 2" hiện đang ngừng hoạt động. Hãy chuyển sang phòng đang hoạt động khác.',
+      ),
+    ).toBeInTheDocument();
+
+    // Unchanged submit on inactive room is rejected before PATCH.
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(
+      await within(dialog).findByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 2" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    // Editing another field while keeping inactive room is still rejected before PATCH.
+    await user.selectOptions(within(dialog).getByLabelText(/Định dạng/i), '3D');
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(
+      await within(dialog).findByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 2" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    // Switch from inactive room A2 to active room A1 -> warning & room error clear.
+    await user.selectOptions(roomSelect, ROOM_A1.id);
+    expect(
+      within(dialog).queryByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 2" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByText(
+        'Phòng "Phòng 2" hiện đang ngừng hoạt động. Hãy chuyển sang phòng đang hoạt động khác.',
+      ),
+    ).toBeNull();
+
+    // First PATCH returns 409 INVALID_STATE -> dialog stays open, shows error, refreshes room lookup without auto-retry.
+    const roomFetchesBefore409 = roomFetchCount;
+    const saveBtn = within(dialog).getByRole('button', { name: 'Lưu thay đổi' });
+    await user.click(saveBtn);
+    expect(
+      await within(dialog).findByText(
+        'Phòng chiếu vừa ngừng hoạt động, không thể cập nhật suất chiếu.',
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(roomFetchCount).toBeGreaterThan(roomFetchesBefore409));
+    expect(patchBodies).toEqual([{ roomId: ROOM_A1.id, format: '3D' }]);
+
+    // After room lookup finishes verifying ROOM_A1 is still active, manual retry succeeds cleanly.
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    await user.click(saveBtn);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patchBodies).toEqual([
+      { roomId: ROOM_A1.id, format: '3D' },
+      { roomId: ROOM_A1.id, format: '3D' },
+    ]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã cập nhật suất chiếu');
+  });
+
+  it('giữ phạm vi cụm rạp của manager khi xử lý phòng ngừng hoạt động (vô hiệu hóa Mở bán, tạo và chuyển phòng nháp sang phòng hoạt động)', async () => {
+    const user = userEvent.setup();
+    authState.current = {
+      isAuthenticated: true,
+      user: { id: 'mgr-1', role: 'manager', fullName: 'Quản lý Q1', cinemaId: CINEMA_A.id },
+      isPending: false,
+      recoveryError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+
+    const managerDraftInactiveRoom = {
+      ...SHOWTIME_DRAFT,
+      id: '55555555-5555-4555-8555-555555555577',
+      roomId: ROOM_A2.id,
+      cinemaId: CINEMA_A.id,
+    };
+    let showtimes = [managerDraftInactiveRoom];
+    const requestedPaths = [];
+    const patchBodies = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+        requestedPaths.push(`${method} ${parsed.pathname}`);
+
+        if (parsed.pathname === '/api/v1/movies' && method === 'GET') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas' && method === 'GET') {
+          return jsonResponse({
+            data: [CINEMA_A, CINEMA_B],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms` && method === 'GET') {
+          return jsonResponse({
+            data: [ROOM_A1, ROOM_A2],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [...showtimes],
+            meta: { page: 1, pageSize: 20, total: showtimes.length, totalPages: 1 },
+          });
+        }
+        if (
+          parsed.pathname === `/api/v1/showtimes/${managerDraftInactiveRoom.id}` &&
+          method === 'PATCH'
+        ) {
+          const body = JSON.parse(init.body);
+          patchBodies.push(body);
+          showtimes = showtimes.map((item) =>
+            item.id === managerDraftInactiveRoom.id ? { ...item, ...body } : item,
+          );
+          return jsonResponse({
+            data: {
+              ...showtimes[0],
+              movie: { id: MOVIE_1.id, title: MOVIE_1.title },
+              cinema: { id: CINEMA_A.id, name: CINEMA_A.name },
+              room: { id: ROOM_A1.id, name: ROOM_A1.name },
+              minPrice: null,
+            },
+          });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    renderShowtimesPage();
+
+    const rowLabel = 'Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 2 · 2D)';
+
+    // 1. Draft on known inactive room disables Mở bán with visible Vietnamese reason while keeping edit/cancel/delete.
+    const openBtn = await screen.findByRole('button', { name: `Mở bán ${rowLabel}` });
+    await waitFor(() => expect(openBtn).toBeDisabled());
+    expect(screen.getByText('Không thể mở bán vì phòng đang ngừng hoạt động.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Sửa ${rowLabel}` })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Hủy suất ${rowLabel}` })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Xóa ${rowLabel}` })).toBeEnabled();
+    expect(requestedPaths.some((entry) => entry.endsWith('/status'))).toBe(false);
+
+    // 2. Create dialog preserves manager cinema lock & disables inactive room in manager's cinema.
+    await user.click(screen.getByRole('button', { name: /Thêm suất chiếu/i }));
+    const createDialog = await screen.findByRole('dialog', { name: 'Thêm suất chiếu mới' });
+    expect(within(createDialog).getByLabelText(/Cụm rạp/i)).toBeDisabled();
+    expect(within(createDialog).getByLabelText(/Cụm rạp/i)).toHaveValue(CINEMA_A.id);
+    expect(
+      await within(createDialog).findByRole('option', { name: 'Phòng 2 (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(within(createDialog).getByRole('option', { name: 'Phòng 1' })).not.toBeDisabled();
+    await user.click(within(createDialog).getByRole('button', { name: 'Hủy' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // 3. Edit dialog keeps manager cinema locked, rejects inactive room submit, and switches to active room A1.
+    await user.click(screen.getByRole('button', { name: `Sửa ${rowLabel}` }));
+    const editDialog = await screen.findByRole('dialog', { name: 'Chỉnh sửa suất chiếu nháp' });
+    const cinemaSelect = within(editDialog).getByLabelText(/Cụm rạp/i);
+    const roomSelect = within(editDialog).getByLabelText(/Phòng chiếu/i);
+    expect(cinemaSelect).toBeDisabled();
+    expect(cinemaSelect).toHaveValue(CINEMA_A.id);
+    await waitFor(() => expect(roomSelect).toHaveValue(ROOM_A2.id));
+
+    await user.click(within(editDialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(
+      await within(editDialog).findByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 2" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    await user.selectOptions(roomSelect, ROOM_A1.id);
+    await user.click(within(editDialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    expect(patchBodies).toEqual([{ roomId: ROOM_A1.id }]);
+    expect(Object.hasOwn(patchBodies[0], 'cinemaId')).toBe(false);
+    expect(requestedPaths.some((entry) => entry.includes(CINEMA_B.id))).toBe(false);
+    const activeRowLabel = 'Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 1 · 2D)';
+    expect(await screen.findByRole('button', { name: `Mở bán ${activeRowLabel}` })).toBeEnabled();
+  });
+
+  it('vô hiệu hóa nút Mở bán cho phòng ngừng hoạt động với lý do tiếng Việt, giữ Sửa/Hủy/Xóa và chặn xác nhận nếu phòng ngừng hoạt động khi hộp thoại đang mở', async () => {
+    const user = userEvent.setup();
+    const draftActive = {
+      ...SHOWTIME_DRAFT,
+      id: '55555555-5555-4555-8555-555555555561',
+      roomId: ROOM_A1.id,
+    };
+    const draftInactive = {
+      ...SHOWTIME_DRAFT,
+      id: '55555555-5555-4555-8555-555555555562',
+      roomId: ROOM_A2.id,
+    };
+    let roomsCinemaA = [ROOM_A1, ROOM_A2];
+    let statusPatchCalls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+
+        if (parsed.pathname === '/api/v1/movies') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas') {
+          return jsonResponse({
+            data: [CINEMA_A],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms`) {
+          return jsonResponse({
+            data: [...roomsCinemaA],
+            meta: { page: 1, pageSize: 100, total: roomsCinemaA.length, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [draftActive, draftInactive],
+            meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname.endsWith('/status') && method === 'PATCH') {
+          statusPatchCalls += 1;
+          return jsonResponse({ data: draftActive });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    const { queryClient } = renderShowtimesPage();
+
+    const activeLabel = 'Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 1 · 2D)';
+    const inactiveLabel = 'Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 2 · 2D)';
+
+    const inactiveOpenBtn = await screen.findByRole('button', { name: `Mở bán ${inactiveLabel}` });
+    await waitFor(() => expect(inactiveOpenBtn).toBeDisabled());
+    expect(screen.getByText('Không thể mở bán vì phòng đang ngừng hoạt động.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Sửa ${inactiveLabel}` })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Hủy suất ${inactiveLabel}` })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Xóa ${inactiveLabel}` })).toBeEnabled();
+
+    // Open confirmation dialog while Room 1 is active, then deactivate Room 1 while dialog is open.
+    const activeOpenBtn = screen.getByRole('button', { name: `Mở bán ${activeLabel}` });
+    expect(activeOpenBtn).toBeEnabled();
+    await user.click(activeOpenBtn);
+
+    const openDialog = await screen.findByRole('alertdialog');
+    const confirmBtn = within(openDialog).getByRole('button', { name: 'Mở bán ngay' });
+    expect(confirmBtn).toBeEnabled();
+
+    roomsCinemaA = [{ ...ROOM_A1, status: 'inactive' }, ROOM_A2];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_A.id),
+      });
+    });
+
+    expect(
+      await within(openDialog).findByText(
+        'Không thể mở bán vì phòng "Phòng 1" hiện đang ngừng hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(confirmBtn).toBeDisabled();
+    expect(statusPatchCalls).toBe(0);
+  });
+
+  it('làm mới danh sách phòng khi nhận ApiError 409 INVALID_STATE cho tạo/sửa/mở bán mà không khớp thông báo tiếng Việt và không tự gửi lại mutation', async () => {
+    const user = userEvent.setup();
+    let roomsCinemaA = [ROOM_A1, ROOM_A2];
+    let roomFetchCount = 0;
+    let postCount = 0;
+    let patchCount = 0;
+    let openCount = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+
+        if (parsed.pathname === '/api/v1/movies' && method === 'GET') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas' && method === 'GET') {
+          return jsonResponse({
+            data: [CINEMA_A],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms` && method === 'GET') {
+          roomFetchCount += 1;
+          return jsonResponse({
+            data: [...roomsCinemaA],
+            meta: { page: 1, pageSize: 100, total: roomsCinemaA.length, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [SHOWTIME_DRAFT],
+            meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+          });
+        }
+        if (
+          parsed.pathname === `/api/v1/showtimes/${SHOWTIME_DRAFT.id}/status` &&
+          method === 'PATCH'
+        ) {
+          openCount += 1;
+          roomsCinemaA = [{ ...ROOM_A1, status: 'inactive' }, ROOM_A2];
+          return jsonResponse(
+            { error: { code: 'INVALID_STATE', message: 'Conflict state.' } },
+            409,
+          );
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'POST') {
+          postCount += 1;
+          roomsCinemaA = [{ ...ROOM_A1, status: 'inactive' }, ROOM_A2];
+          return jsonResponse(
+            { error: { code: 'INVALID_STATE', message: 'Conflict state.' } },
+            409,
+          );
+        }
+        if (parsed.pathname === `/api/v1/showtimes/${SHOWTIME_DRAFT.id}` && method === 'PATCH') {
+          patchCount += 1;
+          roomsCinemaA = [{ ...ROOM_A1, status: 'inactive' }, ROOM_A2];
+          return jsonResponse(
+            { error: { code: 'INVALID_STATE', message: 'Conflict state.' } },
+            409,
+          );
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    const { queryClient } = renderShowtimesPage();
+    const rowLabel = 'Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 1 · 2D)';
+
+    // 1. Open stale 409 INVALID_STATE refreshes room lookup & blocks confirm without retrying PATCH.
+    const openBtn = await screen.findByRole('button', { name: `Mở bán ${rowLabel}` });
+    await user.click(openBtn);
+    const openDialog = await screen.findByRole('alertdialog');
+    const fetchesBeforeOpen = roomFetchCount;
+    await user.click(within(openDialog).getByRole('button', { name: 'Mở bán ngay' }));
+
+    expect(await within(openDialog).findByText('Conflict state.')).toBeInTheDocument();
+    await waitFor(() => expect(roomFetchCount).toBeGreaterThan(fetchesBeforeOpen));
+    expect(
+      await within(openDialog).findByText(
+        'Không thể mở bán vì phòng "Phòng 1" hiện đang ngừng hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(openDialog).getByRole('button', { name: 'Mở bán ngay' })).toBeDisabled();
+    expect(openCount).toBe(1);
+    await user.click(within(openDialog).getByRole('button', { name: 'Hủy' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: `Mở bán ${rowLabel}` })).toBeDisabled();
+
+    // 2. Create stale 409 INVALID_STATE refreshes room lookup without retrying POST.
+    roomsCinemaA = [ROOM_A1, ROOM_A2];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_A.id),
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: /Thêm suất chiếu/i }));
+    const createDialog = await screen.findByRole('dialog', { name: 'Thêm suất chiếu mới' });
+    await user.selectOptions(within(createDialog).getByLabelText(/Cụm rạp/i), CINEMA_A.id);
+    await within(createDialog).findByRole('option', { name: 'Phòng 1' });
+    await user.selectOptions(within(createDialog).getByLabelText(/Phòng chiếu/i), ROOM_A1.id);
+    await user.selectOptions(within(createDialog).getByLabelText(/Phim/i), MOVIE_1.id);
+    fireEvent.change(within(createDialog).getByLabelText(/Giờ bắt đầu/i), {
+      target: { value: '2026-12-28T20:00' },
+    });
+
+    const fetchesBeforeCreate = roomFetchCount;
+    await user.click(within(createDialog).getByRole('button', { name: 'Tạo suất chiếu nháp' }));
+    expect(await within(createDialog).findByText('Conflict state.')).toBeInTheDocument();
+    await waitFor(() => expect(roomFetchCount).toBeGreaterThan(fetchesBeforeCreate));
+    expect(
+      await within(createDialog).findByRole('option', { name: 'Phòng 1 (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(postCount).toBe(1);
+    await user.click(within(createDialog).getByRole('button', { name: 'Hủy' }));
+    await user.click(await within(createDialog).findByRole('button', { name: 'Bỏ thay đổi' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // 3. Update stale 409 INVALID_STATE refreshes room lookup without retrying PATCH.
+    roomsCinemaA = [ROOM_A1, ROOM_A2];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_A.id),
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: `Sửa ${rowLabel}` }));
+    const editDialog = await screen.findByRole('dialog', { name: 'Chỉnh sửa suất chiếu nháp' });
+    await waitFor(() => {
+      expect(within(editDialog).getByLabelText(/Phòng chiếu/i)).toHaveValue(ROOM_A1.id);
+    });
+    await user.selectOptions(within(editDialog).getByLabelText(/Định dạng/i), '3D');
+
+    const fetchesBeforeUpdate = roomFetchCount;
+    await user.click(within(editDialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await within(editDialog).findByText('Conflict state.')).toBeInTheDocument();
+    await waitFor(() => expect(roomFetchCount).toBeGreaterThan(fetchesBeforeUpdate));
+    expect(
+      await within(editDialog).findByRole('option', { name: 'Phòng 1 (Ngừng hoạt động)' }),
+    ).toBeDisabled();
+    expect(patchCount).toBe(1);
+  });
+
+  it('chặn lưu biểu mẫu khi truy vấn phòng đang tải lại hoặc lỗi kể cả khi có cache phòng ngừng hoạt động, chống gửi trùng và phục hồi sau khi thử lại', async () => {
+    const user = userEvent.setup();
+    const draftOnInactive = {
+      ...SHOWTIME_DRAFT,
+      id: '55555555-5555-4555-8555-555555555591',
+      roomId: ROOM_A2.id,
+    };
+    let roomFetchAttempt = 0;
+    let resolvePendingRooms;
+    let resolvePatch;
+    const patchBodies = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        const method = (init.method ?? 'GET').toUpperCase();
+        const parsed = new URL(url, 'http://localhost');
+
+        if (parsed.pathname === '/api/v1/movies' && method === 'GET') {
+          return jsonResponse({
+            data: [MOVIE_1],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/cinemas' && method === 'GET') {
+          return jsonResponse({
+            data: [CINEMA_A],
+            meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/cinemas/${CINEMA_A.id}/rooms` && method === 'GET') {
+          roomFetchAttempt += 1;
+          if (roomFetchAttempt === 2) {
+            return new Promise((resolve) => {
+              resolvePendingRooms = () =>
+                resolve(
+                  jsonResponse(
+                    {
+                      error: { code: 'INTERNAL_ERROR', message: 'Không thể tải danh sách phòng.' },
+                    },
+                    500,
+                  ),
+                );
+            });
+          }
+          return jsonResponse({
+            data: [ROOM_A1, ROOM_A2],
+            meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === '/api/v1/showtimes' && method === 'GET') {
+          return jsonResponse({
+            data: [draftOnInactive],
+            meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+          });
+        }
+        if (parsed.pathname === `/api/v1/showtimes/${draftOnInactive.id}` && method === 'PATCH') {
+          const body = JSON.parse(init.body);
+          patchBodies.push(body);
+          return new Promise((resolve) => {
+            resolvePatch = () =>
+              resolve(
+                jsonResponse({
+                  data: {
+                    ...draftOnInactive,
+                    ...body,
+                    movie: { id: MOVIE_1.id, title: MOVIE_1.title },
+                  },
+                }),
+              );
+          });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      }),
+    );
+
+    const { queryClient } = renderShowtimesPage();
+    const editBtn = await screen.findByRole('button', {
+      name: 'Sửa Biên Giới Sao Hỏa (19:30 · 27/12/2026 · Lumia Quận 1 · Phòng 2 · 2D)',
+    });
+    await user.click(editBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Chỉnh sửa suất chiếu nháp' });
+    const roomSelect = within(dialog).getByLabelText(/Phòng chiếu/i);
+    await waitFor(() => expect(roomSelect).toHaveValue(ROOM_A2.id));
+
+    // Change format so PATCH would have a diff if not blocked.
+    await user.selectOptions(within(dialog).getByLabelText(/Định dạng/i), '3D');
+
+    // Trigger refetch that stays pending first, then fails with 500 while cached inactive ROOM_A2 remains.
+    void queryClient.invalidateQueries({
+      queryKey: adminShowtimeKeys.cinemaRoomsLookup(CINEMA_A.id),
+    });
+
+    const saveBtn = within(dialog).getByRole('button', { name: 'Lưu thay đổi' });
+    await waitFor(() => expect(saveBtn).toBeDisabled());
+    expect(within(dialog).getByText('Đang xác minh danh sách phòng chiếu…')).toBeInTheDocument();
+
+    const form = dialog.querySelector('form');
+    fireEvent.submit(form);
+    expect(
+      await within(dialog).findByText(
+        'Đang xác minh danh sách phòng chiếu. Vui lòng chờ trong giây lát rồi thử lại.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    // Refetch fails with 500 while stale cached inactive ROOM_A2 is still in QueryClient.
+    resolvePendingRooms();
+    expect(await within(dialog).findByText('Không thể tải danh sách phòng.')).toBeInTheDocument();
+    expect(saveBtn).toBeDisabled();
+    expect(roomSelect).toBeDisabled();
+
+    fireEvent.submit(form);
+    expect(
+      await within(dialog).findByText(
+        'Không thể xác minh trạng thái phòng chiếu. Vui lòng tải lại danh sách phòng trước khi lưu.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    // Click Retry -> recovers room lookup, keeps inactive guard, then switching to active room prevents double submit.
+    await user.click(within(dialog).getByRole('button', { name: 'Thử lại' }));
+    await waitFor(() => expect(roomSelect).toBeEnabled());
+    expect(
+      within(dialog).getByText(
+        'Phòng "Phòng 2" hiện đang ngừng hoạt động. Hãy chuyển sang phòng đang hoạt động khác.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(saveBtn);
+    expect(
+      await within(dialog).findByText(
+        'Không thể lưu suất chiếu với phòng "Phòng 2" vì phòng đang ngừng hoạt động. Vui lòng chọn phòng đang hoạt động.',
+      ),
+    ).toBeInTheDocument();
+    expect(patchBodies).toHaveLength(0);
+
+    await user.selectOptions(roomSelect, ROOM_A1.id);
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(patchBodies).toEqual([{ roomId: ROOM_A1.id, format: '3D' }]));
+    expect(saveBtn).toBeDisabled();
+
+    resolvePatch();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patchBodies).toHaveLength(1);
   });
 });

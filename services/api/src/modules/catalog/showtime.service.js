@@ -124,6 +124,13 @@ export function createShowtimeService(
     // Missing, other-cinema and (for managers) moved-away rooms look the same.
     const room = await tx.lockRoom(roomId, scope);
     if (!room) throw roomNotFound();
+    return room;
+  }
+
+  function requireActiveRoom(room) {
+    if (room.status !== 'active') {
+      throw invalidState('Phòng chiếu đang ngừng hoạt động.');
+    }
   }
 
   // The room must already be locked. Locks the movie so its duration cannot change meanwhile.
@@ -185,7 +192,8 @@ export function createShowtimeService(
       const { scope } = writerOf(actor);
       return write(async (tx) => {
         // Lock order room -> movie; the room check comes first so scope is never leaked.
-        await lockRoom(tx, body.roomId, scope);
+        const room = await lockRoom(tx, body.roomId, scope);
+        requireActiveRoom(room);
         const startsAt = new Date(body.startsAt);
         const times = await placeShowtime(tx, { ...body, startsAt });
         const id = await tx.create({
@@ -211,7 +219,7 @@ export function createShowtimeService(
         const snapshot = await tx.findShowtime(id, scope);
         if (!snapshot) throw notFound();
         const roomId = body.roomId ?? snapshot.roomId;
-        await lockRoom(tx, roomId, scope);
+        const room = await lockRoom(tx, roomId, scope);
 
         const current = await lockShowtime(tx, id, scope);
         if (current.roomId !== snapshot.roomId) {
@@ -220,6 +228,7 @@ export function createShowtimeService(
         if (effectiveStatus(current, clock()) !== 'draft') {
           throw invalidState('Chỉ sửa được suất chiếu ở trạng thái nháp.');
         }
+        requireActiveRoom(room);
 
         const next = {
           movieId: body.movieId ?? current.movieId,
@@ -236,16 +245,27 @@ export function createShowtimeService(
 
     async changeStatus(id, status, actor) {
       const { scope } = writerOf(actor);
+      if (status !== 'on_sale' && status !== 'cancelled') {
+        throw invalidInput('status', 'Trạng thái không hợp lệ.');
+      }
       return write(async (tx) => {
-        const show = await lockShowtime(tx, id, scope);
-        const current = effectiveStatus(show, clock());
-        let prices;
-
         if (status === 'on_sale') {
-          if (current !== 'draft')
+          // Lock room -> showtime (matching room.repository and update) and re-check roomId so
+          // a concurrent room deactivation or room reassignment cannot slip past the active check.
+          const snapshot = await tx.findShowtime(id, scope);
+          if (!snapshot) throw notFound();
+          const room = await lockRoom(tx, snapshot.roomId, scope);
+
+          const show = await lockShowtime(tx, id, scope);
+          if (show.roomId !== snapshot.roomId) {
+            throw invalidState('Suất chiếu vừa được đổi phòng. Vui lòng thử lại.');
+          }
+          if (effectiveStatus(show, clock()) !== 'draft') {
             throw invalidState('Chỉ mở bán được suất chiếu ở trạng thái nháp.');
+          }
+          requireActiveRoom(room);
           // Throws INVALID_STATE when a seat type has no price rule. Reused for minPrice below.
-          prices = await getPrices(
+          const prices = await getPrices(
             { cinemaId: show.cinemaId, format: show.format, startsAt: new Date(show.startsAt) },
             { AppError, findPriceRules: (params) => tx.findPriceRules(params) },
           );
@@ -253,28 +273,27 @@ export function createShowtimeService(
           if (new Date(show.startsAt) <= clock()) {
             throw invalidState('Không thể mở bán suất chiếu đã qua giờ bắt đầu.');
           }
-        } else if (status === 'cancelled') {
-          if (current !== 'draft' && current !== 'on_sale') {
-            throw invalidState('Chỉ hủy được suất chiếu nháp hoặc đang mở bán.');
-          }
-          // Temporary rule: refunds are not implemented, so shows with sold tickets stay open.
-          if (await tx.hasActiveTickets(id)) {
-            throw invalidState('Không thể hủy suất chiếu đã có vé bán ra.');
-          }
-          // The ticket check is awaited, so the show may have started meanwhile. Check again.
-          if (current === 'on_sale' && effectiveStatus(show, clock()) !== 'on_sale') {
-            throw invalidState('Suất chiếu đã bắt đầu nên không thể hủy.');
-          }
-          // The SQL guard (clock_timestamp) covers the gap after this check; 0 rows means it closed.
-          const changed = await tx.update(id, { status }, { cancelGuard: true });
-          if (changed === 0) throw invalidState('Suất chiếu đã bắt đầu nên không thể hủy.');
-          return detail(tx, id, scope);
-        } else {
-          throw invalidInput('status', 'Trạng thái không hợp lệ.');
+          await tx.update(id, { status });
+          return detail(tx, id, scope, { prices });
         }
 
-        await tx.update(id, { status });
-        return detail(tx, id, scope, { prices });
+        const show = await lockShowtime(tx, id, scope);
+        const current = effectiveStatus(show, clock());
+        if (current !== 'draft' && current !== 'on_sale') {
+          throw invalidState('Chỉ hủy được suất chiếu nháp hoặc đang mở bán.');
+        }
+        // Temporary rule: refunds are not implemented, so shows with sold tickets stay open.
+        if (await tx.hasActiveTickets(id)) {
+          throw invalidState('Không thể hủy suất chiếu đã có vé bán ra.');
+        }
+        // The ticket check is awaited, so the show may have started meanwhile. Check again.
+        if (current === 'on_sale' && effectiveStatus(show, clock()) !== 'on_sale') {
+          throw invalidState('Suất chiếu đã bắt đầu nên không thể hủy.');
+        }
+        // The SQL guard (clock_timestamp) covers the gap after this check; 0 rows means it closed.
+        const changed = await tx.update(id, { status }, { cancelGuard: true });
+        if (changed === 0) throw invalidState('Suất chiếu đã bắt đầu nên không thể hủy.');
+        return detail(tx, id, scope);
       });
     },
 
