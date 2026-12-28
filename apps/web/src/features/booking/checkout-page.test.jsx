@@ -452,7 +452,7 @@ describe('CheckoutPage (5.5b)', () => {
       screen.queryByRole('button', { name: 'Bỏ combo không còn bán' }),
     ).not.toBeInTheDocument();
 
-    // Tải lỗi sau khi resolve rỗng? Resolve thành công không; trigger error bằng reload khi lỗi.
+    // Hoàn tất lần tải lại đang chờ: combo đã chọn vẫn giữ nguyên.
     await act(async () => {
       resolvePending(COMBOS);
     });
