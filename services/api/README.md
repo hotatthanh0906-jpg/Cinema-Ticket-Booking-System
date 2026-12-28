@@ -50,6 +50,26 @@ Kiểm thử bảo mật HTTP bằng Supertest, không cần DB cho riêng bộ 
 npm.cmd test --workspace=services/api -- api-security security-config refresh-config auth-openapi
 ```
 
+## Ghi log an toàn — task 7.5
+
+`createApp` dùng `createHttpLogger` chung cho mọi route. HTTP log chỉ ghi
+`requestId`, request `{ id, method, url }` và response `{ statusCode }`;
+`url` giữ đường dẫn và bỏ toàn bộ query string. Không serialize headers/body
+của request hoặc response, nên cookie `Set-Cookie`, Authorization, token khách
+và API key không đi vào HTTP log, kể cả khi truyền logger tùy chỉnh.
+
+Logger mặc định của app và `server.js` đều dùng `createLogger` để che các trường
+mật khẩu/token, headers/body và đối tượng lỗi khi ghi log ứng dụng. Response
+vẫn trả cookie/token đúng hợp đồng; `X-Request-Id` tiếp tục được trả lại và ghi
+trong log để truy vết. Khi thêm log mới, dùng metadata cho phép và thông điệp
+cố định, không ghép dữ liệu nhạy cảm vào chuỗi log.
+
+Kiểm tra qua HTTP app thật và các helper, chỉ dùng marker giả:
+
+```powershell
+npm.cmd test --workspace=services/api -- security-verification http-logger logger.test --fileParallelism=false
+```
+
 ## Migration tài khoản — task 1.1
 
 `002_users` tạo `users`, `user_tokens`, `refresh_tokens` sau `001_cinemas`.
