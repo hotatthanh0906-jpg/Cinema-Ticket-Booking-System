@@ -65,6 +65,7 @@ jobs:
       DB_SSL: 'false'
       DB_POOL_MAX: '5'
       STATEMENT_TIMEOUT_MS: '5000'
+      SEED_DEMO_PASSWORD: ci-seed-only-password-123
       CORE_DB_PASSWORD: ci_core_password
       PAYMENT_DB_PASSWORD: ci_payment_password
       DATABASE_URL: postgres://core_app:ci_core_password@127.0.0.1:5432/cinema_core
