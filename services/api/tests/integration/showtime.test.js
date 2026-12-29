@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { syncShowtimeStatuses } from '../../src/modules/catalog/showtime-job.js';
 import { createShowtimeRepository } from '../../src/modules/catalog/showtime.repository.js';
-import { getShowtimeForSale } from '../../src/modules/catalog/showtime.service.js';
+import {
+  createShowtimeService,
+  getShowtimeForSale,
+} from '../../src/modules/catalog/showtime.service.js';
 import { catalogApp } from '../helpers/catalog-app.js';
 import { createCatalogTestDb } from '../helpers/catalog-test-db.js';
 import { TestAppError } from '../helpers/test-app-error.js';
@@ -1236,5 +1239,425 @@ describe('syncShowtimeStatuses and getShowtimeForSale', () => {
       status: 'on_sale',
       room: { id: otherRoom.id, name: otherRoom.name },
     });
+  });
+});
+
+describe('inactive room rules and PostgreSQL concurrency', () => {
+  function interceptLockRoom(repo, onBeforeLockRoom) {
+    return {
+      ...repo,
+      transaction(operation) {
+        return repo.transaction((tx) => operation(interceptLockRoom(tx, onBeforeLockRoom)));
+      },
+      async lockRoom(id, scope) {
+        await onBeforeLockRoom(id);
+        return repo.lockRoom(id, scope);
+      },
+    };
+  }
+
+  async function createCommittedFixture() {
+    const [cinema] = await db('cinemas')
+      .insert({ name: `Rạp Đồng Thời ${randomUUID()}` })
+      .returning(['id', 'name']);
+    const [roomA, roomB] = await db('rooms')
+      .insert([
+        { cinema_id: cinema.id, name: 'Phòng A', status: 'active' },
+        { cinema_id: cinema.id, name: 'Phòng B', status: 'active' },
+      ])
+      .returning(['id', 'cinema_id', 'name', 'status']);
+    const [fixtureMovie] = await db('movies')
+      .insert({
+        title: `Phim Đồng Thời ${randomUUID()}`,
+        title_search: 'phim dong thoi',
+        duration_minutes: 120,
+        age_rating: 'P',
+        status: 'now_showing',
+      })
+      .returning(['id', 'title', 'duration_minutes']);
+    const [fixtureManager] = await db('users')
+      .insert({
+        email: `manager-concurrency-${randomUUID()}@example.test`,
+        password_hash: 'fixture-password-hash',
+        full_name: 'Quản lý Đồng thời',
+        role: 'manager',
+        cinema_id: cinema.id,
+      })
+      .returning('id');
+    const priceRows = [];
+    for (const dayType of ['weekday', 'weekend']) {
+      for (const [seatType, price] of Object.entries({
+        standard: 75000,
+        vip: 105000,
+        couple: 170000,
+      })) {
+        priceRows.push({
+          cinema_id: cinema.id,
+          format: '2D',
+          seat_type: seatType,
+          day_type: dayType,
+          price,
+        });
+      }
+    }
+    await db('price_rules').insert(priceRows);
+    const [draft] = await db('showtimes')
+      .insert({
+        movie_id: fixtureMovie.id,
+        room_id: roomA.id,
+        starts_at: FUTURE_START,
+        ends_at: FUTURE_END,
+        blocked_until: FUTURE_BLOCKED,
+        format: '2D',
+        language_mode: 'subtitled',
+        status: 'draft',
+        created_by: fixtureManager.id,
+      })
+      .returning(['id', 'room_id', 'status']);
+
+    const actor = {
+      id: fixtureManager.id,
+      role: 'manager',
+      cinemaId: cinema.id,
+      cinemaScope: cinema.id,
+    };
+
+    async function cleanup() {
+      await db('showtimes').whereIn('room_id', [roomA.id, roomB.id]).del();
+      await db('price_rules').where({ cinema_id: cinema.id }).del();
+      await db('rooms').where({ cinema_id: cinema.id }).del();
+      await db('movies').where({ id: fixtureMovie.id }).del();
+      await db('users').where({ id: fixtureManager.id }).del();
+      await db('cinemas').where({ id: cinema.id }).del();
+    }
+
+    return { cinema, roomA, roomB, movie: fixtureMovie, actor, draft, cleanup };
+  }
+
+  it('rejects POST /showtimes on an inactive room with 409 INVALID_STATE while keeping scoped 404 first', async () => {
+    await trx('rooms').whereIn('id', [homeRoom.id, otherRoom.id]).update({ status: 'inactive' });
+
+    const homePayload = {
+      movieId: movie.id,
+      roomId: homeRoom.id,
+      startsAt: FUTURE_START,
+      format: '2D',
+      languageMode: 'subtitled',
+    };
+    const otherPayload = { ...homePayload, roomId: otherRoom.id };
+
+    expectError(await manager.post(PATH).send(homePayload), 409, 'INVALID_STATE');
+    expectError(await admin.post(PATH).send(homePayload), 409, 'INVALID_STATE');
+    expectError(await admin.post(PATH).send(otherPayload), 409, 'INVALID_STATE');
+    // Manager must still get scoped 404 for another cinema's inactive room.
+    expectError(await manager.post(PATH).send(otherPayload), 404, 'NOT_FOUND');
+
+    expect(await trx('showtimes').whereIn('room_id', [homeRoom.id, otherRoom.id])).toHaveLength(0);
+  });
+
+  it('rejects PATCH /showtimes/:id on inactive target room, keeps scoped 404 first and allows moving to active room', async () => {
+    const [secondInactiveHomeRoom] = await trx('rooms')
+      .insert({ cinema_id: home.id, name: 'Phòng Bảo Trì', status: 'inactive' })
+      .returning(['id']);
+    const draftInInactive = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'draft',
+      startsAt: FUTURE_START,
+    });
+    const draftInActive = await insertShowtime({
+      roomId: secondHomeRoom.id,
+      status: 'draft',
+      startsAt: '2099-01-06T03:00:00.000Z',
+    });
+    const otherDraftInInactive = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'draft',
+      startsAt: FUTURE_START,
+    });
+
+    await trx('rooms').whereIn('id', [homeRoom.id, otherRoom.id]).update({ status: 'inactive' });
+
+    // Updating draft on inactive room (implicit same room, explicit same room, or another inactive room) -> 409
+    expectError(
+      await manager.patch(showPath(draftInInactive.id)).send({ format: '3D' }),
+      409,
+      'INVALID_STATE',
+    );
+    expectError(
+      await manager
+        .patch(showPath(draftInInactive.id))
+        .send({ roomId: homeRoom.id, languageMode: 'dubbed' }),
+      409,
+      'INVALID_STATE',
+    );
+    expectError(
+      await manager.patch(showPath(draftInInactive.id)).send({ roomId: secondInactiveHomeRoom.id }),
+      409,
+      'INVALID_STATE',
+    );
+    expectError(
+      await admin.patch(showPath(draftInInactive.id)).send({ format: '3D' }),
+      409,
+      'INVALID_STATE',
+    );
+
+    // Moving draft from active room into an inactive room -> 409
+    expectError(
+      await manager.patch(showPath(draftInActive.id)).send({ roomId: homeRoom.id }),
+      409,
+      'INVALID_STATE',
+    );
+
+    // Scoped 404 stays ahead of inactive 409 for managers
+    expectError(
+      await manager.patch(showPath(otherDraftInInactive.id)).send({ format: '3D' }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(
+      await manager.patch(showPath(draftInActive.id)).send({ roomId: otherRoom.id }),
+      404,
+      'NOT_FOUND',
+    );
+
+    // Moving draft from inactive room to active room in scope succeeds
+    const moved = await manager
+      .patch(showPath(draftInInactive.id))
+      .send({ roomId: secondHomeRoom.id, languageMode: 'dubbed' })
+      .expect(200);
+    expect(moved.body.data).toMatchObject({
+      id: draftInInactive.id,
+      roomId: secondHomeRoom.id,
+      languageMode: 'dubbed',
+      status: 'draft',
+    });
+  });
+
+  it('rejects opening draft on inactive room while allowing cancel, delete and preserving existing on_sale', async () => {
+    const draftToBlock = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'draft',
+      startsAt: FUTURE_START,
+    });
+    const draftToCancel = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'draft',
+      startsAt: '2099-01-06T03:00:00.000Z',
+    });
+    const draftToDelete = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'draft',
+      startsAt: '2099-01-07T03:00:00.000Z',
+    });
+    const existingOnSale = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-01-08T03:00:00.000Z',
+    });
+    const onSaleToCancel = await insertShowtime({
+      roomId: homeRoom.id,
+      status: 'on_sale',
+      startsAt: '2099-01-09T03:00:00.000Z',
+    });
+    const otherDraft = await insertShowtime({
+      roomId: otherRoom.id,
+      status: 'draft',
+      startsAt: FUTURE_START,
+    });
+
+    await trx('rooms').whereIn('id', [homeRoom.id, otherRoom.id]).update({ status: 'inactive' });
+
+    // Opening draft on inactive room -> 409 INVALID_STATE; out-of-scope -> 404 NOT_FOUND
+    expectError(
+      await manager.patch(statusPath(draftToBlock.id)).send({ status: 'on_sale' }),
+      409,
+      'INVALID_STATE',
+    );
+    expectError(
+      await admin.patch(statusPath(draftToBlock.id)).send({ status: 'on_sale' }),
+      409,
+      'INVALID_STATE',
+    );
+    expectError(
+      await manager.patch(statusPath(otherDraft.id)).send({ status: 'on_sale' }),
+      404,
+      'NOT_FOUND',
+    );
+    expect((await trx('showtimes').where({ id: draftToBlock.id }).first()).status).toBe('draft');
+
+    // Moving the draft to an active room lets it open normally
+    await manager.patch(showPath(draftToBlock.id)).send({ roomId: secondHomeRoom.id }).expect(200);
+    const opened = await manager
+      .patch(statusPath(draftToBlock.id))
+      .send({ status: 'on_sale' })
+      .expect(200);
+    expect(opened.body.data.status).toBe('on_sale');
+
+    // Cancelling draft and on_sale (without tickets) and deleting draft on inactive room stay allowed
+    await manager.patch(statusPath(draftToCancel.id)).send({ status: 'cancelled' }).expect(200);
+    await manager.patch(statusPath(onSaleToCancel.id)).send({ status: 'cancelled' }).expect(200);
+    await manager.delete(showPath(draftToDelete.id)).expect(204, '');
+    expect(await trx('showtimes').where({ id: draftToDelete.id })).toHaveLength(0);
+
+    // Existing on_sale showtime on a now-inactive room stays visible and bookable via getShowtimeForSale
+    const publicList = await guest
+      .get(PATH)
+      .query({ cinemaId: home.id, date: '2099-01-08' })
+      .expect(200);
+    expect(publicList.body.data.map((s) => s.id)).toEqual([existingOnSale.id]);
+
+    const publicDetail = await guest.get(showPath(existingOnSale.id)).expect(200);
+    expect(publicDetail.body.data).toMatchObject({ id: existingOnSale.id, status: 'on_sale' });
+
+    const forSale = await getShowtimeForSale(existingOnSale.id, {
+      repository: createShowtimeRepository(trx),
+      AppError: TestAppError,
+    });
+    expect(forSale).toMatchObject({
+      id: existingOnSale.id,
+      status: 'on_sale',
+      room: { id: homeRoom.id, name: homeRoom.name },
+    });
+  });
+
+  it('serializes opening a draft against concurrent room deactivation via room row lock', async () => {
+    await trx.rollback();
+    trx = null;
+    const fixture = await createCommittedFixture();
+    let releaseRoomTx;
+    let notifyRoomUpdated;
+    let notifyEnteringLockRoom;
+    const roomUpdated = new Promise((resolve) => {
+      notifyRoomUpdated = resolve;
+    });
+    const roomTxGate = new Promise((resolve) => {
+      releaseRoomTx = resolve;
+    });
+    const enteringLockRoom = new Promise((resolve) => {
+      notifyEnteringLockRoom = resolve;
+    });
+
+    let deactivationPid;
+    let openerPid;
+    const roomDeactivation = db.transaction(async (roomTrx) => {
+      const { rows } = await roomTrx.raw('SELECT pg_backend_pid() AS pid');
+      deactivationPid = rows[0].pid;
+      await roomTrx('rooms').where({ id: fixture.roomA.id }).update({ status: 'inactive' });
+      notifyRoomUpdated();
+      await roomTxGate;
+    });
+    roomDeactivation.catch(() => {});
+
+    let openerSettled = false;
+    let openerPromise;
+    try {
+      await Promise.race([roomUpdated, roomDeactivation]);
+      expect(deactivationPid).toEqual(expect.any(Number));
+
+      const baseRepo = createShowtimeRepository(db);
+      const openerRepo = {
+        ...baseRepo,
+        transaction(operation) {
+          return db.transaction(async (openerTrx) => {
+            const { rows } = await openerTrx.raw('SELECT pg_backend_pid() AS pid');
+            openerPid = rows[0].pid;
+            return operation(createShowtimeRepository(openerTrx));
+          });
+        },
+      };
+      const openerService = createShowtimeService(
+        interceptLockRoom(openerRepo, () => {
+          notifyEnteringLockRoom();
+        }),
+        TestAppError,
+      );
+      openerPromise = openerService
+        .changeStatus(fixture.draft.id, 'on_sale', fixture.actor)
+        .finally(() => {
+          openerSettled = true;
+        });
+      openerPromise.catch(() => {});
+
+      await Promise.race([enteringLockRoom, openerPromise]);
+      expect(openerSettled).toBe(false);
+      expect(openerPid).toEqual(expect.any(Number));
+      expect(openerPid).not.toBe(deactivationPid);
+
+      await vi.waitFor(
+        async () => {
+          const { rows } = await db.raw('SELECT pg_blocking_pids(?::int) AS blocking_pids', [
+            openerPid,
+          ]);
+          expect(rows[0].blockingPids).toContain(deactivationPid);
+        },
+        { timeout: 2000, interval: 25 },
+      );
+      expect(openerSettled).toBe(false);
+
+      releaseRoomTx();
+      await roomDeactivation;
+
+      await expect(openerPromise).rejects.toMatchObject({
+        status: 409,
+        code: 'INVALID_STATE',
+      });
+
+      const stored = await db('showtimes').where({ id: fixture.draft.id }).first('status');
+      expect(stored.status).toBe('draft');
+    } finally {
+      releaseRoomTx();
+      await Promise.allSettled([roomDeactivation, openerPromise]);
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects opening a draft when a concurrent update moves it to another room that becomes inactive', async () => {
+    await trx.rollback();
+    trx = null;
+    const fixture = await createCommittedFixture();
+    let notifySnapshotTaken;
+    let allowLockRoom;
+    const snapshotTaken = new Promise((resolve) => {
+      notifySnapshotTaken = resolve;
+    });
+    const lockRoomGate = new Promise((resolve) => {
+      allowLockRoom = resolve;
+    });
+
+    const openerService = createShowtimeService(
+      interceptLockRoom(createShowtimeRepository(db), async () => {
+        notifySnapshotTaken();
+        await lockRoomGate;
+      }),
+      TestAppError,
+    );
+    const concurrentService = createShowtimeService(createShowtimeRepository(db), TestAppError);
+
+    let openerPromise;
+    try {
+      openerPromise = openerService.changeStatus(fixture.draft.id, 'on_sale', fixture.actor);
+      openerPromise.catch(() => {});
+
+      await Promise.race([snapshotTaken, openerPromise]);
+
+      await concurrentService.update(fixture.draft.id, { roomId: fixture.roomB.id }, fixture.actor);
+      await db('rooms').where({ id: fixture.roomB.id }).update({ status: 'inactive' });
+
+      allowLockRoom();
+
+      await expect(openerPromise).rejects.toMatchObject({
+        status: 409,
+        code: 'INVALID_STATE',
+      });
+
+      const stored = await db('showtimes')
+        .where({ id: fixture.draft.id })
+        .first('room_id', 'status');
+      expect(stored).toEqual({ roomId: fixture.roomB.id, status: 'draft' });
+    } finally {
+      allowLockRoom();
+      await Promise.allSettled([openerPromise]);
+      await fixture.cleanup();
+    }
   });
 });

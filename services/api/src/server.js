@@ -1,49 +1,26 @@
-import pino from 'pino';
 import { env } from './config/env.js';
 import { loadJwtConfig } from './config/jwt-config.js';
-import { createApp } from './app.js';
+import { createServerApp } from './create-server-app.js';
+import { createAuthDependencies } from './create-auth-dependencies.js';
 import { db } from './db.js';
-import { createAuthenticate } from './middlewares/authenticate.js';
-import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
-import { createSeatStatusService } from './modules/booking/seat-status.service.js';
-import { getPriceMap } from './modules/catalog/pricing.service.js';
-import { getShowtimeForSale } from './modules/catalog/showtime.service.js';
-import { createReportsRepository } from './modules/operations/reports.repository.js';
-import { createReportsService } from './modules/operations/reports.service.js';
+import { startBookingExpiryJob } from './modules/booking/booking-expiry-job.js';
+import { createLogger } from './utils/logger.js';
 
-const logger = pino({ level: env.LOG_LEVEL });
-const seatStatusService = createSeatStatusService({
+const logger = createLogger({ level: env.LOG_LEVEL });
+const jwtConfig = loadJwtConfig(process.env);
+const auth = await createAuthDependencies({ db, logger, jwtConfig });
+
+const { app, bookingService } = createServerApp({
   db,
-  getShowtimeForSale,
-  getPriceMap,
-});
-const seatHoldService = createSeatHoldService({
-  db,
-  getShowtimeForSale,
-  getPriceMap,
-});
-const reportsService = createReportsService({
-  repository: createReportsRepository(db),
-});
-const authenticate = process.env.JWT_SECRET
-  ? createAuthenticate({
-      jwtConfig: loadJwtConfig(),
-      repository: {
-        findUserForAuth(id) {
-          return db('users')
-            .select('id', 'role', 'cinema_id', 'status', 'locked_until', 'email_verified_at')
-            .where({ id })
-            .first();
-        },
-      },
-    })
-  : undefined;
-const app = createApp({
   logger,
-  seatStatusService,
-  seatHoldService,
-  reportsService,
-  authenticate,
+  jwtConfig,
+  auth,
+});
+
+const stopBookingExpiryJob = startBookingExpiryJob({
+  db,
+  retryPendingRefunds: () => bookingService.retryPendingRefunds(),
+  logger,
 });
 
 const server = app.listen(env.PORT, () => {
@@ -52,6 +29,7 @@ const server = app.listen(env.PORT, () => {
 
 async function shutdown(signal) {
   logger.info({ signal }, 'Shutting down API service');
+  stopBookingExpiryJob();
   server.close(async () => {
     await db.destroy();
     process.exit(0);

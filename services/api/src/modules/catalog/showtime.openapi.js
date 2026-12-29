@@ -24,8 +24,8 @@ const manageErrors = {
 export function registerShowtimePaths(registry) {
   const path = '/api/v1/showtimes';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
-  const optionalSecurity = [{}, { bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
+  const optionalSecurity = [{}, { BearerAuth: [] }];
 
   registry.registerPath({
     method: 'get',
@@ -70,7 +70,7 @@ export function registerShowtimePaths(registry) {
     operationId: 'createShowtime',
     summary: 'Tạo suất chiếu nháp',
     description:
-      'Tạo suất chiếu ở trạng thái draft. Quản lý chỉ tạo cho phòng thuộc cụm rạp của mình. Không cho phép trùng giờ trong cùng phòng, tính cả 15 phút dọn phòng.',
+      'Tạo suất chiếu ở trạng thái draft. Quản lý chỉ tạo cho phòng thuộc cụm rạp của mình. Phòng chiếu đích phải đang hoạt động (active). Không cho phép trùng giờ trong cùng phòng, tính cả 15 phút dọn phòng.',
     request: { body: { required: true, content: json(createShowtimeSchema) } },
     responses: {
       201: {
@@ -83,7 +83,7 @@ export function registerShowtimePaths(registry) {
       ...manageErrors,
       404: failure('Không tìm thấy phòng chiếu hoặc phòng nằm ngoài phạm vi cụm rạp (NOT_FOUND).'),
       409: failure(
-        'Suất chiếu chồng giờ với suất khác kể cả 15 phút dọn phòng (SHOWTIME_OVERLAP).',
+        'Phòng chiếu đích đang ngừng hoạt động (INVALID_STATE) hoặc suất chiếu chồng giờ với suất khác kể cả 15 phút dọn phòng (SHOWTIME_OVERLAP).',
       ),
       422: invalidOrMissingMovie,
     },
@@ -96,7 +96,7 @@ export function registerShowtimePaths(registry) {
     operationId: 'updateShowtime',
     summary: 'Cập nhật suất chiếu nháp',
     description:
-      'Chỉ sửa được suất chiếu khi còn ở trạng thái draft. Kiểm tra chồng giờ trong cùng phòng, tính cả 15 phút dọn phòng.',
+      'Chỉ sửa được suất chiếu khi còn ở trạng thái draft và phòng chiếu đích đang hoạt động (active), kể cả khi giữ nguyên phòng; cho phép chuyển suất draft từ phòng inactive sang phòng active. Kiểm tra chồng giờ trong cùng phòng, tính cả 15 phút dọn phòng.',
     request: {
       params: idParamsSchema,
       body: { required: true, content: json(updateShowtimeSchema) },
@@ -106,7 +106,7 @@ export function registerShowtimePaths(registry) {
       ...manageErrors,
       404: missing,
       409: failure(
-        'Suất chiếu chồng giờ (SHOWTIME_OVERLAP) hoặc không còn ở trạng thái draft (INVALID_STATE).',
+        'Suất chiếu chồng giờ (SHOWTIME_OVERLAP), không còn ở trạng thái draft hoặc phòng chiếu đích đang ngừng hoạt động (INVALID_STATE).',
       ),
       422: invalidOrMissingMovie,
     },
@@ -119,7 +119,7 @@ export function registerShowtimePaths(registry) {
     operationId: 'changeShowtimeStatus',
     summary: 'Đổi trạng thái suất chiếu',
     description:
-      'Chuyển trạng thái sang on_sale (yêu cầu đã đủ quy tắc giá cho định dạng và giờ chiếu còn ở tương lai) hoặc cancelled. Tạm thời chặn hủy suất đã có vé bán với 409 INVALID_STATE.',
+      'Chuyển trạng thái sang on_sale (yêu cầu phòng chiếu đang hoạt động, đã đủ quy tắc giá cho định dạng và giờ chiếu còn ở tương lai) hoặc cancelled (vẫn cho phép hủy khi phòng inactive). Tạm thời chặn hủy suất đã có vé bán với 409 INVALID_STATE.',
     request: {
       params: idParamsSchema,
       body: { required: true, content: json(showtimeStatusPatchSchema) },
@@ -129,7 +129,7 @@ export function registerShowtimePaths(registry) {
       ...manageErrors,
       404: missing,
       409: failure(
-        'Chuyển trạng thái không hợp lệ, thiếu quy tắc giá, giờ chiếu đã qua hoặc suất đã có vé bán (INVALID_STATE).',
+        'Chuyển trạng thái không hợp lệ, phòng chiếu đang ngừng hoạt động, thiếu quy tắc giá, giờ chiếu đã qua hoặc suất đã có vé bán (INVALID_STATE).',
       ),
       422: invalid,
     },
@@ -141,7 +141,8 @@ export function registerShowtimePaths(registry) {
     security,
     operationId: 'deleteShowtime',
     summary: 'Xóa suất chiếu nháp',
-    description: 'Chỉ xóa được suất chiếu đang ở trạng thái draft.',
+    description:
+      'Chỉ xóa được suất chiếu đang ở trạng thái draft (vẫn cho phép xóa khi phòng chiếu đang ngừng hoạt động).',
     request: { params: idParamsSchema },
     responses: {
       204: { description: 'Đã xóa suất chiếu.' },

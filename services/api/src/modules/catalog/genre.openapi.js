@@ -16,7 +16,7 @@ const duplicate = failure('Tên thể loại đã tồn tại (INVALID_STATE).')
 export function registerGenrePaths(registry) {
   const path = '/api/v1/genres';
   const byId = `${path}/{id}`;
-  const security = [{ bearerAuth: [] }];
+  const security = [{ BearerAuth: [] }];
   registry.registerPath({
     method: 'get',
     path,

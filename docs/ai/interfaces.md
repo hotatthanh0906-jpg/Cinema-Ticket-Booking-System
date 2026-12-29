@@ -57,7 +57,12 @@ PostgreSQL và Knex do mảng 4 cài đặt (task 0.2): script khởi tạo data
 
 Task 1.2 nhận các phụ thuộc sau qua `createAuthService`. Task 1.3 đã cung cấp
 `createRefreshTokenService` và `createRefreshCookie`; task 1.4 cung cấp hook
-`createLoginAttemptsService`. Phần khởi tạo ứng dụng đầy đủ còn chờ tích hợp.
+`createLoginAttemptsService`. `server.js` ghép chúng qua helper bất đồng bộ
+`createAuthDependencies({ db, logger, jwtConfig, refreshConfig?, webBaseUrl?,
+notificationClient?, now? })` ở `src/create-auth-dependencies.js`, rồi truyền
+object `auth` vào `createServerApp`. Helper dùng client/repository thật làm mặc
+định và tạo dummy bcrypt hash một lần trước `listen`. Các option bổ sung phục vụ
+kiểm thử hoặc truyền cấu hình đã được kiểm tra; không cần đổi các service hiện có.
 Bản giả chỉ dùng trong test, không dùng làm giá trị mặc định trong mã chạy thật.
 
 | Phụ thuộc | Chủ sở hữu implementation | Chữ ký, hành vi |
@@ -225,3 +230,50 @@ contract; không cần migration mới. Module không tự gắn endpoint của 
 | Mảng 4 | `features/operations/QrTicket` | Hiển thị vé và mã QR từ `ticketCode` |
 
 Mọi component dùng `lib/api.js` và `lib/format.js`, không tự gọi `fetch` hay tự định dạng tiền, ngày.
+
+### Route guard quản trị — task 6.1
+
+`features/auth/require-role.jsx` xuất mặc định `RequireRole({ roles, children? })`.
+Chờ khôi phục phiên và hồ sơ từ `useAuth`; guest chuyển đến `/login` với
+`state.from` chứa pathname, search và hash; lỗi hồ sơ có nút refetch; sai vai trò
+hiển thị từ chối truy cập. Khi hợp lệ render children hoặc Outlet. RequireCustomer
+dùng lại guard này. Không suy ra quyền từ URL hay dữ liệu lưu trong trình duyệt.
+
+AdminLayout bọc toàn bộ shell bằng guard staff/manager/admin, kể cả route `*`.
+`features/admin/admin-navigation.js` cung cấp ADMIN_NAV_ITEMS và ADMIN_ROUTE_ITEMS
+cho cả menu lẫn guard từng trang theo bảng route trong 01-conventions.md. Trang
+phòng có guard admin dù không có mục sidebar. Header tái sử dụng AccountNavigation
+và luồng đăng xuất 5.7. Các mảng thêm trang quản trị giữ lại guard server của API.
+
+### Quản lý người dùng — task 6.5a
+
+`createUsersService` bổ sung `listUsers(filters)`, `createUser(actorId, input)` và
+`updateUser(actorId, targetId, input)`; DTO/schema ở `@cinema/shared/users`.
+`mountRoutes` nhận `usersService` + `authenticate` (hoặc `auth.authenticate`), hoặc
+`usersRouter` đã cấu hình. Server khởi tạo repository/service và authenticate thật
+từ JWT config; thiếu cấu hình JWT làm khởi động thất bại, không có auth giả.
+OpenAPI registry chung đăng ký cả users/me và ba endpoint quản trị.
+
+Repository serialize thay đổi quản trị bằng advisory lock trong transaction, rồi
+khóa admin active theo id và user mục tiêu. Kiểm tra lại quyền người thao tác sau
+khi khóa; mọi thu hồi refresh dùng transaction hiện tại, users trước token.
+Không đổi DB schema. Quy tắc role–rạp, tài khoản pending và DTO ở API contract.
+
+FE `/admin/users` dùng guard 6.1, query key `['admin-users', 'list', authVersion,
+filters]`, bộ lọc/phân trang trên URL và invalidate sau mutation. Bảng riêng trong
+feature users, không thay DataTable task 6.2. Danh sách rạp đọc đủ các trang từ
+API; chỉ dùng fixture rạp khi DEV và VITE_ADMIN_CINEMAS_MOCK=1, không fallback tự
+động khi API lỗi. Fixture này không cấp danh tính hay bỏ qua route guard.
+
+### Hủy hộ đặt chỗ có kiểm tra trạng thái — task 6.5b
+
+- `POST /api/v1/bookings/:id/cancel` nhận body tùy chọn `{ expectedStatus?: 'pending_payment' | 'confirmed' }`
+  (giữ tùy chọn để tương thích ngược với client cũ không gửi body).
+- `bookingService.cancelBooking` kiểm tra `expectedStatus` **trong cùng transaction**,
+  ngay sau khi khóa `bookings FOR UPDATE` và xác thực quyền sở hữu/`cinemaScope`,
+  **trước** mọi thao tác sửa trạng thái, hủy vé, xóa hold hoặc gọi hoàn tiền.
+- Nếu trạng thái hiện tại khác `expectedStatus`, trả `409 INVALID_STATE` với thông báo
+  tiếng Việt yêu cầu tải lại chi tiết và xác nhận lại.
+- UI quản trị `/admin/bookings` luôn gửi `expectedStatus` là trạng thái nhân viên
+  đã xác nhận; khi nhận `409 INVALID_STATE`, UI tự tải lại chi tiết, đóng xác nhận cũ
+  và yêu cầu xác nhận lại.

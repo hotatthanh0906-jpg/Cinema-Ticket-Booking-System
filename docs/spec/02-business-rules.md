@@ -35,9 +35,9 @@
 
 - Vòng đời: `draft` → `on_sale` → `started` → `completed`. Ngoài ra `draft` hoặc `on_sale` có thể chuyển sang `cancelled`. Không có đường quay lại.
 - `endsAt` = `startsAt` + thời lượng phim. Hai suất cùng phòng không được chồng giờ, tính cả 15 phút dọn phòng sau mỗi suất (lỗi `SHOWTIME_OVERLAP`). CSDL có ràng buộc `EXCLUDE` làm chốt chặn cuối.
-- Chỉ mở bán (`on_sale`) khi đã có đủ quy tắc giá cho định dạng của suất đó, và `startsAt` còn ở tương lai.
+- Chỉ mở bán (`on_sale`) khi phòng chiếu đang hoạt động (`active`), đã có đủ quy tắc giá cho định dạng của suất đó, và `startsAt` còn ở tương lai.
 - `started` và `completed` do hệ thống chuyển theo thời gian: một job chạy mỗi phút, và trạng thái hiệu lực còn được tính lại khi đọc để không phụ thuộc job.
-- Chỉ sửa được suất chiếu khi còn `draft`. Hủy suất đã có vé thì hủy toàn bộ vé và hoàn tiền (làm ở mức cơ bản, không bắt buộc).
+- Chỉ sửa được suất chiếu khi còn `draft`. Tạo suất mới, sửa suất `draft` (kể cả giữ nguyên phòng hiện tại) và mở bán suất `draft` đều yêu cầu phòng chiếu đích ở trạng thái `active`; nếu phòng đích `inactive` thì từ chối với 409 `INVALID_STATE` (sau khi kiểm tra tồn tại và phạm vi rạp trả 404 `NOT_FOUND`). Vẫn cho phép chuyển suất `draft` từ phòng `inactive` sang phòng `active`, hủy (`cancelled`) hoặc xóa suất `draft` khi phòng `inactive`; phòng chuyển `inactive` không ảnh hưởng các suất đã `on_sale` hay luồng đặt vé hiện có. Hủy suất đã có vé thì hủy toàn bộ vé và hoàn tiền (làm ở mức cơ bản, không bắt buộc).
 - Ngừng bán khi suất bắt đầu (`startsAt`).
 
 ## 4. Sơ đồ ghế và quy tắc chọn ghế

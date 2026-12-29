@@ -37,10 +37,23 @@ describe('registerShowtimePaths', () => {
     expect(byKey.get('GET /api/v1/showtimes/{id}').responses).toHaveProperty('404');
     expect(byKey.get('POST /api/v1/showtimes').responses).toHaveProperty('201');
     expect(byKey.get('POST /api/v1/showtimes').responses).toHaveProperty('409');
+    expect(byKey.get('POST /api/v1/showtimes').responses[409].description).toContain(
+      'INVALID_STATE',
+    );
     expect(byKey.get('PATCH /api/v1/showtimes/{id}').responses).toHaveProperty('200');
+    expect(byKey.get('PATCH /api/v1/showtimes/{id}').responses[409].description).toContain(
+      'INVALID_STATE',
+    );
     expect(byKey.get('PATCH /api/v1/showtimes/{id}/status').responses).toHaveProperty('200');
     expect(byKey.get('PATCH /api/v1/showtimes/{id}/status').responses).toHaveProperty('409');
+    expect(byKey.get('PATCH /api/v1/showtimes/{id}/status').responses[409].description).toContain(
+      'INVALID_STATE',
+    );
     expect(byKey.get('DELETE /api/v1/showtimes/{id}').responses).toHaveProperty('204');
+
+    for (const key of ['GET /api/v1/showtimes', 'GET /api/v1/showtimes/{id}']) {
+      expect(byKey.get(key).security).toEqual([{}, { BearerAuth: [] }]);
+    }
 
     for (const key of [
       'POST /api/v1/showtimes',
@@ -48,7 +61,7 @@ describe('registerShowtimePaths', () => {
       'PATCH /api/v1/showtimes/{id}/status',
       'DELETE /api/v1/showtimes/{id}',
     ]) {
-      expect(byKey.get(key).security).toBeDefined();
+      expect(byKey.get(key).security).toEqual([{ BearerAuth: [] }]);
     }
   });
 
