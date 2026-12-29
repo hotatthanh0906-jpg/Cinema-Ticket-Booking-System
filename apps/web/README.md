@@ -48,7 +48,7 @@ $env:VITE_CATALOG_MOCK='1'; npm.cmd run dev:web
 | `src/app/auth-bootstrap.jsx` | Khôi phục phiên khi khởi động, thông báo lỗi và thử lại |
 | `src/app/router.jsx` | Khai báo route object và tải trang bằng lazy |
 | `src/app/layouts/` | Layout khách hàng và quản trị |
-| `src/app/pages/` | Trang tạm, trang 404 và trang lỗi |
+| `src/app/pages/` | Trang 404, trang lỗi và fallback cho route chưa có module |
 | `src/components/ui/` | Component shadcn/ui |
 | `src/components/brand-logo.jsx` | Logo Lumia dẫn về trang chủ, dùng ở cả hai layout |
 | `src/lib/format.js` | Định dạng tiền, ngày và giờ |
@@ -100,7 +100,10 @@ component; token chung ở đây là điểm dùng lại cho cả theme sáng v�
 
 ## Tích hợp trang nghiệp vụ
 
-Các đường dẫn trong đặc tả đã được đăng ký và hiện hiển thị trang tạm.
+Các route chính đã dùng trang nghiệp vụ thật: danh mục phim, tài khoản/hồ sơ,
+chọn ghế/checkout, thanh toán/vé QR, tra cứu/hủy, quản trị, soát vé và dashboard.
+Xem [cây route](../../docs/report/8.2/03-routes.md) và
+[trạng thái source/PR](../../docs/ai/project-status.md).
 
 Khi triển khai trang thật, thay `lazy` của route tương ứng bằng module
 trang nghiệp vụ. Module được tải bằng `lazy` xuất component như sau:
@@ -113,9 +116,9 @@ export function Component() {
 
 Giữ đường dẫn theo `docs/spec/01-conventions.md` và sử dụng layout sẵn có.
 
-Khung hiện tại có khôi phục phiên và quản lý token. Trang tài khoản, `useAuth`,
-route guard, kiểm tra vai trò, quyền sở hữu đặt chỗ và trạng thái giữ ghế được
-bổ sung ở các task nghiệp vụ tương ứng; phân quyền ở server vẫn là bắt buộc.
+Ứng dụng có khôi phục phiên, `useAuth`, guard customer và hai lớp guard quản trị
+theo role. Trang đặt vé kiểm tra giữ ghế; API kiểm tra quyền sở hữu, role và
+phạm vi rạp. Guard giao diện hỗ trợ điều hướng, còn phân quyền server luôn bắt buộc.
 
 ## Gọi API và quản lý dữ liệu server
 

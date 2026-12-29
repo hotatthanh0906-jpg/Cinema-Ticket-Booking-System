@@ -1,6 +1,6 @@
 # E2E Playwright (Docker Compose)
 
-Bộ test Playwright nằm trong `e2e/` và chạy trực tiếp trên stack `docker compose`.
+Bộ test Playwright nằm trong `e2e/` và chạy trực tiếp trên stack `docker compose`. Tài liệu được đối chiếu ngày 29/12/2026; xem [project-status](../docs/ai/project-status.md) để phân biệt source và kết quả đã chạy.
 
 ## 1. Cài đặt và dựng stack Docker Compose
 
@@ -14,7 +14,7 @@ Mặc định các service dùng:
 
 - Web + Nginx reverse proxy: `http://localhost:8080`
 - Mailpit web/API: `http://localhost:8025`
-- PostgreSQL: container `cinema_postgres` (cổng host `5433`, DB `cinema_core`)
+- PostgreSQL: container `cinema_postgres` (cổng host `${POSTGRES_PORT:-5432}` theo Compose, DB `cinema_core`)
 
 > Lưu ý: file `.env` local phải có giá trị thật (không phải `<placeholder>`) cho các biến S2S (`PAYMENT_API_KEY`, `NOTIFICATION_API_KEY`, `WEBHOOK_HMAC_SECRET`, `SERVICE_TOKEN_PRIVATE_KEY`, `SERVICE_TOKEN_PUBLIC_KEY`) và **không** đặt `SERVICE_TOKEN_AUDIENCE`.
 
@@ -29,7 +29,7 @@ Mặc định các service dùng:
 | `POSTGRES_USER` | `cinema_admin` | User PostgreSQL local. |
 | `POSTGRES_DB` | `cinema_core` | Database core local. |
 
-> `e2e/helpers/e2e-support.js` **từ chối** nâng quyền DB trực tiếp nếu `E2E_BASE_URL` không phải `localhost`/`127.0.0.1`/`::1`. Việc này chỉ phục vụ chạy E2E cục bộ khi repo chưa có seed `services/api/seeds/02_users.js`.
+> `e2e/helpers/e2e-support.js` **từ chối** nâng quyền DB trực tiếp nếu `E2E_BASE_URL` không phải `localhost`/`127.0.0.1`/`::1`. Helper tạo tài khoản tạm riêng cho lần chạy E2E cục bộ. Seed demo `02_users.js` đang chờ PR #89; khi seed merge, helper vẫn giữ trách nhiệm cô lập dữ liệu test, không dùng trực tiếp tài khoản demo.
 
 ## 3. Chạy E2E
 
@@ -53,6 +53,6 @@ npm run test:e2e
 | 1. Đặt vé khách vãng lai (guest) | `e2e/booking-flows.spec.js` | Toàn bộ qua UI | — |
 | 2. Đăng ký & đặt vé khách hàng (customer) | `e2e/booking-flows.spec.js` | Toàn bộ qua UI + đọc Mailpit API | — |
 | 3. Thiết lập hệ thống (admin) | `e2e/admin-operations-flows.spec.js` | Đăng nhập, tạo rạp, tạo phòng qua UI; sơ đồ ghế, phim, giá, suất, mở bán qua API rồi kiểm chứng hiển thị UI | Dùng API cho bước sơ đồ ghế và form phức tạp để giữ test ổn định |
-| 4. Vận hành suất chiếu (operations — luồng 5 trong `testing-guide.md`) | `e2e/admin-operations-flows.spec.js` | Manager đúng rạp tạo/mở bán qua API (manager rạp khác bị `404`); khách đặt & thanh toán qua UI; staff soát vé qua API `POST /api/v1/check-ins` (quét lại `409 TICKET_ALREADY_USED`); kiểm chứng vòng đời `on_sale` → `started` → `completed` ở 3 mốc thời gian | `main` chưa mount UI `/admin/check-in` (PR #72). `PATCH /api/v1/showtimes/:id/status` chỉ nhận `on_sale`/`cancelled` (`showtime.service.js:248`) — test kiểm chứng `completed` trả `422`. Để test trạng thái hiệu lực (`effectiveStatus` trong `showtime.repository.js`), helper chỉ dịch chuyển `starts_at`/`ends_at`/`blocked_until` của đúng suất do test tạo trên DB local, **không** sửa cột `status`. |
+| 4. Vận hành suất chiếu (operations — luồng 5 trong `testing-guide.md`) | `e2e/admin-operations-flows.spec.js` | Manager đúng rạp tạo/mở bán qua API (manager rạp khác bị `404`); khách đặt & thanh toán qua UI; staff soát vé qua API `POST /api/v1/check-ins` (quét lại `409 TICKET_ALREADY_USED`); kiểm chứng vòng đời `on_sale` → `started` → `completed` ở 3 mốc thời gian | UI `/admin/check-in` đã có từ PR #72; suite này vẫn check-in qua API, chưa kiểm tra nhập/quét mã trên UI. `PATCH /api/v1/showtimes/:id/status` chỉ nhận `on_sale`/`cancelled` (`showtime.service.js:248`) — test kiểm chứng `completed` trả `422`. Để test trạng thái hiệu lực (`effectiveStatus` trong `showtime.repository.js`), helper chỉ dịch chuyển `starts_at`/`ends_at`/`blocked_until` của đúng suất do test tạo trên DB local, **không** sửa cột `status`. |
 
 > Ghi chú: luồng 5 trong `docs/ai/testing-guide.md` tương ứng test `operations` trong `e2e/admin-operations-flows.spec.js`.

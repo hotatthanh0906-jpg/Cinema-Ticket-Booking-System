@@ -1,6 +1,6 @@
 # Sơ đồ component front-end
 
-Tài liệu tổng hợp quan hệ cấu trúc giữa lớp khởi động ứng dụng, các phân hệ tính năng (`auth`, `account`, `catalog`, `booking`, `admin`) và thư viện dùng chung trong `apps/web/src` tại nhánh nền `main` (`434c1b2`). Các màn hình chưa ghép (gồm checkout đầy đủ `#65`, thanh toán, tra cứu và các trang vận hành quản trị) được tách rõ khỏi phần đang chạy thực tế (đã bao gồm bộ quản trị danh mục từ `#67`).
+Tài liệu tổng hợp component trong `apps/web/src`, đối chiếu main `1748571` ngày 29/12/2026. Catalog, auth/account, booking, admin và operations đã có route thật. Điền sẵn hồ sơ customer tại checkout thuộc PR #90; xem [project-status](../../ai/project-status.md).
 
 ## Khung khởi động ứng dụng và hai layout gốc
 
@@ -50,8 +50,10 @@ flowchart LR
   subgraph sgBook["Đặt vé (booking)"]
     bookLayout["BookingLayout"] --> seatPage["SeatSelectionPage"]
     seatPage --> seatMap["SeatMap (validateSelection)"]
-    bookLayout --> checkout["CheckoutPage tạm (#65)"]
+    bookLayout --> checkout["CheckoutPage: combo, liên hệ, tạo đơn"]
     checkout --> countdown["useHoldCountdown"]
+    checkout --> pay["PaymentPage, QrTicket"]
+    lookup["LookupPage: tra cứu và hủy"]
   end
 
   custOut --> home
@@ -60,6 +62,7 @@ flowchart LR
   custOut --> authPages
   custOut --> reqCust
   custOut --> bookLayout
+  custOut --> lookup
 ```
 
 ### Giải thích phân hệ khách hàng
@@ -74,9 +77,9 @@ flowchart LR
 - **Nhóm đặt vé (`features/booking`)**:
   - [booking-layout.jsx](../../../apps/web/src/features/booking/booking-layout.jsx) mount [booking-provider.jsx](../../../apps/web/src/features/booking/booking-provider.jsx) bao ngoài [seat-selection-page.jsx](../../../apps/web/src/features/booking/seat-selection-page.jsx) và [checkout-page.jsx](../../../apps/web/src/features/booking/checkout-page.jsx).
   - [seat-map.jsx](../../../apps/web/src/features/booking/seat-map.jsx) hiển thị lưới ghế và kiểm tra ghế lẻ bằng `validateSelection` từ `@cinema/shared/seat-rules`, báo ngược lên trang cha qua `onSelectionChange` và `onValidationChange`.
-  - Trang `CheckoutPage` hiện mới gắn [use-hold-countdown.js](../../../apps/web/src/features/booking/use-hold-countdown.js) và hiển thị thông báo khi chưa có hold hoặc hold hết hạn; component chọn combo và biểu mẫu thông tin liên hệ thuộc PR `#65` (chưa có ở `434c1b2`).
+- **Checkout và vé**: [checkout-page.jsx](../../../apps/web/src/features/booking/checkout-page.jsx) có chọn combo, form liên hệ, đối soát combo và tạo booking. [payment-page.jsx](../../../apps/web/src/features/operations/payment-page.jsx) xử lý thanh toán/QR; [lookup-page.jsx](../../../apps/web/src/features/booking/lookup-page.jsx) tra cứu/hủy. Tổng tiền ở UI là tạm tính, Core quyết định giá.
 
-## Phân hệ quản trị cụm rạp, danh mục và trang chờ
+## Phân hệ quản trị và vận hành
 
 ```mermaid
 flowchart LR
@@ -96,8 +99,11 @@ flowchart LR
     showtimesPage["ShowtimesPage"] --> stParts["ShowtimeFilters, Badges, Dialogs"]
   end
 
-  subgraph sgPend["Placeholder vận hành"]
-    pOps["Tổng quan, Đặt chỗ, Người dùng, Soát vé"]
+  subgraph sgOps["Vận hành và người dùng"]
+    reports["ReportsDashboardPage: Recharts"]
+    bookings["BookingsPage: lọc, xem, hủy hộ"]
+    users["UsersPage: UsersFilters, UserForm"]
+    checkIn["CheckInPage: mã vé, khán giả"]
   end
 
   sharedAdm["DataTable và AdminDialog dùng chung"]
@@ -107,7 +113,10 @@ flowchart LR
   adminOut --> moviesPage
   adminOut --> pricingPage
   adminOut --> showtimesPage
-  adminOut --> pOps
+  adminOut --> reports
+  adminOut --> bookings
+  adminOut --> users
+  adminOut --> checkIn
 
   cinemasPage --> sharedAdm
   roomsPage --> sharedAdm
@@ -126,7 +135,7 @@ flowchart LR
   - **Giá vé và combo (`features/admin/pricing`)**: [pricing-page.jsx](../../../apps/web/src/features/admin/pricing/pricing-page.jsx) chuyển hai tab qua `?tab=combos` gồm [price-rules-panel.jsx](../../../apps/web/src/features/admin/pricing/price-rules-panel.jsx) ([price-rule-form-dialog.jsx](../../../apps/web/src/features/admin/pricing/price-rule-form-dialog.jsx)) và [combos-panel.jsx](../../../apps/web/src/features/admin/pricing/combos-panel.jsx) ([combo-form-dialog.jsx](../../../apps/web/src/features/admin/pricing/combo-form-dialog.jsx)), dùng chung [pricing-admin-queries.js](../../../apps/web/src/features/admin/pricing/pricing-admin-queries.js).
   - **Suất chiếu (`features/admin/showtimes`)**: [showtimes-page.jsx](../../../apps/web/src/features/admin/showtimes/showtimes-page.jsx) phối hợp [showtime-filters.jsx](../../../apps/web/src/features/admin/showtimes/showtime-filters.jsx), [showtime-badges.jsx](../../../apps/web/src/features/admin/showtimes/showtime-badges.jsx), [showtime-form-dialog.jsx](../../../apps/web/src/features/admin/showtimes/showtime-form-dialog.jsx), [showtime-action-dialogs.jsx](../../../apps/web/src/features/admin/showtimes/showtime-action-dialogs.jsx) cùng lớp thời gian/kiểm tra phạm vi rạp ([showtime-time.js](../../../apps/web/src/features/admin/showtimes/showtime-time.js), [showtime-validation.js](../../../apps/web/src/features/admin/showtimes/showtime-validation.js), [showtime-admin-queries.js](../../../apps/web/src/features/admin/showtimes/showtime-admin-queries.js)).
   - Toàn bộ 3 phân hệ `#67` đều tái sử dụng `DataTable`/`useDataTable` và `AdminFeedbackBanner`/`ConfirmDialog` từ [admin-dialog.jsx](../../../apps/web/src/features/admin/cinemas/admin-dialog.jsx).
-- **Các trang quản trị chờ triển khai**: Chỉ còn các trang vận hành và báo cáo (`/admin`, `/admin/bookings`, `/admin/users`, `/admin/check-in`) hiện là placeholder đã có guard vai trò.
+- **Người dùng và vận hành**: [users-page.jsx](../../../apps/web/src/features/admin/users/users-page.jsx), [bookings-page.jsx](../../../apps/web/src/features/admin/bookings/bookings-page.jsx), [check-in-page.jsx](../../../apps/web/src/features/operations/check-in-page.jsx) và [reports-dashboard-page.jsx](../../../apps/web/src/features/operations/reports-dashboard-page.jsx) đã được gắn route thật. Hủy hộ gửi `expectedStatus` theo #79. Quyền từng màn theo `ADMIN_ROUTE_ITEMS`.
 
 ## Lớp giao diện và tiện ích dùng chung
 
