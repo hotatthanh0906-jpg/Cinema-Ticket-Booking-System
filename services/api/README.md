@@ -14,6 +14,25 @@ Dịch vụ lõi quản lý tài khoản, danh mục phim/rạp/suất chiếu, 
 
 - `GET /health` – Kiểm tra trạng thái service và kết nối CSDL `cinema_core`
 
+Nhóm `/api/v1/auth/*` được khởi tạo ở `server.js`: await `createAuthDependencies`
+rồi truyền `auth` vào factory `createServerApp`. Các endpoint đăng ký/xác minh/
+gửi lại email, đăng nhập, refresh, quên/reset/đổi mật khẩu và logout dùng service,
+repository, cookie và middleware thật. Đầu vào không hợp lệ trả lỗi validation/
+xác thực tương ứng, thay vì 404 vì chưa mount.
+
+Trước khi chạy cần cấu hình các biến đã có trong `.env.example`:
+`JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_SECONDS`,
+`REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE`, `ALLOWED_ORIGINS`, `WEB_BASE_URL`.
+Compose chuyển tiếp cả TTL refresh và cờ cookie; HTTP cục bộ dùng
+`COOKIE_SECURE=false`, cloud HTTPS dùng `true`. Email đi qua Notification client
+thật và cần các API key/khóa dịch vụ hiện có được cấu hình cho luồng gửi mail.
+
+Kiểm tra composition auth (PostgreSQL test riêng đã migrate):
+
+```powershell
+npm.cmd test --workspace=services/api -- auth-entrypoint auth-dependencies --fileParallelism=false
+```
+
 ## Bảo mật HTTP — task 1.6
 
 Ứng dụng gắn Helmet; CSP của trang SSR được giữ nguyên. Swagger UI dùng script
