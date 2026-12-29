@@ -1,24 +1,27 @@
-import pino from 'pino';
 import { env } from './config/env.js';
-import { createApp } from './app.js';
+import { loadJwtConfig } from './config/jwt-config.js';
+import { createServerApp } from './create-server-app.js';
+import { createAuthDependencies } from './create-auth-dependencies.js';
 import { db } from './db.js';
-import { createSeatHoldService } from './modules/booking/seat-hold.service.js';
-import { createSeatStatusService } from './modules/booking/seat-status.service.js';
-import { getPriceMap } from './modules/catalog/pricing.service.js';
-import { getShowtimeForSale } from './modules/catalog/showtime.service.js';
+import { startBookingExpiryJob } from './modules/booking/booking-expiry-job.js';
+import { createLogger } from './utils/logger.js';
 
-const logger = pino({ level: env.LOG_LEVEL });
-const seatStatusService = createSeatStatusService({
+const logger = createLogger({ level: env.LOG_LEVEL });
+const jwtConfig = loadJwtConfig(process.env);
+const auth = await createAuthDependencies({ db, logger, jwtConfig });
+
+const { app, bookingService } = createServerApp({
   db,
-  getShowtimeForSale,
-  getPriceMap,
+  logger,
+  jwtConfig,
+  auth,
 });
-const seatHoldService = createSeatHoldService({
+
+const stopBookingExpiryJob = startBookingExpiryJob({
   db,
-  getShowtimeForSale,
-  getPriceMap,
+  retryPendingRefunds: () => bookingService.retryPendingRefunds(),
+  logger,
 });
-const app = createApp({ logger, seatStatusService, seatHoldService });
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, 'API service listening');
@@ -26,6 +29,7 @@ const server = app.listen(env.PORT, () => {
 
 async function shutdown(signal) {
   logger.info({ signal }, 'Shutting down API service');
+  stopBookingExpiryJob();
   server.close(async () => {
     await db.destroy();
     process.exit(0);

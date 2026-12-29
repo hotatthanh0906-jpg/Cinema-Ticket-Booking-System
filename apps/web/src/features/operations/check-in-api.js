@@ -27,7 +27,7 @@ export function createCheckInApi(fetcher = apiFetch) {
     },
 
     async listShowtimes(
-      { page = 1, pageSize = 50, sort = 'starts_at:asc', status } = {},
+      { page = 1, pageSize = 50, sort = 'startsAt:asc', status } = {},
       { signal } = {},
     ) {
       const params = new URLSearchParams();

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { authUserSchema, phoneSchema, registerBodySchema } from '@cinema/shared/auth';
+import {
+  listUsersQuerySchema,
+  createUserBodySchema,
+  updateUserBodySchema,
+} from '@cinema/shared/users';
 
 export const updateMeBodySchema = z
   .strictObject({
@@ -16,3 +21,13 @@ export const profileResponseSchema = z.strictObject({
 
 export const readMeSchema = z.object({ query: z.strictObject({}), params: z.strictObject({}) });
 export const updateMeSchema = readMeSchema.extend({ body: updateMeBodySchema });
+export const listUsersSchema = z.object({
+  query: listUsersQuerySchema,
+  params: z.strictObject({}),
+});
+export const createUserSchema = readMeSchema.extend({ body: createUserBodySchema });
+export const updateUserSchema = z.object({
+  query: z.strictObject({}),
+  params: z.strictObject({ id: z.uuid().toLowerCase() }),
+  body: updateUserBodySchema,
+});

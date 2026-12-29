@@ -91,7 +91,7 @@ export function CheckInPage({ api = checkInApi }) {
   const showtimesQuery = useQuery({
     queryKey: ['check-in-showtimes'],
     queryFn: ({ signal }) =>
-      api.listShowtimes({ page: 1, pageSize: 50, sort: 'starts_at:asc' }, { signal }),
+      api.listShowtimes({ page: 1, pageSize: 50, sort: 'startsAt:asc' }, { signal }),
   });
 
   const showtimes = showtimesQuery.data?.data ?? [];

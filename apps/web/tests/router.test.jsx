@@ -40,13 +40,22 @@ describe('Các route khung khách hàng', () => {
     await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' });
     expect(router.state.location.pathname).toBe('/');
   });
-  it.each([
-    ['/checkout', 'Bắp nước và thông tin liên hệ'],
-    ['/payment/demo-booking', 'Thanh toán và vé'],
-  ])('hiển thị placeholder tại %s', async (path, title) => {
-    renderRoute(path);
+  it.each([['/checkout', 'Bắp nước và thông tin liên hệ']])(
+    'hiển thị placeholder tại %s',
+    async (path, title) => {
+      renderRoute(path);
 
-    expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+      expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+
+      expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
+    },
+  );
+  it('hiển thị trang thanh toán tại /payment/demo-booking', async () => {
+    renderRoute('/payment/demo-booking');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Không tìm thấy đặt chỗ' }),
+    ).not.toBeNull();
 
     expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
   });
@@ -63,17 +72,19 @@ describe('Router quản trị', () => {
     setAccessToken('test-only-admin-token');
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        Response.json({
-          data: {
-            id: '11111111-1111-4111-8111-111111111111',
-            email: 'admin@example.test',
-            fullName: 'Quản trị viên',
-            phone: null,
-            role: 'admin',
-            cinemaId: null,
-          },
-        }),
+      vi.fn(async (url) =>
+        url.startsWith('/api/v1/users?')
+          ? Response.json({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } })
+          : Response.json({
+              data: {
+                id: '11111111-1111-4111-8111-111111111111',
+                email: 'admin@example.test',
+                fullName: 'Quản trị viên',
+                phone: null,
+                role: 'admin',
+                cinemaId: null,
+              },
+            }),
       ),
     );
   });

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cancelBookingParamsSchema,
   createBookingBodySchema,
   getBookingSchema,
+  guestCancelSchema,
+  guestLookupSchema,
+  listAdminBookingsQuerySchema,
+  listMyBookingsQuerySchema,
+  myBookingsListResponseSchema,
 } from '../../src/modules/booking/booking.schema.js';
 
 const HOLD_ID = '11111111-1111-4111-8111-111111111111';
@@ -89,5 +95,88 @@ describe('booking.schema', () => {
   it('validates booking id param schema', () => {
     expect(getBookingSchema.safeParse({ params: { id: HOLD_ID } }).success).toBe(true);
     expect(getBookingSchema.safeParse({ params: { id: 'bad' } }).success).toBe(false);
+  });
+
+  it('normalizes guest lookup and cancel payloads', () => {
+    const lookup = guestLookupSchema.safeParse({
+      body: { code: '  cb7k9q2m  ', email: '  An@Example.COM ' },
+    });
+    expect(lookup.success).toBe(true);
+    expect(lookup.data.body).toEqual({
+      code: 'CB7K9Q2M',
+      email: 'an@example.com',
+    });
+
+    const cancel = guestCancelSchema.safeParse({
+      body: { code: '', email: 'an@example.com' },
+    });
+    expect(cancel.success).toBe(false);
+  });
+
+  it('validates cancel params UUID', () => {
+    expect(cancelBookingParamsSchema.safeParse({ params: { id: HOLD_ID } }).success).toBe(true);
+    expect(cancelBookingParamsSchema.safeParse({ params: { id: 'invalid' } }).success).toBe(false);
+  });
+
+  it('validates listMyBookings query defaults and pageSize limit', () => {
+    const defaults = listMyBookingsQuerySchema.safeParse({ query: {} });
+    expect(defaults.success).toBe(true);
+    expect(defaults.data.query).toEqual({
+      page: 1,
+      pageSize: 20,
+      sort: 'createdAt:desc',
+    });
+
+    const tooLarge = listMyBookingsQuerySchema.safeParse({ query: { pageSize: '101' } });
+    expect(tooLarge.success).toBe(false);
+
+    const badSort = listMyBookingsQuerySchema.safeParse({ query: { sort: 'status:asc' } });
+    expect(badSort.success).toBe(false);
+  });
+
+  it('validates listAdminBookings query filters and sorting', () => {
+    const valid = listAdminBookingsQuerySchema.safeParse({
+      query: {
+        cinemaId: HOLD_ID,
+        showtimeId: COMBO_1,
+        status: 'confirmed',
+        code: ' cb7k9q2m ',
+        from: '2026-12-01T00:00:00.000Z',
+        to: '2026-12-31T23:59:59.000Z',
+        page: '2',
+        pageSize: '50',
+        sort: 'totalAmount:asc',
+      },
+    });
+    expect(valid.success).toBe(true);
+    expect(valid.data.query.code).toBe('CB7K9Q2M');
+    expect(valid.data.query.page).toBe(2);
+    expect(valid.data.query.pageSize).toBe(50);
+
+    const badStatus = listAdminBookingsQuerySchema.safeParse({
+      query: { status: 'paid' },
+    });
+    expect(badStatus.success).toBe(false);
+  });
+
+  it('matches PR #47 booking history DTO shape', () => {
+    const result = myBookingsListResponseSchema.safeParse({
+      data: [
+        {
+          id: HOLD_ID,
+          code: 'CB7K9Q2M',
+          status: 'confirmed',
+          totalAmount: 253000,
+          createdAt: '2026-12-20T12:30:00.000Z',
+        },
+      ],
+      meta: {
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        totalPages: 1,
+      },
+    });
+    expect(result.success).toBe(true);
   });
 });
