@@ -15,6 +15,7 @@ const ADMIN_ROUTE_LAZY = {
   bookings: () => import('@/features/admin/bookings/bookings-page.jsx'),
   pricing: () => import('@/features/admin/pricing/pricing-page.jsx'),
   users: () => import('@/features/admin/users/users-page'),
+  'check-in': () => import('@/features/operations/check-in-page.jsx'),
 };
 
 function RouteLoading() {
