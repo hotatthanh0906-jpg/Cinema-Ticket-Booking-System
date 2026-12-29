@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import compression from 'compression';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { checkDbHealth, db as defaultDb } from './db.js';
@@ -47,6 +48,7 @@ export function createApp({
   app.use(createHttpLogger(logger));
 
   app.use(createSecurityHeaders());
+  app.use(compression());
 
   app.get('/health', async (req, res) => {
     try {

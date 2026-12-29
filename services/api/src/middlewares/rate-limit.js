@@ -19,6 +19,10 @@ export function createLoginRateLimit() {
   return createRateLimit({ windowMs: 15 * 60 * 1000, limit: 10 });
 }
 
+export function createForgotPasswordRateLimit() {
+  return createRateLimit({ windowMs: 15 * 60 * 1000, limit: 5 });
+}
+
 export function createGlobalRateLimit() {
   return createRateLimit({ windowMs: 60 * 1000, limit: 300 });
 }

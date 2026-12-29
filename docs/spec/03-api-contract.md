@@ -55,11 +55,13 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 ### Bảo mật HTTP và giới hạn tần suất (task 1.6)
 
 - `/api/v1` giới hạn 300 request/phút/IP; riêng `POST /auth/login` thêm giới hạn
-  10 request/15 phút/IP, tính cả thành công và lỗi validation/nghiệp vụ. Limiter
-  đăng nhập chạy trước validate và service (bcrypt/DB). JSON sai cú pháp hoặc quá
-  lớn bị parser chung từ chối trước khi đến limiter đăng nhập, vẫn tính vào
-  giới hạn toàn cục. Đây là giới hạn theo IP, độc lập với khóa tài khoản sau 5 lần
-  sai mật khẩu của task 1.4.
+  10 request/15 phút/IP, tính cả thành công và lỗi validation/nghiệp vụ; riêng
+  `POST /auth/forgot-password` có limiter độc lập 5 request/15 phút/IP (không dùng
+  chung bộ đếm với login), phản hồi 204 và 429 đều không lộ email có tồn tại hay
+  không. Các limiter chạy trước validate và service (bcrypt/DB/email). JSON sai cú
+  pháp hoặc quá lớn bị parser chung từ chối trước khi đến limiter route, vẫn tính
+  vào giới hạn toàn cục. Đây là giới hạn theo IP, độc lập với khóa tài khoản sau
+  5 lần sai mật khẩu của task 1.4.
 - Vượt ngưỡng trả 429 `RATE_LIMITED`, `Retry-After` là số giây nguyên cần chờ,
   lỗi JSON chuẩn có `requestId`, `Cache-Control: no-store`. Các header `RateLimit`
   và `RateLimit-Policy` mô tả hạn mức. Bộ đếm trong bộ nhớ riêng cho mỗi instance;
