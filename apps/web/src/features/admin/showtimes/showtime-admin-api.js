@@ -101,20 +101,25 @@ async function fetchAllPages(pathname, baseParams = new URLSearchParams(), { sig
   return items;
 }
 
-export function getShowtimeApiErrorMessage(
-  error,
-  fallback = 'Không thể thực hiện yêu cầu. Vui lòng thử lại.',
-) {
+const DEFAULT_API_ERROR_MESSAGE = 'Không thể thực hiện yêu cầu. Vui lòng thử lại.';
+
+export function isInvalidStateConflictError(error) {
+  return error instanceof ApiError && error.status === 409 && error.code === 'INVALID_STATE';
+}
+
+export function getShowtimeApiErrorMessage(error, fallback = DEFAULT_API_ERROR_MESSAGE) {
   if (error instanceof ApiError) {
-    if (error.message && error.message.trim() !== '') {
-      return error.message;
+    const trimmed = typeof error.message === 'string' ? error.message.trim() : '';
+    if (trimmed !== '' && trimmed !== DEFAULT_API_ERROR_MESSAGE) {
+      return trimmed;
     }
     if (error.code === 'SHOWTIME_OVERLAP') {
       return 'Phòng chiếu đã có suất khác trong khung giờ này (tính cả 15 phút dọn phòng).';
     }
     if (error.code === 'INVALID_STATE') {
-      return 'Trạng thái suất chiếu không cho phép thực hiện thao tác này.';
+      return 'Trạng thái suất chiếu hoặc phòng chiếu không cho phép thực hiện thao tác này.';
     }
+    return fallback;
   }
   if (error && typeof error.message === 'string' && error.message.trim() !== '') {
     return error.message.trim();

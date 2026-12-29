@@ -4,7 +4,14 @@ import { Button } from '@/components/ui/button';
 import { AdminDialog, ConfirmDialog, GOLD_CTA_CLASS } from '../cinemas/admin-dialog.jsx';
 import { getShowtimeApiErrorMessage } from './showtime-admin-api.js';
 
-function OpenSaleConfirmDialog({ open, title, description, onConfirm, onClose }) {
+function OpenSaleConfirmDialog({
+  open,
+  title,
+  description,
+  blockedReason = null,
+  onConfirm,
+  onClose,
+}) {
   const pendingRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -18,7 +25,7 @@ function OpenSaleConfirmDialog({ open, title, description, onConfirm, onClose })
   }, [open]);
 
   async function handleConfirm() {
-    if (pendingRef.current) return;
+    if (pendingRef.current || blockedReason) return;
     pendingRef.current = true;
     setIsPending(true);
     setErrorMessage(null);
@@ -47,6 +54,16 @@ function OpenSaleConfirmDialog({ open, title, description, onConfirm, onClose })
       <div className="space-y-4">
         <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
 
+        {blockedReason ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 text-sm text-amber-900 dark:text-amber-200"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{blockedReason}</span>
+          </div>
+        ) : null}
+
         {errorMessage ? (
           <div
             role="alert"
@@ -65,7 +82,7 @@ function OpenSaleConfirmDialog({ open, title, description, onConfirm, onClose })
             type="button"
             className={GOLD_CTA_CLASS}
             onClick={handleConfirm}
-            disabled={isPending}
+            disabled={isPending || Boolean(blockedReason)}
           >
             {isPending ? (
               <>
@@ -87,6 +104,7 @@ function OpenSaleConfirmDialog({ open, title, description, onConfirm, onClose })
 
 export function ShowtimeActionDialogs({
   openingShowtime,
+  openSaleBlockedReason = null,
   cancellingShowtime,
   deletingShowtime,
   describeShowtime,
@@ -102,7 +120,8 @@ export function ShowtimeActionDialogs({
       <OpenSaleConfirmDialog
         open={Boolean(openingShowtime)}
         title="Mở bán suất chiếu?"
-        description={`Suất chiếu ${describeShowtime(openingShowtime)} sẽ chuyển sang trạng thái Đang mở bán và hiển thị cho khách đặt vé. Yêu cầu đã cấu hình đủ quy tắc giá cho định dạng ${openingShowtime?.format ?? ''} và còn trước giờ bắt đầu.`}
+        description={`Suất chiếu ${describeShowtime(openingShowtime)} sẽ chuyển sang trạng thái Đang mở bán và hiển thị cho khách đặt vé. Yêu cầu phòng chiếu đang hoạt động, đã cấu hình đủ quy tắc giá cho định dạng ${openingShowtime?.format ?? ''} và còn trước giờ bắt đầu.`}
+        blockedReason={openSaleBlockedReason}
         onConfirm={onConfirmOpenSale}
         onClose={onCloseOpenSale}
       />

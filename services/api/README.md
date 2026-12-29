@@ -14,6 +14,25 @@ Dịch vụ lõi quản lý tài khoản, danh mục phim/rạp/suất chiếu, 
 
 - `GET /health` – Kiểm tra trạng thái service và kết nối CSDL `cinema_core`
 
+Nhóm `/api/v1/auth/*` được khởi tạo ở `server.js`: await `createAuthDependencies`
+rồi truyền `auth` vào factory `createServerApp`. Các endpoint đăng ký/xác minh/
+gửi lại email, đăng nhập, refresh, quên/reset/đổi mật khẩu và logout dùng service,
+repository, cookie và middleware thật. Đầu vào không hợp lệ trả lỗi validation/
+xác thực tương ứng, thay vì 404 vì chưa mount.
+
+Trước khi chạy cần cấu hình các biến đã có trong `.env.example`:
+`JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_TTL_SECONDS`,
+`REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE`, `ALLOWED_ORIGINS`, `WEB_BASE_URL`.
+Compose chuyển tiếp cả TTL refresh và cờ cookie; HTTP cục bộ dùng
+`COOKIE_SECURE=false`, cloud HTTPS dùng `true`. Email đi qua Notification client
+thật và cần các API key/khóa dịch vụ hiện có được cấu hình cho luồng gửi mail.
+
+Kiểm tra composition auth (PostgreSQL test riêng đã migrate):
+
+```powershell
+npm.cmd test --workspace=services/api -- auth-entrypoint auth-dependencies --fileParallelism=false
+```
+
 ## Bảo mật HTTP — task 1.6
 
 Ứng dụng gắn Helmet; CSP của trang SSR được giữ nguyên. Swagger UI dùng script
@@ -48,6 +67,26 @@ Kiểm thử bảo mật HTTP bằng Supertest, không cần DB cho riêng bộ 
 
 ```powershell
 npm.cmd test --workspace=services/api -- api-security security-config refresh-config auth-openapi
+```
+
+## Ghi log an toàn — task 7.5
+
+`createApp` dùng `createHttpLogger` chung cho mọi route. HTTP log chỉ ghi
+`requestId`, request `{ id, method, url }` và response `{ statusCode }`;
+`url` giữ đường dẫn và bỏ toàn bộ query string. Không serialize headers/body
+của request hoặc response, nên cookie `Set-Cookie`, Authorization, token khách
+và API key không đi vào HTTP log, kể cả khi truyền logger tùy chỉnh.
+
+Logger mặc định của app và `server.js` đều dùng `createLogger` để che các trường
+mật khẩu/token, headers/body và đối tượng lỗi khi ghi log ứng dụng. Response
+vẫn trả cookie/token đúng hợp đồng; `X-Request-Id` tiếp tục được trả lại và ghi
+trong log để truy vết. Khi thêm log mới, dùng metadata cho phép và thông điệp
+cố định, không ghép dữ liệu nhạy cảm vào chuỗi log.
+
+Kiểm tra qua HTTP app thật và các helper, chỉ dùng marker giả:
+
+```powershell
+npm.cmd test --workspace=services/api -- security-verification http-logger logger.test --fileParallelism=false
 ```
 
 ## Migration tài khoản — task 1.1

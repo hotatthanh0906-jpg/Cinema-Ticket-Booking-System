@@ -15,6 +15,13 @@ export {
   verifyWebhookSignature,
 } from './webhooks.js';
 export {
+  checkInBodySchema,
+  checkInSchema,
+  showtimeAttendeesParamsSchema,
+  showtimeAttendeesQuerySchema,
+  showtimeAttendeesSchema,
+} from './operations.js';
+export {
   SERVICE_TOKEN_ISSUER,
   SERVICE_TOKEN_TTL_SECONDS,
   decodePemFromEnv,

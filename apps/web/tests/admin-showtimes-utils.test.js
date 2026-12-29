@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/lib/api-error';
+import { isInvalidStateConflictError } from '@/features/admin/showtimes/showtime-admin-api.js';
 import {
   SHOWTIME_CLEANUP_MINUTES,
   computeBlockedUntilIso,
@@ -365,5 +367,25 @@ describe('showtime-validation (phân quyền, trạng thái, bộ lọc, schema 
     );
     expect(fallbackA).not.toBe(fallbackB);
     expect(formatShowtimeDescription(null)).toBe('');
+  });
+
+  it('chỉ nhận diện ApiError 409 INVALID_STATE mà không khớp chuỗi thông báo', () => {
+    expect(
+      isInvalidStateConflictError(
+        new ApiError({ status: 409, code: 'INVALID_STATE', message: 'Any message' }),
+      ),
+    ).toBe(true);
+    expect(
+      isInvalidStateConflictError(
+        new ApiError({ status: 409, code: 'SHOWTIME_OVERLAP', message: 'Phòng ngừng hoạt động' }),
+      ),
+    ).toBe(false);
+    expect(
+      isInvalidStateConflictError(
+        new ApiError({ status: 422, code: 'INVALID_STATE', message: 'Invalid state' }),
+      ),
+    ).toBe(false);
+    expect(isInvalidStateConflictError(new Error('INVALID_STATE'))).toBe(false);
+    expect(isInvalidStateConflictError({ status: 409, code: 'INVALID_STATE' })).toBe(false);
   });
 });

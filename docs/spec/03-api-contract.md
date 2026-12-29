@@ -306,10 +306,10 @@ Khi thành công, cập nhật `user_tokens.used_at` và `users.email_verified_a
 | `PUT /rooms/:id/seats` | A | Thay toàn bộ sơ đồ ghế. 409 nếu phòng có suất đang mở bán hoặc đã bán vé. |
 | `GET /showtimes` | G | Lọc `movieId`, `cinemaId`, `date` (YYYY-MM-DD), `format` (`2D`, `3D`, `IMAX`), `timeFrom`, `timeTo` (HH:mm). Guest và customer chỉ thấy `on_sale`; M và A thêm được `status`. |
 | `GET /showtimes/:id` | G | Chi tiết suất: phim, rạp, phòng, giờ, định dạng, giá thấp nhất. |
-| `POST /showtimes` | M (rạp mình), A | Body `movieId`, `roomId`, `startsAt`, `format`, `languageMode`. Tạo ở trạng thái `draft`. 409 `SHOWTIME_OVERLAP`. |
-| `PATCH /showtimes/:id` | M (rạp mình), A | Chỉ khi `draft`. |
-| `PATCH /showtimes/:id/status` | M (rạp mình), A | Body `status` là `on_sale` hoặc `cancelled`. 409 `INVALID_STATE` nếu sai thứ tự. |
-| `DELETE /showtimes/:id` | M (rạp mình), A | Chỉ khi `draft`. |
+| `POST /showtimes` | M (rạp mình), A | Body `movieId`, `roomId`, `startsAt`, `format`, `languageMode`. Tạo ở trạng thái `draft`. 404 `NOT_FOUND` nếu phòng không tồn tại hoặc ngoài phạm vi rạp; 409 `INVALID_STATE` nếu phòng đích `inactive`; 409 `SHOWTIME_OVERLAP` nếu trùng giờ. |
+| `PATCH /showtimes/:id` | M (rạp mình), A | Chỉ khi `draft`. 404 `NOT_FOUND` nếu suất hoặc phòng đích không tồn tại/ngoài phạm vi rạp; 409 `INVALID_STATE` nếu suất không còn `draft` hoặc phòng đích `inactive` (kể cả giữ nguyên phòng); cho phép chuyển suất `draft` sang phòng `active`. 409 `SHOWTIME_OVERLAP` nếu trùng giờ. |
+| `PATCH /showtimes/:id/status` | M (rạp mình), A | Body `status` là `on_sale` hoặc `cancelled`. 404 `NOT_FOUND` nếu ngoài phạm vi rạp; mở bán (`on_sale`) trả 409 `INVALID_STATE` nếu sai thứ tự, phòng `inactive`, thiếu giá hoặc đã qua giờ chiếu. Vẫn cho phép hủy (`cancelled`) khi phòng `inactive`. |
+| `DELETE /showtimes/:id` | M (rạp mình), A | Chỉ khi `draft` (vẫn cho phép xóa khi phòng `inactive`). |
 | `GET /price-rules` | M, A | Danh sách quy tắc giá. |
 | `POST /price-rules`, `PATCH /price-rules/:id`, `DELETE /price-rules/:id` | A | Quản lý giá. |
 | `GET /combos` | G | Combo bắp nước đang bán. |

@@ -94,6 +94,26 @@ export function normalizeUuidValue(value) {
   return parsed.success ? parsed.data : null;
 }
 
+export function isInactiveRoom(room) {
+  return Boolean(room) && room.status !== 'active';
+}
+
+export function formatRoomOptionLabel(room) {
+  const name =
+    typeof room?.name === 'string' && room.name.trim() !== '' ? room.name.trim() : 'Phòng chiếu';
+  return isInactiveRoom(room) ? `${name} (Ngừng hoạt động)` : name;
+}
+
+export function findRoomById(rooms, roomId) {
+  if (typeof roomId !== 'string' || !roomId.trim() || !Array.isArray(rooms)) return null;
+  const normalized = roomId.trim().toLowerCase();
+  return (
+    rooms.find(
+      (room) => typeof room?.id === 'string' && room.id.trim().toLowerCase() === normalized,
+    ) ?? null
+  );
+}
+
 export function resolveShowtimeAccess(user) {
   const role = typeof user?.role === 'string' ? user.role.trim() : null;
 
