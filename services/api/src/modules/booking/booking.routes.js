@@ -15,6 +15,7 @@ import {
   listAdminBookingsQuerySchema,
   listMyBookingsQuerySchema,
   simulatePaymentSchema,
+  staffCancelBookingSchema,
 } from './booking.schema.js';
 
 export const DEFAULT_BOOKING_RATE_LIMITS = Object.freeze({
@@ -351,9 +352,10 @@ export function createBookingRouter({
     authenticate,
     authorize('manager', 'admin'),
     scopeToCinema,
-    validate(cancelBookingParamsSchema),
+    validate(staffCancelBookingSchema),
     async (req, res) => {
       const { id } = res.locals.validated.params;
+      const expectedStatus = res.locals.validated.body?.expectedStatus ?? null;
       const booking = await bookingService.cancelBooking({
         bookingId: id,
         actor: {
@@ -363,6 +365,7 @@ export function createBookingRouter({
           cinemaId: req.user.cinemaId ?? null,
         },
         cinemaScope: req.cinemaScope,
+        expectedStatus,
         requestId: req.id,
       });
 

@@ -430,4 +430,46 @@ describe('BookingsPage (6.5b)', () => {
     expect(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' })).toBeDisabled();
     expect(cancelBooking).not.toHaveBeenCalled();
   });
+
+  it('gửi expectedStatus khi hủy hộ và khi POST trả 409 INVALID_STATE thì tải lại chi tiết và yêu cầu xác nhận lại', async () => {
+    const user = userEvent.setup();
+    const getBooking = vi
+      .fn()
+      .mockResolvedValueOnce(DETAIL_PENDING)
+      .mockResolvedValueOnce(DETAIL_PENDING)
+      .mockResolvedValueOnce({
+        ...DETAIL_PENDING,
+        status: 'confirmed',
+        tickets: [{ ticketCode: 'TKT-RACE-01', seatLabel: 'A1', status: 'valid' }],
+      });
+    const cancelBooking = vi.fn().mockRejectedValueOnce(
+      Object.assign(new Error('Trạng thái đặt chỗ đã thay đổi.'), {
+        status: 409,
+        code: 'INVALID_STATE',
+      }),
+    );
+
+    renderBookingsPage({ api: { getBooking, cancelBooking } });
+    await screen.findByText('PD123456');
+
+    await user.click(screen.getAllByRole('button', { name: 'Chi tiết' })[1]);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Biên Giới Sao Hỏa');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy giữ chỗ' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
+
+    await waitFor(() =>
+      expect(cancelBooking).toHaveBeenCalledWith(
+        ROW_PENDING.id,
+        expect.objectContaining({ expectedStatus: 'pending_payment' }),
+      ),
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /đã đổi sang.*xác nhận lại/i,
+    );
+    expect(within(dialog).queryByText(/không phát sinh hoàn tiền/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('TKT-RACE-01')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Hủy hộ đặt chỗ' })).toBeEnabled();
+  });
 });

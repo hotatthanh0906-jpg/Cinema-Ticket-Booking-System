@@ -60,11 +60,12 @@ export function createAdminBookingsApi(fetcher = apiFetch) {
       return payload.data;
     },
 
-    async cancelBooking(bookingId, { signal } = {}) {
-      const payload = await fetcher(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
-        method: 'POST',
-        signal,
-      });
+    async cancelBooking(bookingId, { signal, expectedStatus } = {}) {
+      const options = { method: 'POST', signal };
+      if (expectedStatus) {
+        options.json = { expectedStatus };
+      }
+      const payload = await fetcher(`/bookings/${encodeURIComponent(bookingId)}/cancel`, options);
       return payload.data;
     },
 

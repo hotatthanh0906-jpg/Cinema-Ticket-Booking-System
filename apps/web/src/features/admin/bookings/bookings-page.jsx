@@ -282,7 +282,10 @@ export function BookingsPage({ api = adminBookingsApi }) {
         return;
       }
 
-      const updated = await api.cancelBooking(activeId, { signal: controller.signal });
+      const updated = await api.cancelBooking(activeId, {
+        signal: controller.signal,
+        expectedStatus,
+      });
       if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
         return;
       }
@@ -338,6 +341,53 @@ export function BookingsPage({ api = adminBookingsApi }) {
           message: 'Không tìm thấy đặt chỗ hoặc đặt chỗ nằm ngoài phạm vi cụm rạp của bạn.',
         });
         void queryClient.invalidateQueries({ queryKey: ['admin-bookings', 'list'] });
+        return;
+      }
+      if (error?.status === 409 && error?.code === 'INVALID_STATE') {
+        try {
+          const refreshedRaw = await api.getBooking(activeId, { signal: controller.signal });
+          if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
+            return;
+          }
+          const refreshedMergedRaw = mergeDetailWithRow(
+            selectedDetail ?? selectedRow,
+            refreshedRaw,
+          );
+          const refreshedMerged =
+            refreshedMergedRaw.status === 'confirmed'
+              ? refreshedMergedRaw
+              : { ...refreshedMergedRaw, tickets: [] };
+          setSelectedDetail(refreshedMerged);
+          setDetailLoaded(true);
+          setDetailError(null);
+          setSelectedRow((prev) =>
+            prev && prev.id === activeId
+              ? {
+                  ...prev,
+                  status: refreshedMerged.status,
+                  refundAmount: refreshedMerged.refundAmount,
+                  cancelledAt: refreshedMerged.cancelledAt,
+                }
+              : prev,
+          );
+          setCancelError(
+            refreshedMerged.status === 'confirmed' || refreshedMerged.status === 'pending_payment'
+              ? `Trạng thái đặt chỗ đã đổi sang "${STATUS_LABELS[refreshedMerged.status] ?? refreshedMerged.status}". Vui lòng kiểm tra lại thông tin và xác nhận lại nếu vẫn muốn hủy.`
+              : `Trạng thái đặt chỗ đã đổi sang "${STATUS_LABELS[refreshedMerged.status] ?? refreshedMerged.status}" nên không thể hủy.`,
+          );
+          void queryClient.invalidateQueries({ queryKey: ['admin-bookings', 'list'] });
+        } catch (reloadError) {
+          if (!mountedRef.current || controller.signal.aborted || detailSeqRef.current !== seq) {
+            return;
+          }
+          setDetailLoaded(false);
+          setDetailError(
+            getSafeErrorMessage(
+              reloadError,
+              'Trạng thái đặt chỗ đã thay đổi nhưng không tải lại được chi tiết.',
+            ),
+          );
+        }
         return;
       }
       if (error?.status === 409 && error?.code === 'CANCELLATION_NOT_ALLOWED') {
