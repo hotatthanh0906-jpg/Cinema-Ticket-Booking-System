@@ -227,32 +227,77 @@ function takeNextFreeSeats(roomSeats, usedSeatKeys, showtimeId, count) {
  *     - 1 đơn `expired` (`SEEDAA05`), chỉ có payment `failed`.
  * - Không chạm dữ liệu đã có: kiểm tra chéo cả `tickets` chưa hủy và `seat_holds` còn hiệu lực.
  */
+/**
+ * Chọn suất chiếu mẫu theo thứ tự hoàn toàn xác định (tie-break bằng `st.id ASC`)
+ * để khi nhiều phòng trùng `starts_at`, seed và test luôn chọn đúng cùng một suất.
+ */
+export async function selectSeedShowtimes(trx, nowMs = Date.now()) {
+  const minFutureStart = new Date(nowMs + DAY_MS);
+  const maxPastStart = new Date(nowMs - DAY_MS);
+  const minPastStart = new Date(nowMs - 14 * DAY_MS);
+
+  const futureShowtimes = await trx('showtimes as st')
+    .join('rooms as r', 'r.id', 'st.room_id')
+    .select('st.id', 'st.room_id', 'st.starts_at', 'st.format', 'r.cinema_id')
+    .where('st.status', 'on_sale')
+    .andWhere('st.starts_at', '>=', minFutureStart)
+    .orderBy([
+      { column: 'st.starts_at', order: 'asc' },
+      { column: 'st.id', order: 'asc' },
+    ])
+    .limit(20);
+
+  const pastShowtimes = await trx('showtimes as st')
+    .join('rooms as r', 'r.id', 'st.room_id')
+    .select('st.id', 'st.room_id', 'st.starts_at', 'st.format', 'r.cinema_id')
+    .where('st.status', 'completed')
+    .andWhere('st.starts_at', '>=', minPastStart)
+    .andWhere('st.starts_at', '<=', maxPastStart)
+    .orderBy([
+      { column: 'st.starts_at', order: 'desc' },
+      { column: 'st.id', order: 'asc' },
+    ])
+    .limit(60);
+
+  return { futureShowtimes, pastShowtimes };
+}
+
+/**
+ * Chọn danh sách ghế `standard` theo thứ tự xác định (`room_id`, `row_label`, `seat_number`, `id`).
+ */
+export async function selectStandardSeatsByRoom(trx, roomIds) {
+  if (!roomIds || roomIds.length === 0) {
+    return new Map();
+  }
+  const allSeatsRaw = await trx('seats')
+    .select('id', 'room_id', 'row_label', 'seat_number', 'type')
+    .whereIn('room_id', roomIds)
+    .andWhere('type', 'standard')
+    .orderBy([
+      { column: 'room_id', order: 'asc' },
+      { column: 'row_label', order: 'asc' },
+      { column: 'seat_number', order: 'asc' },
+      { column: 'id', order: 'asc' },
+    ]);
+
+  const seatsByRoom = new Map();
+  for (const seat of allSeatsRaw) {
+    if (!seatsByRoom.has(seat.roomId)) {
+      seatsByRoom.set(seat.roomId, []);
+    }
+    seatsByRoom.get(seat.roomId).push(seat);
+  }
+  return seatsByRoom;
+}
+
 export async function seed(knex) {
   await knex.transaction(async (trx) => {
     const nowMs = Date.now();
     const now = new Date(nowMs);
-    const minFutureStart = new Date(nowMs + DAY_MS);
-    const maxPastStart = new Date(nowMs - DAY_MS);
-    const minPastStart = new Date(nowMs - 14 * DAY_MS);
     const rng = createRng(PRNG_SEED);
     const priceCache = new Map();
 
-    const futureShowtimes = await trx('showtimes as st')
-      .join('rooms as r', 'r.id', 'st.room_id')
-      .select('st.id', 'st.room_id', 'st.starts_at', 'st.format', 'r.cinema_id')
-      .where('st.status', 'on_sale')
-      .andWhere('st.starts_at', '>=', minFutureStart)
-      .orderBy('st.starts_at', 'asc')
-      .limit(20);
-
-    const pastShowtimes = await trx('showtimes as st')
-      .join('rooms as r', 'r.id', 'st.room_id')
-      .select('st.id', 'st.room_id', 'st.starts_at', 'st.format', 'r.cinema_id')
-      .where('st.status', 'completed')
-      .andWhere('st.starts_at', '>=', minPastStart)
-      .andWhere('st.starts_at', '<=', maxPastStart)
-      .orderBy('st.starts_at', 'desc')
-      .limit(60);
+    const { futureShowtimes, pastShowtimes } = await selectSeedShowtimes(trx, nowMs);
 
     const futureShowtime = futureShowtimes[0];
     const pastShowtime = pastShowtimes[0];
@@ -265,23 +310,7 @@ export async function seed(knex) {
     const roomIds = [
       ...new Set([...futureShowtimes, ...pastShowtimes].map((showtime) => showtime.roomId)),
     ];
-    const allSeatsRaw = await trx('seats')
-      .select('id', 'room_id', 'row_label', 'seat_number', 'type')
-      .whereIn('room_id', roomIds)
-      .andWhere('type', 'standard')
-      .orderBy([
-        { column: 'room_id', order: 'asc' },
-        { column: 'row_label', order: 'asc' },
-        { column: 'seat_number', order: 'asc' },
-      ]);
-
-    const seatsByRoom = new Map();
-    for (const seat of allSeatsRaw) {
-      if (!seatsByRoom.has(seat.roomId)) {
-        seatsByRoom.set(seat.roomId, []);
-      }
-      seatsByRoom.get(seat.roomId).push(seat);
-    }
+    const seatsByRoom = await selectStandardSeatsByRoom(trx, roomIds);
 
     const futureSeatsRaw = seatsByRoom.get(futureShowtime.roomId) ?? [];
     const pastSeatsRaw = seatsByRoom.get(pastShowtime.roomId) ?? [];

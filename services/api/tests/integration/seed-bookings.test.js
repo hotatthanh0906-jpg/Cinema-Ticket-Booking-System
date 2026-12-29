@@ -1,12 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { seed as seedCatalog } from '../../seeds/01_catalog.js';
-import { seed as seedBookings } from '../../seeds/03_bookings.js';
+import {
+  seed as seedBookings,
+  selectSeedShowtimes,
+  selectStandardSeatsByRoom,
+} from '../../seeds/03_bookings.js';
 import { createBookingRepository } from '../../src/modules/booking/booking.repository.js';
 import { createBookingService } from '../../src/modules/booking/booking.service.js';
 import { createCatalogTestDb } from '../helpers/catalog-test-db.js';
 
 const CORE_SEED_CODES = ['SEEDAA01', 'SEEDAA02', 'SEEDAA03', 'SEEDAA04', 'SEEDAA05'];
-const DAY_MS = 86_400_000;
 
 async function cleanupSeedBookings(db) {
   const rows = await db('bookings').select('id').where('code', 'like', 'SEED%');
@@ -139,20 +142,10 @@ describe('seed 03_bookings (guest only, idempotent, cross-table seat guard)', ()
   });
 
   it('bỏ qua SEEDAA01 khi ghế mẫu confirmed đang có hold còn hạn và giữ nguyên hold cũ', async () => {
-    const futureShowtime = await db('showtimes as st')
-      .select('st.id', 'st.room_id')
-      .where('st.status', 'on_sale')
-      .andWhere('st.starts_at', '>=', new Date(Date.now() + DAY_MS))
-      .orderBy('st.starts_at', 'asc')
-      .first();
-    const seats = await db('seats')
-      .select('id')
-      .where({ roomId: futureShowtime.roomId, type: 'standard' })
-      .orderBy([
-        { column: 'row_label', order: 'asc' },
-        { column: 'seat_number', order: 'asc' },
-      ])
-      .limit(1);
+    const { futureShowtimes } = await selectSeedShowtimes(db);
+    const futureShowtime = futureShowtimes[0];
+    const seatsByRoom = await selectStandardSeatsByRoom(db, [futureShowtime.roomId]);
+    const seats = seatsByRoom.get(futureShowtime.roomId);
 
     const holdId = '95000000-0000-4000-8000-000000000001';
     await db('seat_holds').insert({
@@ -185,20 +178,10 @@ describe('seed 03_bookings (guest only, idempotent, cross-table seat guard)', ()
   });
 
   it('bỏ qua SEEDAA04 khi ghế mẫu pending_payment đã có vé chưa hủy và giữ nguyên vé cũ', async () => {
-    const futureShowtime = await db('showtimes as st')
-      .select('st.id', 'st.room_id')
-      .where('st.status', 'on_sale')
-      .andWhere('st.starts_at', '>=', new Date(Date.now() + DAY_MS))
-      .orderBy('st.starts_at', 'asc')
-      .first();
-    const seats = await db('seats')
-      .select('id', 'row_label', 'seat_number')
-      .where({ roomId: futureShowtime.roomId, type: 'standard' })
-      .orderBy([
-        { column: 'row_label', order: 'asc' },
-        { column: 'seat_number', order: 'asc' },
-      ])
-      .limit(3);
+    const { futureShowtimes } = await selectSeedShowtimes(db);
+    const futureShowtime = futureShowtimes[0];
+    const seatsByRoom = await selectStandardSeatsByRoom(db, [futureShowtime.roomId]);
+    const seats = seatsByRoom.get(futureShowtime.roomId);
     const targetSeat = seats[2];
 
     const [otherBooking] = await db('bookings')
