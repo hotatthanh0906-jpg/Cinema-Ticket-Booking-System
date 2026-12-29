@@ -34,6 +34,15 @@ describe('OpenAPI của auth', () => {
       expect(response.headers['Retry-After'].schema).toEqual({ type: 'integer', minimum: 0 });
     }
   });
+
+  it('forgot-password mô tả 429 theo đúng giới hạn riêng 5 request/15 phút/IP', () => {
+    const response = operation('forgot-password').responses[429];
+    expect(response.description).toContain('RATE_LIMITED');
+    expect(response.description).toContain('300 request/phút/IP');
+    expect(response.description).toContain('5 request/15 phút/IP');
+    expect(response.description).not.toContain('10 request/15 phút/IP');
+    expect(response.headers['Retry-After'].schema).toEqual({ type: 'integer', minimum: 0 });
+  });
   it('có bốn endpoint có body và endpoint refresh dùng cookie', () => {
     const names = ['register', 'verify-email', 'resend-verification', 'login'];
 

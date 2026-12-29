@@ -200,6 +200,12 @@ export function registerAuthPaths(registry) {
         description:
           'Không có body; không tiết lộ tài khoản tồn tại. Không gửi email cho tài khoản khóa quản trị.',
       },
+      429: {
+        ...errorResponse(
+          'RATE_LIMITED: Vượt 300 request/phút/IP cho API hoặc 5 request/15 phút/IP cho quên mật khẩu. Không tiết lộ email có tồn tại hay không.',
+        ),
+        headers: commonErrors[429].headers,
+      },
     },
   });
   registerPost({
