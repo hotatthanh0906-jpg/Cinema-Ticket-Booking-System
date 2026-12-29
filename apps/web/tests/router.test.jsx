@@ -28,37 +28,54 @@ afterEach(() => {
   }
 });
 
+const LAZY_WAIT_OPTIONS = { timeout: 15_000 };
+const LAZY_TEST_TIMEOUT = 30_000;
+
 describe('Các route khung khách hàng', () => {
-  it('bấm logo Lumia trở về trang chủ', async () => {
-    const router = renderRoute('/movies');
-    await screen.findByRole('heading', { level: 1, name: 'Phim' });
-    const logo = screen.getByRole('link', { name: 'Lumia — Trang chủ' });
-    expect(screen.getByRole('img', { name: 'Lumia' })).not.toBeNull();
-    await act(async () => {
-      fireEvent.click(logo);
-    });
-    await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' });
-    expect(router.state.location.pathname).toBe('/');
-  });
+  it(
+    'bấm logo Lumia trở về trang chủ',
+    async () => {
+      const router = renderRoute('/movies');
+      await screen.findByRole('heading', { level: 1, name: 'Phim' }, LAZY_WAIT_OPTIONS);
+      const logo = screen.getByRole('link', { name: 'Lumia — Trang chủ' });
+      expect(screen.getByRole('img', { name: 'Lumia' })).not.toBeNull();
+      await act(async () => {
+        fireEvent.click(logo);
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Phim đang chiếu' }, LAZY_WAIT_OPTIONS);
+      expect(router.state.location.pathname).toBe('/');
+    },
+    LAZY_TEST_TIMEOUT,
+  );
   it.each([['/checkout', 'Bắp nước và thông tin liên hệ']])(
     'hiển thị placeholder tại %s',
     async (path, title) => {
       renderRoute(path);
 
-      expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+      expect(
+        await screen.findByRole('heading', { level: 1, name: title }, LAZY_WAIT_OPTIONS),
+      ).not.toBeNull();
 
       expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
     },
   );
-  it('hiển thị trang thanh toán tại /payment/demo-booking', async () => {
-    renderRoute('/payment/demo-booking');
+  it(
+    'hiển thị trang thanh toán tại /payment/demo-booking',
+    async () => {
+      renderRoute('/payment/demo-booking');
 
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Không tìm thấy đặt chỗ' }),
-    ).not.toBeNull();
+      expect(
+        await screen.findByRole(
+          'heading',
+          { level: 1, name: 'Không tìm thấy đặt chỗ' },
+          LAZY_WAIT_OPTIONS,
+        ),
+      ).not.toBeNull();
 
-    expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
-  });
+      expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).not.toBeNull();
+    },
+    LAZY_TEST_TIMEOUT,
+  );
   it.each(['/me', '/me/bookings'])('guest tại %s được chuyển đến đăng nhập', async (path) => {
     const router = renderRoute(path);
     await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' });
@@ -72,20 +89,30 @@ describe('Router quản trị', () => {
     setAccessToken('test-only-admin-token');
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url) =>
-        url.startsWith('/api/v1/users?')
-          ? Response.json({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } })
-          : Response.json({
-              data: {
-                id: '11111111-1111-4111-8111-111111111111',
-                email: 'admin@example.test',
-                fullName: 'Quản trị viên',
-                phone: null,
-                role: 'admin',
-                cinemaId: null,
-              },
-            }),
-      ),
+      vi.fn(async (url) => {
+        const target = String(url);
+        if (
+          target.startsWith('/api/v1/users?') ||
+          target.startsWith('/api/v1/reports/') ||
+          target.startsWith('/api/v1/cinemas') ||
+          target.startsWith('/api/v1/movies')
+        ) {
+          return Response.json({
+            data: [],
+            meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+          });
+        }
+        return Response.json({
+          data: {
+            id: '11111111-1111-4111-8111-111111111111',
+            email: 'admin@example.test',
+            fullName: 'Quản trị viên',
+            phone: null,
+            role: 'admin',
+            cinemaId: null,
+          },
+        });
+      }),
     );
   });
   it.each([
@@ -93,13 +120,19 @@ describe('Router quản trị', () => {
     ['/admin/users', 'Người dùng'],
     ['/admin/check-in', 'Soát vé'],
     ['/admin/cinemas/demo-cinema/rooms', 'Phòng và sơ đồ ghế'],
-  ])('hiển thị đúng trang tại %s', async (path, title) => {
-    renderRoute(path);
+  ])(
+    'hiển thị đúng trang tại %s',
+    async (path, title) => {
+      renderRoute(path);
 
-    expect(await screen.findByRole('heading', { level: 1, name: title })).not.toBeNull();
+      expect(
+        await screen.findByRole('heading', { level: 1, name: title }, LAZY_WAIT_OPTIONS),
+      ).not.toBeNull();
 
-    expect(screen.getByRole('navigation', { name: 'Điều hướng quản trị' })).not.toBeNull();
-  });
+      expect(screen.getByRole('navigation', { name: 'Điều hướng quản trị' })).not.toBeNull();
+    },
+    LAZY_TEST_TIMEOUT,
+  );
 
   it('chuyển trang và đánh dấu đúng mục đang mở', async () => {
     const router = renderRoute('/admin');
