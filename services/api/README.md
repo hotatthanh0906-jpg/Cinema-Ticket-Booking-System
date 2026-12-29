@@ -117,3 +117,35 @@ npm.cmd test --workspace=services/api -- tests/integration/users-migration.test.
 Chỉnh sửa `002_users` trong PR đang mở chỉ áp dụng khi tạo bảng mới. Nếu đã áp
 dụng bản migration cũ ở một môi trường dùng chung, cần migration nâng cấp riêng
 được nhóm thống nhất để cập nhật ràng buộc của các bảng đã tồn tại.
+
+## Seed tài khoản demo — task 1.1
+
+`seeds/02_users.js` chạy sau `01_catalog.js` và trước `03_bookings.js` khi gọi
+`npm run seed`. Seed tạo 7 tài khoản theo `docs/spec/05-env-and-seed.md`:
+
+| Email | Vai trò | Cụm rạp |
+| --- | --- | --- |
+| `admin@cinema.test` | admin | Không gắn rạp (`cinemaId: null`) |
+| `manager.hcm@cinema.test`, `staff.hcm@cinema.test` | manager, staff | Cinema Quận 1 |
+| `manager.hn@cinema.test`, `staff.hn@cinema.test` | manager, staff | Cinema Cầu Giấy |
+| `an@example.test`, `binh@example.test` | customer | Không gắn rạp (`cinemaId: null`) |
+
+Tài khoản mới có `status: active`, `email_verified_at` và có thể đăng nhập ngay.
+Mật khẩu lấy từ `SEED_DEMO_PASSWORD`, kiểm tra bằng schema mật khẩu dùng chung,
+băm bcrypt cost 12; seed không có mật khẩu dự phòng và không ghi mật khẩu ra log.
+Cần cung cấp biến này trước khi chạy seed (Compose truyền biến đã cấu hình).
+
+Email là khóa nhận diện không phân biệt hoa/thường. Seed chỉ thêm tài khoản còn
+thiếu bằng `ON CONFLICT DO NOTHING`, không cập nhật tài khoản có sẵn: mật khẩu,
+hồ sơ, vai trò/rạp, trạng thái khóa/xác thực và timestamps đều giữ nguyên. Đổi
+`SEED_DEMO_PASSWORD` chỉ ảnh hưởng tài khoản được thêm mới. Khi thiếu rạp mà một
+tài khoản mới cần tham chiếu, seed báo chạy `01_catalog.js` trước và không thêm
+một phần danh sách. Khi đủ tài khoản, đổi tên rạp không làm seed chạy lại bị lỗi.
+
+Integration test dùng PostgreSQL `cinema_core_test`, schema riêng trong transaction
+rollback, chạy catalog/users seed rồi kiểm tra seed hai lần và đăng nhập cả 7 tài
+khoản qua service/repository/cookie/middleware thật của `createServerApp`:
+
+```powershell
+npm.cmd test --workspace=services/api -- seed-users
+```
