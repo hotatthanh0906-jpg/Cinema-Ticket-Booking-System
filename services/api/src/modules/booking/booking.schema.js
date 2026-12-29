@@ -178,6 +178,19 @@ export const cancelBookingParamsSchema = z.object({
   }),
 });
 
+export const staffCancelBookingBodySchema = z.object({
+  expectedStatus: z
+    .enum(['pending_payment', 'confirmed'], {
+      error: 'expectedStatus phải là pending_payment hoặc confirmed',
+    })
+    .optional(),
+});
+
+export const staffCancelBookingSchema = z.object({
+  params: cancelBookingParamsSchema.shape.params,
+  body: staffCancelBookingBodySchema.optional(),
+});
+
 const paginationPageSchema = z.coerce
   .number({ error: 'page phải là số nguyên dương' })
   .int({ error: 'page phải là số nguyên dương' })

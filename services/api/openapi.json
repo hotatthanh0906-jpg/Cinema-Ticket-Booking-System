@@ -24218,6 +24218,25 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "pending_payment",
+                      "confirmed"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Hủy hộ khách thành công.",
@@ -24564,7 +24583,7 @@
             }
           },
           "409": {
-            "description": "CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.",
+            "description": "INVALID_STATE: Trạng thái đặt chỗ đã thay đổi so với expectedStatus; hoặc CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24615,7 +24634,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_ERROR: Mã đặt chỗ không hợp lệ.",
+            "description": "VALIDATION_ERROR: Mã đặt chỗ hoặc expectedStatus không hợp lệ.",
             "content": {
               "application/json": {
                 "schema": {
