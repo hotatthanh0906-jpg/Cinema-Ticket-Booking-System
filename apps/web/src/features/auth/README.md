@@ -25,9 +25,10 @@ nên StrictMode không dùng token hai lần. Form khóa submit trong lúc xử 
 
 ## Phụ thuộc và dữ liệu mẫu
 
-Backend GET/PATCH `/users/me` được chuẩn bị ở nhánh riêng
-`feature/5.7-profile-api`, theo DTO đã duyệt. Khung mount route và khởi tạo auth/
-notification thật của nhóm vẫn cần tích hợp trước khi dùng toàn bộ trên Compose.
+Backend GET/PATCH `/users/me` đã được ghép vào main cùng module users; auth và
+Notification dependency thật được entrypoint khởi tạo qua PR #82. Các route tài
+khoản không còn phụ thuộc vào nhánh profile-api riêng. Tài khoản demo seed đang
+ở PR #89; xem [trạng thái dự án](../../../../../docs/ai/project-status.md).
 
 Lịch sử gọi GET `/me/bookings?page=1&pageSize=20&sort=createdAt:desc`, dùng tối thiểu
 id, code, status, totalAmount, createdAt và meta phân trang. API thuộc mảng 3.
@@ -37,6 +38,15 @@ nhập và không bỏ qua guard customer. Production loại nhánh mock khỏi 
 
 Profile PATCH gửi phone="" để xóa; không ép thành null. Form dùng resolver raw
 để giữ phân biệt này, vẫn kiểm tra đầy đủ bằng schema dùng chung.
+
+## Điền sẵn hồ sơ vào checkout — PR #90
+
+Checkout đọc hồ sơ qua `useAuth` và chỉ điền `fullName`, `email`, `phone` cho
+customer. Chỉ trường trống chưa được người dùng sửa mới nhận dữ liệu hồ sơ;
+giá trị đã nhập, dữ liệu từ BookingProvider và thao tác chủ động xóa được giữ
+nguyên khi query trả chậm hoặc refetch. Có 11 test riêng trong
+`features/booking/checkout-profile-prefill.test.jsx`. Phần này có trên nhánh
+PR #90, chưa phải trạng thái main khi đối chiếu ngày 29/12/2026.
 
 ## Kiểm tra
 

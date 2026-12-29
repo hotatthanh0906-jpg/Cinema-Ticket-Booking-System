@@ -1,5 +1,7 @@
 # Mảng 3 – Chọn ghế và đặt vé (40 giờ)
 
+Người phụ trách: **HQK** (nhóm xác nhận ngày 29/12/2026). Trạng thái task: xem [task-board](../task-board.md); trạng thái source/PR: xem [project-status](../project-status.md).
+
 ## Mục tiêu
 
 Luồng quan trọng nhất của hệ thống: xem sơ đồ ghế, giữ ghế, tạo đặt chỗ, thanh toán, nhận vé; guest và customer đều dùng được; tra cứu và hủy vé. Đây là mảng khó nhất về logic đồng thời và chiếm nhiều điểm chức năng nhất.

@@ -1,6 +1,8 @@
 # Sơ đồ thực thể – liên kết (ERD) cơ sở dữ liệu
 
-Tài liệu này mô tả thiết kế cơ sở dữ liệu thực tế của hệ thống **Cinema Ticket Booking System** tại commit `434c1b2`, đối chiếu trực tiếp từ toàn bộ migration Knex trong `services/api/migrations/` (`001`–`008`, gồm **19 bảng**) và `services/payment/migrations/` (`001`, gồm **3 bảng**). Dịch vụ `services/notification` không sở hữu cơ sở dữ liệu.
+Tài liệu này mô tả thiết kế cơ sở dữ liệu thực tế của hệ thống **Cinema Ticket Booking System** tại commit `1748571`, đối chiếu trực tiếp từ toàn bộ migration Knex trong `services/api/migrations/` (`001`–`008`, gồm **19 bảng**) và `services/payment/migrations/` (`001`, gồm **3 bảng**). Dịch vụ `services/notification` không sở hữu cơ sở dữ liệu.
+
+Đối chiếu ngày 29/12/2026: không có thay đổi migration Core/Payment giữa nền sơ đồ gốc `434c1b2` và main `1748571`; cấu trúc ERD được giữ nguyên. Mốc source và PR chờ merge xem [project-status](../../ai/project-status.md).
 
 Hệ thống sử dụng **PostgreSQL 17** theo nguyên tắc mỗi dịch vụ chỉ đọc ghi dữ liệu của riêng mình:
 
@@ -15,7 +17,7 @@ Hệ thống sử dụng **PostgreSQL 17** theo nguyên tắc mỗi dịch vụ 
 - **Đường nối và nhãn cột**: đường liền (`--`) biểu diễn **khóa ngoại (FK) thực sự trong PostgreSQL** (`||` là bắt buộc `NOT NULL`, `|o` là cho phép `NULL`); đường nét đứt (`..`) chỉ dùng cho **tham chiếu logic liên CSDL không có FK** (`|o` hoặc `o|` biểu thị đầu tùy chọn `0..1`). Nhãn trên mỗi cạnh chỉ ghi **đúng tên cột** tham chiếu.
 - **Thực thể rút gọn (stub)**: các bảng gốc (`cinemas`, `users`, `movies`, `rooms`, `showtimes`, `seats`, `combos`, `bookings`, `booking_payments`) được vẽ rút gọn ở những sơ đồ phụ thuộc để tránh dây nối chéo.
 
-| CSDL | File migration thực tế (`434c1b2`) | Số bảng | Phạm vi bảng | Sơ đồ |
+| CSDL | File migration thực tế (`1748571`) | Số bảng | Phạm vi bảng | Sơ đồ |
 | --- | --- | --- | --- | --- |
 | `cinema_core` | [001_cinemas.js](../../../services/api/migrations/001_cinemas.js) | 1 | `cinemas` | Mục 1 |
 | `cinema_core` | [002_users.js](../../../services/api/migrations/002_users.js) | 3 | `users`, `user_tokens`, `refresh_tokens` | Mục 1 |
@@ -502,9 +504,9 @@ Do hai role `core_app` và `payment_app` bị cô lập hoàn toàn quyền truy
 | `bookings_refund_due_amount_check` | `bookings` (`008_booking_refund_due.js`) | Bảo đảm `0 <= refund_due_amount <= total_amount` để job `retryPendingRefunds` thử hoàn tiền lại an toàn sau hủy đơn |
 | `idx_webhook_outbox_pending` | `webhook_outbox` (`001_payments.js`) | Partial index `(next_attempt_at) WHERE delivered_at IS NULL` cho worker gửi lại webhook |
 
-### Điểm khác biệt thực tế tại `434c1b2` so với đặc tả `04-database.md`
+### Điểm khác biệt thực tế tại `1748571` so với đặc tả `04-database.md`
 
-So với bản thiết kế rút gọn trong [04-database.md](../../spec/04-database.md), các migration thực tế tại commit `434c1b2` có các chi tiết bổ sung hoặc siết chặt đáng chú ý sau:
+So với bản thiết kế rút gọn trong [04-database.md](../../spec/04-database.md), các migration thực tế tại commit `1748571` có các chi tiết bổ sung hoặc siết chặt đáng chú ý sau:
 
 1. **Bổ sung 3 migration `006`, `007` và `008`**: đặc tả `04-database.md` hiện mới liệt kê từ `001_cinemas` đến `005_webhooks`, trong khi mã nguồn thực tế đã có thêm `006_booking_confirmed_payment.js` (`bookings.confirmed_payment_id` chống cộng hoàn tiền sai cho giao dịch thừa), `007_booking_payment_initiating.js` (trạng thái `initiating`, `payment_id NULL` có điều kiện và `uq_booking_payments_open` chống khởi tạo giao dịch trùng) và `008_booking_refund_due.js` (`bookings.refund_due_amount` phục vụ thử lại hoàn tiền khi hủy đơn `confirmed`).
 2. **Siết ràng buộc ở bảng `refunds` (`001_payments.js`)**: migration thực tế bổ sung `ON DELETE CASCADE`, `CHECK (amount > 0)` (`chk_refunds_amount_positive`) và chỉ mục `idx_refunds_payment_id` mà bản tóm tắt trong spec chưa ghi rõ.

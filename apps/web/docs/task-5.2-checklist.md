@@ -1,5 +1,8 @@
 # Bàn giao task 5.2 — lớp API và quản lý phiên
 
+> Tài liệu bàn giao theo mốc PR và kết quả ghi bên dưới. Các số test, trạng thái deploy và ghi chú chưa tích hợp là lịch sử của mốc đó; trạng thái hiện tại xem [project-status](../../../docs/ai/project-status.md).
+
+
 ## Phạm vi
 
 Mảng 1: `apiFetch`, `ApiError`, access token trong bộ nhớ, guest token trong

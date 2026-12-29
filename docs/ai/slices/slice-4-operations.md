@@ -1,5 +1,7 @@
 # Mảng 4 – Thanh toán, vé, soát vé, báo cáo, hạ tầng (39 giờ)
 
+Người phụ trách: **HTT** (nhóm xác nhận ngày 29/12/2026). Trạng thái task: xem [task-board](../task-board.md); trạng thái source/PR: xem [project-status](../project-status.md).
+
 ## Mục tiêu
 
 Hoàn thiện vòng đời sau khi đặt: thanh toán giả lập, email vé QR, soát vé, thống kê; đồng thời lo hạ tầng để cả nhóm chạy chung một môi trường (Docker, CI, deploy) và bảo mật giữa các service.

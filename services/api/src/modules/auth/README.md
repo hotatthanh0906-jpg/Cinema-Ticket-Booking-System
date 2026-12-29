@@ -5,12 +5,18 @@ Repository đã có test PostgreSQL thật, bao gồm transaction và request đ
 Task 1.3 cung cấp phiên refresh, cookie và endpoint refresh tại router auth.
 Task 1.4 cung cấp mật khẩu, logout và hook khóa đăng nhập thật. Task 1.5 cung cấp
 middleware xác thực, phân quyền, scope và helper quyền sở hữu; test mật khẩu đã
-dùng middleware thật. Notification client và entrypoint auth đầy đủ còn chờ tích hợp.
+dùng middleware thật. Entrypoint và Notification client thật đã được ghép qua PR #82:
+`server.js` gọi `createAuthDependencies` rồi truyền `auth` vào `createServerApp`.
+
+Trạng thái đối chiếu ngày 29/12/2026: [project-status.md](../../../../../docs/ai/project-status.md).
+Các bảng số test/coverage có ngày và SHA bên dưới là kết quả tại thời điểm ghi,
+không phải lượt đo lại trên mọi thay đổi sau đó.
 
 ## Endpoint đã có luồng xử lý
 
-Router được thiết kế để gắn tại `/api/v1/auth`. `createApp({ auth })` nhận đầy đủ
-dependency để gắn router; entrypoint chưa khởi tạo service auth thật.
+Router được gắn tại `/api/v1/auth`. `createApp({ auth })` nhận các dependency
+do entrypoint khởi tạo: repository PostgreSQL, bcrypt/JWT, phiên refresh,
+cookie, bộ đếm đăng nhập và adapter Notification. Không dùng stub mặc định trong server thật.
 
 | Endpoint | Thành công | Lỗi chính |
 | --- | --- | --- |
@@ -356,7 +362,9 @@ Schema request, response thành công và response lỗi được lấy từ `@c
 
 `tests/unit/auth-openapi.test.js` dùng bộ sinh OpenAPI 3.1 thật để kiểm tra schema đầu vào, DTO đầu ra, header và response 204 không có body. Các test HTTP đăng ký và đăng nhập cũng kiểm tra response bằng schema dùng chung.
 
-Chưa có script sinh `openapi.json` chung, kiểm tra bằng Redocly hoặc tích hợp Swagger UI.
+Registry chung ở `src/docs/openapi.js` đã đăng ký auth cùng các module khác.
+Từ thư mục gốc, chạy `npm run openapi:generate` và `npm run openapi:lint`;
+API phục vụ tài liệu tại `/openapi.json` và Swagger UI tại `/docs`.
 
 ## Chạy test hiện có
 
@@ -367,7 +375,11 @@ npm.cmd test
 npm.cmd run lint
 ```
 
-Các test HTTP nghiệp vụ auth dùng router/controller/service thật, repository giả và hàm giả cho email, bộ đếm đăng nhập, phiên refresh, cookie. Test thiếu hàm đặt cookie kiểm tra riêng việc controller dừng trước khi gọi service.
+Các test HTTP cô lập dùng router/controller/service thật với repository và adapter giả.
+`tests/integration/auth-entrypoint.test.js` kiểm tra composition giống server với
+PostgreSQL, JWT, refresh/cookie và middleware thật; adapter gửi email được thay
+bằng hàm giả trong suite này. Test đó không chứng minh SMTP/Mailpit đã gửi thư.
+Test thiếu hàm đặt cookie kiểm tra riêng việc controller dừng trước khi gọi service.
 
 Nhánh đã đồng bộ với main, giữ export `./auth`, `./seat-rules`, `./totals` và các
 export Knex trong `@cinema/shared`, dùng Vitest 5.1.2. Kết quả kiểm tra cập nhật
@@ -412,15 +424,17 @@ docker run --rm --entrypoint node cinema-api-auth-smoke scripts/check-bcrypt-run
 
 - [x] Hoàn thiện repository và kiểm chứng Knex/PostgreSQL cùng migration `001_cinemas`, `002_users` trong CSDL test riêng.
 - [x] Test DB thật cho rollback khi lưu user/token lỗi, email trùng khi đồng thời, token chỉ dùng một lần và giữ nguyên trạng thái tài khoản đang khóa.
-- [ ] Ghép module vào entrypoint API với cấu hình được kiểm chứng lúc khởi động, request-id, HTTP logger, body parser và middleware lỗi.
-- [ ] Tích hợp Notification client và kiểm tra email trong Mailpit.
+- [x] Ghép module vào entrypoint API với cấu hình kiểm tra lúc khởi động, request-id, HTTP logger, body parser và middleware lỗi (#82).
+- [x] Tích hợp Notification client thật; test entrypoint thay adapter gửi thư để cô lập SMTP.
+- [ ] Kiểm tra email trong Mailpit/SMTP trên đúng môi trường demo khi nghiệm thu.
 - [x] Task 1.3: tạo phiên/đặt cookie thật và test HTTP login → refresh → reuse với PostgreSQL.
 - [x] Task 1.4: hook lần sai/khóa thật và luồng mật khẩu/logout đã có test PostgreSQL và HTTP.
 - [x] Task 1.5: middleware thật, helper scope/owner và test PostgreSQL; test mật khẩu dùng authenticate thật.
-- [ ] Ghép entrypoint và Notification client; chủ module khác gắn middleware/helper vào endpoint của mình.
+- [x] Ghép entrypoint/Notification client, xác thực và helper quyền vào các router đã tích hợp.
 - [x] Khai báo chín endpoint auth và kiểm thử bằng bộ sinh OpenAPI 3.1.
-- [ ] Ghép vào bộ sinh OpenAPI chung, xuất `openapi.json` và kiểm tra bằng Redocly.
-- [ ] Chạy lint thật, đo coverage API tối thiểu 60%, kiểm tra Node.js 22 và hoàn tất review PR.
+- [x] Ghép bộ sinh OpenAPI chung, xuất `openapi.json`, cung cấp Swagger UI và lệnh kiểm tra OpenAPI.
+- [x] Có kết quả lint/test Node.js 22 và báo cáo coverage; xem nguồn/ngày tại [7.2-api-coverage.md](../../../../../docs/ai/7.2-api-coverage.md) và project-status.
+- [ ] Review/merge PR còn mở và kiểm chứng môi trường demo cuối theo project-status.
 
 ## Giới hạn tần suất đăng nhập — task 1.6
 
