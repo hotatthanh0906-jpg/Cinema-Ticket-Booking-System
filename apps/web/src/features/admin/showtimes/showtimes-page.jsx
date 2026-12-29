@@ -49,6 +49,7 @@ import {
   SHOWTIME_FILTER_KEYS,
   SHOWTIME_SORT_KEYS,
   getAllowedShowtimeActions,
+  isInactiveRoom,
   resolveShowtimeAccess,
   sanitizeShowtimeListQuery,
 } from './showtime-validation.js';
@@ -161,6 +162,23 @@ export function Component() {
   const [cancellingShowtime, setCancellingShowtime] = useState(null);
   const [deletingShowtime, setDeletingShowtime] = useState(null);
   const [feedback, setFeedback] = useState(null);
+
+  const liveOpeningShowtime = useMemo(() => {
+    if (!openingShowtime) return null;
+    return rows.find((row) => row.id === openingShowtime.id) ?? openingShowtime;
+  }, [rows, openingShowtime]);
+
+  const openSaleBlockedReason = useMemo(() => {
+    if (!liveOpeningShowtime) return null;
+    if (liveOpeningShowtime.status !== 'draft') {
+      return 'Trạng thái suất chiếu đã thay đổi và không còn ở trạng thái nháp để mở bán.';
+    }
+    const room = lookupById(roomById, liveOpeningShowtime.roomId);
+    if (isInactiveRoom(room)) {
+      return `Không thể mở bán vì phòng "${room?.name?.trim() || 'chiếu'}" hiện đang ngừng hoạt động.`;
+    }
+    return null;
+  }, [liveOpeningShowtime, roomById]);
 
   const managerCinemaName = access.lockedCinemaId
     ? (cinemaById.get(access.lockedCinemaId)?.name ?? null)
@@ -275,6 +293,11 @@ export function Component() {
         render: (showtime) => {
           const actions = getAllowedShowtimeActions(showtime.status);
           const label = describeShowtime(showtime);
+          const room = lookupById(roomById, showtime.roomId);
+          const openBlockedByInactiveRoom = actions.canOpenSale && isInactiveRoom(room);
+          const openBlockedReasonId = openBlockedByInactiveRoom
+            ? `showtime-open-blocked-${showtime.id}`
+            : undefined;
           const hasAnyAction =
             actions.canOpenSale || actions.canEdit || actions.canCancel || actions.canDelete;
 
@@ -283,71 +306,90 @@ export function Component() {
           }
 
           return (
-            <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
-              {actions.canOpenSale ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Mở bán ${label}`}
-                  className="border-[#b8860b]/50 text-[#7a5800] hover:bg-[#f5c518]/15 dark:border-[#f5c518]/50 dark:text-[#f5c518] dark:hover:bg-[#f5c518]/15"
-                  onClick={() => {
-                    setFeedback(null);
-                    setOpeningShowtime(showtime);
-                  }}
-                >
-                  <Play className="size-3.5" aria-hidden="true" />
-                  Mở bán
-                </Button>
-              ) : null}
+            <div className="flex flex-col items-end gap-1.5 md:items-start">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
+                {actions.canOpenSale ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={openBlockedByInactiveRoom}
+                    aria-label={`Mở bán ${label}`}
+                    aria-describedby={openBlockedReasonId}
+                    title={
+                      openBlockedByInactiveRoom
+                        ? 'Không thể mở bán vì phòng đang ngừng hoạt động.'
+                        : undefined
+                    }
+                    className="border-[#b8860b]/50 text-[#7a5800] hover:bg-[#f5c518]/15 dark:border-[#f5c518]/50 dark:text-[#f5c518] dark:hover:bg-[#f5c518]/15"
+                    onClick={() => {
+                      if (openBlockedByInactiveRoom) return;
+                      setFeedback(null);
+                      setOpeningShowtime(showtime);
+                    }}
+                  >
+                    <Play className="size-3.5" aria-hidden="true" />
+                    Mở bán
+                  </Button>
+                ) : null}
 
-              {actions.canEdit ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Sửa ${label}`}
-                  onClick={() => {
-                    setFeedback(null);
-                    setFormDialog({ mode: 'edit', showtime });
-                  }}
-                >
-                  <Pencil className="size-3.5" aria-hidden="true" />
-                  Sửa
-                </Button>
-              ) : null}
+                {actions.canEdit ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Sửa ${label}`}
+                    onClick={() => {
+                      setFeedback(null);
+                      setFormDialog({ mode: 'edit', showtime });
+                    }}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                    Sửa
+                  </Button>
+                ) : null}
 
-              {actions.canCancel ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Hủy suất ${label}`}
-                  className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                  onClick={() => {
-                    setFeedback(null);
-                    setCancellingShowtime(showtime);
-                  }}
-                >
-                  <Ban className="size-3.5" aria-hidden="true" />
-                  Hủy suất
-                </Button>
-              ) : null}
+                {actions.canCancel ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Hủy suất ${label}`}
+                    className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => {
+                      setFeedback(null);
+                      setCancellingShowtime(showtime);
+                    }}
+                  >
+                    <Ban className="size-3.5" aria-hidden="true" />
+                    Hủy suất
+                  </Button>
+                ) : null}
 
-              {actions.canDelete ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  aria-label={`Xóa ${label}`}
-                  onClick={() => {
-                    setFeedback(null);
-                    setDeletingShowtime(showtime);
-                  }}
+                {actions.canDelete ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    aria-label={`Xóa ${label}`}
+                    onClick={() => {
+                      setFeedback(null);
+                      setDeletingShowtime(showtime);
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Xóa
+                  </Button>
+                ) : null}
+              </div>
+
+              {openBlockedByInactiveRoom ? (
+                <p
+                  id={openBlockedReasonId}
+                  className="text-right text-xs font-medium text-amber-700 md:text-left dark:text-amber-300"
                 >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  Xóa
-                </Button>
+                  Không thể mở bán vì phòng đang ngừng hoạt động.
+                </p>
               ) : null}
             </div>
           );
@@ -388,10 +430,13 @@ export function Component() {
   }
 
   async function handleConfirmOpenSale() {
-    if (!openingShowtime) return;
-    const summary = describeShowtime(openingShowtime);
+    if (!liveOpeningShowtime) return;
+    if (openSaleBlockedReason) {
+      throw new Error(openSaleBlockedReason);
+    }
+    const summary = describeShowtime(liveOpeningShowtime);
     await changeStatusMutation.mutateAsync({
-      showtimeId: openingShowtime.id,
+      showtimeId: liveOpeningShowtime.id,
       status: 'on_sale',
     });
     setFeedback({ type: 'success', message: `Đã mở bán suất chiếu ${summary}.` });
@@ -529,7 +574,8 @@ export function Component() {
           />
 
           <ShowtimeActionDialogs
-            openingShowtime={openingShowtime}
+            openingShowtime={liveOpeningShowtime}
+            openSaleBlockedReason={openSaleBlockedReason}
             cancellingShowtime={cancellingShowtime}
             deletingShowtime={deletingShowtime}
             describeShowtime={describeShowtime}

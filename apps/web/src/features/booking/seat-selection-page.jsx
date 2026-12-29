@@ -165,7 +165,18 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
       const outcome = await requestHold();
       minPollSeqForReconcileRef.current = pollRequestSeqRef.current + 1;
       if (outcome?.ok) {
-        navigate('/checkout');
+        const selectedForCheckout = state.selectedSeatIds
+          .map((id) => seatById.get(id))
+          .filter(Boolean)
+          .map((seat) => ({
+            id: seat.id,
+            row: seat.row,
+            number: seat.number,
+            type: seat.type,
+            price: seat.price,
+          }));
+        const targetPath = useDevMock ? '/checkout?mock=1' : '/checkout';
+        navigate(targetPath, { state: { selectedSeats: selectedForCheckout } });
         return;
       }
       const holdError = outcome?.error;
@@ -202,12 +213,13 @@ export function SeatSelectionPage({ fetchSeatMap = bookingApi.fetchSeatMap }) {
   }, [
     isReady,
     isHolding,
-    state.selectedSeatIds.length,
+    state.selectedSeatIds,
     isSeatSelectionValid,
     requestHold,
     navigate,
     seatById,
     refetch,
+    useDevMock,
   ]);
 
   const selectedSeats = useMemo(

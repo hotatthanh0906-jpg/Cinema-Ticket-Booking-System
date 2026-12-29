@@ -50,7 +50,7 @@ beforeEach(() => {
     findDetail: vi.fn().mockResolvedValue(show()),
     findShowtime: vi.fn().mockResolvedValue(show()),
     lockShowtime: vi.fn().mockResolvedValue(show()),
-    lockRoom: vi.fn().mockResolvedValue({ id: ROOM, cinemaId: CINEMA }),
+    lockRoom: vi.fn().mockResolvedValue({ id: ROOM, cinemaId: CINEMA, status: 'active' }),
     lockMovie: vi.fn().mockResolvedValue({ id: MOVIE, durationMinutes: 120 }),
     hasOverlap: vi.fn().mockResolvedValue(false),
     hasActiveTickets: vi.fn().mockResolvedValue(false),
@@ -256,6 +256,13 @@ describe('showtime create', () => {
     expect(repo.lockMovie).not.toHaveBeenCalled();
   });
 
+  it('rejects creating a showtime in an inactive room without touching the movie', async () => {
+    repo.lockRoom.mockResolvedValueOnce({ id: ROOM, cinemaId: CINEMA, status: 'inactive' });
+    await rejects(service.create(body, manager), 'INVALID_STATE', 409);
+    expect(repo.lockMovie).not.toHaveBeenCalled();
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
   it('answers 422 for a missing movie and for an unusable duration', async () => {
     repo.lockMovie.mockResolvedValueOnce(undefined);
     await rejects(service.create(body, admin), 'VALIDATION_ERROR', 422);
@@ -334,6 +341,26 @@ describe('showtime update', () => {
     expect(repo.update).not.toHaveBeenCalled();
   });
 
+  it('rejects updating a draft when the target room is inactive, including the same room', async () => {
+    repo.lockRoom.mockResolvedValue({ id: ROOM, cinemaId: CINEMA, status: 'inactive' });
+    await rejects(service.update(SHOW, { format: '3D' }, manager), 'INVALID_STATE', 409);
+    await rejects(service.update(SHOW, { roomId: ROOM }, manager), 'INVALID_STATE', 409);
+
+    repo.lockRoom.mockResolvedValueOnce({ id: ROOM_2, cinemaId: CINEMA, status: 'inactive' });
+    await rejects(service.update(SHOW, { roomId: ROOM_2 }, manager), 'INVALID_STATE', 409);
+
+    expect(repo.lockMovie).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it('allows moving a draft from an inactive room to an active room', async () => {
+    repo.lockRoom.mockResolvedValueOnce({ id: ROOM_2, cinemaId: CINEMA, status: 'active' });
+    await service.update(SHOW, { roomId: ROOM_2 }, manager);
+
+    expect(repo.lockRoom).toHaveBeenCalledWith(ROOM_2, CINEMA);
+    expect(repo.update).toHaveBeenCalledWith(SHOW, expect.objectContaining({ roomId: ROOM_2 }));
+  });
+
   it('maps an overlap raised by the database constraint', async () => {
     repo.update.mockRejectedValue(
       Object.assign(new Error('x'), { code: '23P01', constraint: 'showtimes_no_room_overlap' }),
@@ -345,12 +372,39 @@ describe('showtime update', () => {
 describe('showtime status', () => {
   const afterOpen = () => repo.findDetail.mockResolvedValue(show({ status: 'on_sale' }));
 
-  it('opens a future draft once, reusing the looked-up price', async () => {
+  it('opens a future draft once, locking the room before the showtime and reusing prices', async () => {
     afterOpen();
     const result = await service.changeStatus(SHOW, 'on_sale', manager);
+    expect(repo.findShowtime).toHaveBeenCalledWith(SHOW, CINEMA);
+    expect(repo.lockRoom).toHaveBeenCalledWith(ROOM, CINEMA);
+    expect(repo.lockShowtime).toHaveBeenCalledWith(SHOW, CINEMA);
+    expect(repo.lockRoom.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.lockShowtime.mock.invocationCallOrder[0],
+    );
     expect(getPrices).toHaveBeenCalledTimes(1);
     expect(repo.update).toHaveBeenCalledWith(SHOW, { status: 'on_sale' });
     expect(result).toMatchObject({ status: 'on_sale', minPrice: 75000 });
+  });
+
+  it('refuses to open a draft on an inactive room without looking up prices', async () => {
+    repo.lockRoom.mockResolvedValueOnce({ id: ROOM, cinemaId: CINEMA, status: 'inactive' });
+    await rejects(service.changeStatus(SHOW, 'on_sale', manager), 'INVALID_STATE', 409);
+    expect(getPrices).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 before locking the room when opening a missing or out-of-scope showtime', async () => {
+    repo.findShowtime.mockResolvedValueOnce(undefined);
+    await rejects(service.changeStatus(SHOW, 'on_sale', manager), 'NOT_FOUND', 404);
+    expect(repo.lockRoom).not.toHaveBeenCalled();
+    expect(repo.lockShowtime).not.toHaveBeenCalled();
+  });
+
+  it('rejects opening a draft when roomId changed concurrently after snapshot', async () => {
+    repo.lockShowtime.mockResolvedValueOnce(show({ roomId: ROOM_2 }));
+    await rejects(service.changeStatus(SHOW, 'on_sale', manager), 'INVALID_STATE', 409);
+    expect(getPrices).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
   });
 
   it('refuses to open when prices are incomplete', async () => {

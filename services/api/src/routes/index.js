@@ -13,6 +13,10 @@ import { createBookingRouter } from '../modules/booking/booking.routes.js';
 import { createSeatHoldRouter } from '../modules/booking/seat-hold.routes.js';
 import { createSeatStatusRouter } from '../modules/booking/seat-status.routes.js';
 import { createCatalogRouter } from '../modules/catalog/routes.js';
+import { createCheckInController } from '../modules/operations/check-in.controller.js';
+import { createCheckInRepository } from '../modules/operations/check-in.repository.js';
+import { createOperationsRoutes } from '../modules/operations/check-in.routes.js';
+import { createCheckInService } from '../modules/operations/check-in.service.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
 import { createWebhookRepository } from '../modules/webhooks/payment.repository.js';
 import { createWebhookRoutes } from '../modules/webhooks/payment.routes.js';
@@ -140,6 +144,21 @@ export function mountRoutes(app, deps = {}) {
         authenticate: resolvedAuthenticate,
         rateLimit: deps.bookingRateLimit,
         lookupRateLimit: deps.lookupRateLimit,
+      }),
+    );
+  }
+
+  if (deps.operationsRouter) {
+    apiRouter.use(deps.operationsRouter);
+  } else {
+    const resolvedCheckInService =
+      deps.checkInService ?? createCheckInService({ repository: createCheckInRepository(db) });
+    const checkInController = createCheckInController(resolvedCheckInService);
+    apiRouter.use(
+      createOperationsRoutes({
+        authenticate: resolvedAuthenticate,
+        checkInController,
+        checkInRateLimiter: deps.checkInRateLimiter,
       }),
     );
   }

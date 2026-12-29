@@ -1,17 +1,20 @@
-import pino from 'pino';
 import { env } from './config/env.js';
 import { loadJwtConfig } from './config/jwt-config.js';
 import { createServerApp } from './create-server-app.js';
+import { createAuthDependencies } from './create-auth-dependencies.js';
 import { db } from './db.js';
 import { startBookingExpiryJob } from './modules/booking/booking-expiry-job.js';
+import { createLogger } from './utils/logger.js';
 
-const logger = pino({ level: env.LOG_LEVEL });
+const logger = createLogger({ level: env.LOG_LEVEL });
 const jwtConfig = loadJwtConfig(process.env);
+const auth = await createAuthDependencies({ db, logger, jwtConfig });
 
 const { app, bookingService } = createServerApp({
   db,
   logger,
   jwtConfig,
+  auth,
 });
 
 const stopBookingExpiryJob = startBookingExpiryJob({
