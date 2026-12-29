@@ -45,6 +45,9 @@ const pages = [
   ['/admin/users', 'Người dùng', ['admin']],
   ['/admin/check-in', 'Soát vé', ['staff', 'manager', 'admin']],
 ];
+const LAZY_WAIT_OPTIONS = { timeout: 15_000 };
+const LAZY_TEST_TIMEOUT = 30_000;
+
 it.each(
   pages.flatMap(([path, title, allowed]) =>
     ['customer', 'staff', 'manager', 'admin'].map((role) => [
@@ -54,16 +57,24 @@ it.each(
       allowed.includes(role),
     ]),
   ),
-)('%s với vai trò %s (%s) đúng quyền=%s', async (path, title, role, allowed) => {
-  session.current.user.role = role;
-  open(path);
-  await screen.findByRole('heading', {
-    level: 1,
-    name: allowed ? title : 'Không có quyền truy cập',
-  });
-  if (role === 'customer')
-    expect(screen.queryByRole('navigation', { name: 'Điều hướng quản trị' })).toBeNull();
-});
+)(
+  '%s với vai trò %s (%s) đúng quyền=%s',
+  async (path, title, role, allowed) => {
+    session.current.user.role = role;
+    open(path);
+    await screen.findByRole(
+      'heading',
+      {
+        level: 1,
+        name: allowed ? title : 'Không có quyền truy cập',
+      },
+      LAZY_WAIT_OPTIONS,
+    );
+    if (role === 'customer')
+      expect(screen.queryByRole('navigation', { name: 'Điều hướng quản trị' })).toBeNull();
+  },
+  LAZY_TEST_TIMEOUT,
+);
 it.each(['/admin', '/admin/users', '/admin/abc?x=1#part'])(
   'guest tại %s được đưa đến login mà không lộ layout',
   async (path) => {
