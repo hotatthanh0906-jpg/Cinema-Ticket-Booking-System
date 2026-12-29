@@ -74,6 +74,34 @@ export function createBookingApi(fetcher = apiFetch) {
       });
       return payload.data;
     },
+
+    /**
+     * Khách vãng lai tra cứu đặt chỗ bằng mã và email (`POST /api/v1/guest/bookings/lookup`).
+     *
+     * @param {{ code: string, email: string, signal?: AbortSignal }} params
+     */
+    async lookupGuestBooking({ code, email, signal }) {
+      const payload = await fetcher('/guest/bookings/lookup', {
+        method: 'POST',
+        json: { code, email },
+        signal,
+      });
+      return payload.data;
+    },
+
+    /**
+     * Khách vãng lai hủy đặt chỗ bằng mã và email (`POST /api/v1/guest/bookings/cancel`).
+     *
+     * @param {{ code: string, email: string, signal?: AbortSignal }} params
+     */
+    async cancelGuestBooking({ code, email, signal }) {
+      const payload = await fetcher('/guest/bookings/cancel', {
+        method: 'POST',
+        json: { code, email },
+        signal,
+      });
+      return payload.data;
+    },
   };
 }
 
