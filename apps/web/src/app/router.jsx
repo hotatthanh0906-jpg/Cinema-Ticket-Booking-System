@@ -7,6 +7,7 @@ import RequireRole from '@/features/auth/require-role';
 import { ADMIN_ROUTE_ITEMS } from '@/features/admin/admin-navigation';
 
 const ADMIN_ROUTE_LAZY = {
+  '': () => import('@/features/operations/reports-dashboard-page.jsx'),
   cinemas: () => import('@/features/admin/cinemas/cinemas-page.jsx'),
   'cinemas/:cinemaId/rooms': () => import('@/features/admin/cinemas/cinema-rooms-page.jsx'),
   movies: () => import('@/features/admin/movies/movies-page.jsx'),
