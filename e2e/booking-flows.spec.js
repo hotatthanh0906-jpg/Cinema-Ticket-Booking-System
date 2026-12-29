@@ -126,7 +126,7 @@ test.describe('E2E đặt vé trên Docker Compose (7.4)', () => {
     // 5. Hủy vé
     await page.getByRole('button', { name: 'Hủy vé' }).click();
     await page.getByRole('button', { name: 'Xác nhận hủy' }).click();
-    await expect(page.getByText('Đã hủy')).toBeVisible();
+    await expect(page.getByText('Đã hủy', { exact: true })).toBeVisible();
   });
 
   test('customer: đăng ký, xác thực qua Mailpit, đăng nhập, đặt vé và thấy trong lịch sử', async ({
@@ -148,6 +148,7 @@ test.describe('E2E đặt vé trên Docker Compose (7.4)', () => {
     // 2. Xác thực email từ Mailpit
     const token = await waitForVerifyToken(request, email);
     await page.goto(`/verify-email?token=${encodeURIComponent(token)}`);
+    await page.getByRole('button', { name: 'Xác thực email' }).click();
     await expect(page.getByText(/xác thực thành công|đã được xác thực/i)).toBeVisible();
 
     // 3. Đăng nhập
