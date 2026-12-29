@@ -4,7 +4,10 @@ import { authenticatedUserSchema } from '@cinema/shared/auth';
 import { AppError } from '../../utils/app-error.js';
 import { validate } from '../../middlewares/validate.js';
 import { createVerifyOrigin } from '../../middlewares/verify-origin.js';
-import { createLoginRateLimit } from '../../middlewares/rate-limit.js';
+import {
+  createForgotPasswordRateLimit,
+  createLoginRateLimit,
+} from '../../middlewares/rate-limit.js';
 import { createAuthController } from './auth.controller.js';
 import {
   registerSchema,
@@ -54,7 +57,12 @@ export function createAuthRouter({
 
   router.post('/login', createLoginRateLimit(), validate(loginSchema), controller.login);
 
-  router.post('/forgot-password', validate(forgotPasswordSchema), controller.forgotPassword);
+  router.post(
+    '/forgot-password',
+    createForgotPasswordRateLimit(),
+    validate(forgotPasswordSchema),
+    controller.forgotPassword,
+  );
   router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);
   router.post(
     '/logout',
