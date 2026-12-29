@@ -12,7 +12,7 @@ export function registerReportsOpenApi(registry) {
     operationId: 'getRevenueReport',
     tags: ['Operations'],
     summary: 'Báo cáo doanh thu và số vé theo ngày/tuần/tháng (giờ Việt Nam)',
-    security: [{ bearerAuth: [] }],
+    security: [{ BearerAuth: [] }],
     request: { query: revenueReportQuerySchema },
     responses: {
       200: {
@@ -44,7 +44,7 @@ export function registerReportsOpenApi(registry) {
     operationId: 'getTicketsReport',
     tags: ['Operations'],
     summary: 'Báo cáo số vé bán theo phim hoặc theo cụm rạp',
-    security: [{ bearerAuth: [] }],
+    security: [{ BearerAuth: [] }],
     request: { query: ticketsReportQuerySchema },
     responses: {
       200: {
@@ -68,7 +68,7 @@ export function registerReportsOpenApi(registry) {
     operationId: 'getOccupancyReport',
     tags: ['Operations'],
     summary: 'Báo cáo tỉ lệ lấp đầy (tổng vé bán / tổng ghế) theo suất hoặc phim',
-    security: [{ bearerAuth: [] }],
+    security: [{ BearerAuth: [] }],
     request: { query: occupancyReportQuerySchema },
     responses: {
       200: {

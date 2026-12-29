@@ -24747,7 +24747,7 @@
         "summary": "Báo cáo doanh thu và số vé theo ngày/tuần/tháng (giờ Việt Nam)",
         "security": [
           {
-            "bearerAuth": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -24862,7 +24862,7 @@
         "summary": "Báo cáo số vé bán theo phim hoặc theo cụm rạp",
         "security": [
           {
-            "bearerAuth": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -24949,7 +24949,7 @@
         "summary": "Báo cáo tỉ lệ lấp đầy (tổng vé bán / tổng ghế) theo suất hoặc phim",
         "security": [
           {
-            "bearerAuth": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
