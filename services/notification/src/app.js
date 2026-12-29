@@ -33,6 +33,9 @@ export function createApp({
     pinoHttp({
       logger,
       genReqId: (req) => req.id,
+      customAttributeKeys: {
+        reqId: 'requestId',
+      },
       redact: {
         paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-api-key"]'],
         censor: '[REDACTED]',
