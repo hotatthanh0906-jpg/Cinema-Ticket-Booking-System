@@ -10,19 +10,21 @@ export function createPaymentApi(fetcher = apiFetch) {
       return payload.data;
     },
 
-    async createBookingPayment(bookingId) {
+    async createBookingPayment(bookingId, { signal } = {}) {
       const payload = await fetcher(`/bookings/${encodeURIComponent(bookingId)}/payments`, {
         method: 'POST',
+        signal,
       });
       return payload.data;
     },
 
-    async simulateBookingPayment(bookingId, paymentId, outcome) {
+    async simulateBookingPayment(bookingId, paymentId, outcome, { signal } = {}) {
       const payload = await fetcher(
         `/bookings/${encodeURIComponent(bookingId)}/payments/${encodeURIComponent(paymentId)}/simulate`,
         {
           method: 'POST',
           json: { outcome },
+          signal,
         },
       );
       return payload.data;
