@@ -445,4 +445,52 @@ describe('Booking cancel, lookup & history HTTP routes (3.6e, via createServerAp
     expect(limited.headers['retry-after']).toBeTruthy();
     expect(limited.headers['cache-control']).toBe('no-store');
   });
+
+  it('POST /bookings/:id/cancel với expectedStatus lệch (đơn đã confirmed) trả 409 INVALID_STATE, giữ nguyên đơn/vé và không gọi hoàn tiền', async () => {
+    const f = await setupServerFixture();
+    const holdRes = await request(f.app)
+      .post(`/api/v1/showtimes/${f.showtime.id}/holds`)
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`)
+      .send({ seatIds: [f.seat1.id, f.seat2.id] });
+    const createRes = await request(f.app)
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`)
+      .send({ holdId: holdRes.body.data.holdId, contact: CONTACT, combos: [] });
+    const booking = createRes.body.data;
+
+    // Khách thanh toán thành công và webhook chuyển đơn sang confirmed sau lần GET trước đó
+    const payRes = await request(f.app)
+      .post(`/api/v1/bookings/${booking.id}/payments`)
+      .set('Authorization', `Bearer ${f.tokenCustomerA}`)
+      .send({});
+    await f.bookingService.confirmPayment({
+      bookingId: booking.id,
+      paymentId: payRes.body.data.paymentId,
+      amount: booking.totalAmount,
+    });
+    f.paymentClient.refundPayment.mockClear();
+
+    const mismatchRes = await request(f.app)
+      .post(`/api/v1/bookings/${booking.id}/cancel`)
+      .set('Authorization', `Bearer ${f.tokenManagerA}`)
+      .send({ expectedStatus: 'pending_payment' });
+    expect(mismatchRes.status).toBe(409);
+    expect(mismatchRes.body.error.code).toBe('INVALID_STATE');
+    expect(f.paymentClient.refundPayment).not.toHaveBeenCalled();
+
+    const dbBooking = await testDb('bookings').where({ id: booking.id }).first('status');
+    const dbTickets = await testDb('tickets').where({ bookingId: booking.id }).select('status');
+    expect(dbBooking.status).toBe('confirmed');
+    expect(dbTickets).toHaveLength(2);
+    expect(dbTickets.every((t) => t.status === 'valid')).toBe(true);
+
+    // Khi nhân viên xác nhận lại đúng trạng thái confirmed thì hủy thành công
+    const okRes = await request(f.app)
+      .post(`/api/v1/bookings/${booking.id}/cancel`)
+      .set('Authorization', `Bearer ${f.tokenManagerA}`)
+      .send({ expectedStatus: 'confirmed' });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.data.status).toBe('cancelled');
+    expect(f.paymentClient.refundPayment).toHaveBeenCalledTimes(1);
+  });
 });

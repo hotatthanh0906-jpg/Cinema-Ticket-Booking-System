@@ -16,6 +16,7 @@ import {
   paymentResponseSchema,
   simulatePaymentBodySchema,
   simulatePaymentSchema,
+  staffCancelBookingBodySchema,
 } from './booking.schema.js';
 
 function jsonContent(schema) {
@@ -384,6 +385,10 @@ export function registerBookingOpenApi(registry) {
     security: [{ BearerAuth: [] }],
     request: {
       params: cancelBookingParamsSchema.shape.params,
+      body: {
+        required: false,
+        content: jsonContent(staffCancelBookingBodySchema),
+      },
     },
     responses: {
       200: {
@@ -395,9 +400,9 @@ export function registerBookingOpenApi(registry) {
       403: errorResponse('FORBIDDEN: Chỉ dành cho manager hoặc admin.'),
       404: errorResponse('NOT_FOUND: Không tìm thấy hoặc ngoài phạm vi cụm rạp.'),
       409: errorResponse(
-        'CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.',
+        'INVALID_STATE: Trạng thái đặt chỗ đã thay đổi so với expectedStatus; hoặc CANCELLATION_NOT_ALLOWED: Dưới 4 giờ trước giờ chiếu, đã soát vé hoặc trạng thái không hợp lệ.',
       ),
-      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ không hợp lệ.'),
+      422: errorResponse('VALIDATION_ERROR: Mã đặt chỗ hoặc expectedStatus không hợp lệ.'),
       500: errorResponse('INTERNAL_ERROR: Lỗi máy chủ.'),
     },
   });

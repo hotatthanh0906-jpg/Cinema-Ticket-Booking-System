@@ -1203,6 +1203,7 @@ export function createBookingService({
     email = null,
     actor = null,
     cinemaScope = null,
+    expectedStatus = null,
     requestId = undefined,
   }) {
     const isGuestLookupCancel = code !== null || email !== null;
@@ -1269,6 +1270,14 @@ export function createBookingService({
         if (String(showtime.cinemaId).toLowerCase() !== String(effectiveScope).toLowerCase()) {
           throw new AppError('NOT_FOUND', 404, NOT_FOUND_MESSAGE);
         }
+      }
+
+      if (expectedStatus !== null && booking.status !== expectedStatus) {
+        throw new AppError(
+          'INVALID_STATE',
+          409,
+          'Trạng thái đặt chỗ đã thay đổi. Vui lòng tải lại chi tiết và xác nhận lại.',
+        );
       }
 
       let refundNeeded = null;

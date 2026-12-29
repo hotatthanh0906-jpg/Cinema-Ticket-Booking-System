@@ -264,3 +264,16 @@ filters]`, bộ lọc/phân trang trên URL và invalidate sau mutation. Bảng 
 feature users, không thay DataTable task 6.2. Danh sách rạp đọc đủ các trang từ
 API; chỉ dùng fixture rạp khi DEV và VITE_ADMIN_CINEMAS_MOCK=1, không fallback tự
 động khi API lỗi. Fixture này không cấp danh tính hay bỏ qua route guard.
+
+### Hủy hộ đặt chỗ có kiểm tra trạng thái — task 6.5b
+
+- `POST /api/v1/bookings/:id/cancel` nhận body tùy chọn `{ expectedStatus?: 'pending_payment' | 'confirmed' }`
+  (giữ tùy chọn để tương thích ngược với client cũ không gửi body).
+- `bookingService.cancelBooking` kiểm tra `expectedStatus` **trong cùng transaction**,
+  ngay sau khi khóa `bookings FOR UPDATE` và xác thực quyền sở hữu/`cinemaScope`,
+  **trước** mọi thao tác sửa trạng thái, hủy vé, xóa hold hoặc gọi hoàn tiền.
+- Nếu trạng thái hiện tại khác `expectedStatus`, trả `409 INVALID_STATE` với thông báo
+  tiếng Việt yêu cầu tải lại chi tiết và xác nhận lại.
+- UI quản trị `/admin/bookings` luôn gửi `expectedStatus` là trạng thái nhân viên
+  đã xác nhận; khi nhận `409 INVALID_STATE`, UI tự tải lại chi tiết, đóng xác nhận cũ
+  và yêu cầu xác nhận lại.
