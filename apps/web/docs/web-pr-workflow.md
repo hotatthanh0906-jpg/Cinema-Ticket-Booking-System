@@ -1,5 +1,8 @@
 # Commit và mở PR cho task 5.1 / 5.2
 
+> Tài liệu bàn giao theo mốc PR và kết quả ghi bên dưới. Các số test, trạng thái deploy và ghi chú chưa tích hợp là lịch sử của mốc đó; trạng thái hiện tại xem [project-status](../../../docs/ai/project-status.md).
+
+
 > Cập nhật ngày 21/12/2026: PR 5.1 #12 đã merge. Nhánh 5.2 đã đồng bộ main,
 > PR #13 dùng đích `main` để chạy CI Node.js 22/PostgreSQL 17 và kiểm tra Docker.
 > Cục bộ đã có 248 test web, 761 test toàn workspace và 12 tình huống browser

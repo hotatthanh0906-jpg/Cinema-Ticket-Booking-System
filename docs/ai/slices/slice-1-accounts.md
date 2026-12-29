@@ -1,5 +1,7 @@
 # Mảng 1 – Tài khoản, phân quyền, khung ứng dụng (39 giờ)
 
+Người phụ trách: **PHTA** (nhóm xác nhận ngày 29/12/2026). Trạng thái task: xem [task-board](../task-board.md); trạng thái source/PR: xem [project-status](../project-status.md).
+
 ## Mục tiêu
 
 Mọi người đăng ký, đăng nhập, giữ phiên an toàn và bị chặn đúng quyền. Dựng khung front-end (router, lớp gọi API, định dạng, route guard) và bộ middleware mà cả nhóm dùng. Đây là mảng cả nhóm phụ thuộc sớm nhất.

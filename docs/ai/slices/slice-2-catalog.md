@@ -1,5 +1,7 @@
 # Mảng 2 – Phim, rạp, suất chiếu (40 giờ)
 
+Người phụ trách: **HDA** (nhóm xác nhận ngày 29/12/2026). Trạng thái task: xem [task-board](../task-board.md); trạng thái source/PR: xem [project-status](../project-status.md).
+
 ## Mục tiêu
 
 Dữ liệu nền của hệ thống: cụm rạp, phòng và sơ đồ ghế, phim, suất chiếu, bảng giá, combo; khách tìm phim và lịch chiếu dễ dàng; admin và manager quản trị được tất cả. Mảng 3 đặt vé dựa trên dữ liệu này.

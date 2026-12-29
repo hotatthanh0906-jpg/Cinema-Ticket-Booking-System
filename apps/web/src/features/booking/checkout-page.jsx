@@ -14,6 +14,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { calculateTotals } from '@cinema/shared/totals';
 import { Button } from '@/components/ui/button';
 import { formatVnd } from '@/lib/format.js';
+import { useAuth } from '@/features/auth/use-auth';
 import { bookingApi } from './booking-api.js';
 import { useBooking } from './booking-provider.jsx';
 import { checkoutContactSchema } from './checkout-schema.js';
@@ -22,10 +23,12 @@ import { useHoldCountdown } from './use-hold-countdown.js';
 
 const MAX_COMBO_QTY = 20;
 const STALE_COMBO_FIELD_PATTERN = /^combos\.\d+\.comboId$/;
+const CONTACT_FIELDS = ['fullName', 'email', 'phone'];
 
 export function CheckoutPage({
   fetchCombos = bookingApi.fetchCombos,
   createBooking = bookingApi.createBooking,
+  customerProfile = null,
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -45,6 +48,7 @@ export function CheckoutPage({
   const [submitError, setSubmitError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const editedContactFields = useRef(new Set());
 
   const selectedSeats = useMemo(() => {
     const seatsFromState = location.state?.selectedSeats;
@@ -55,6 +59,8 @@ export function CheckoutPage({
     register,
     handleSubmit,
     setError,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(checkoutContactSchema),
@@ -64,6 +70,19 @@ export function CheckoutPage({
       phone: state.contact.phone || '',
     },
   });
+
+  useEffect(() => {
+    if (customerProfile?.role !== 'customer') return;
+    for (const field of CONTACT_FIELDS) {
+      // Keep saved booking details and every edit, including a deliberate clear.
+      // Profile loading/refetching must not replace what the customer entered.
+      if (editedContactFields.current.has(field) || getValues(field)) continue;
+      const value = customerProfile[field];
+      if (typeof value === 'string' && value !== '') {
+        setValue(field, value, { shouldDirty: false, shouldTouch: false });
+      }
+    }
+  }, [customerProfile, getValues, setValue]);
 
   useEffect(() => {
     if (!isActive) {
@@ -392,6 +411,10 @@ export function CheckoutPage({
 
         <form
           onSubmit={handleSubmit(onSubmit)}
+          onChangeCapture={(event) => {
+            const field = event.target.name;
+            if (CONTACT_FIELDS.includes(field)) editedContactFields.current.add(field);
+          }}
           noValidate
           className="space-y-4 rounded-xl border border-border bg-card p-5 text-card-foreground"
         >
@@ -489,5 +512,6 @@ export function CheckoutPage({
 }
 
 export function Component() {
-  return <CheckoutPage />;
+  const { user } = useAuth();
+  return <CheckoutPage customerProfile={user} />;
 }

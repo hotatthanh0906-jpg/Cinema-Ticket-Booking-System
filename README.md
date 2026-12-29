@@ -72,3 +72,6 @@ Nền tảng đặt vé xem phim trực tuyến cho chuỗi rạp chiếu phim t
 ## Tài liệu module
 
 - [Khung ứng dụng web: chạy, cấu trúc, tích hợp trang và kiểm thử](apps/web/README.md)
+- [Trạng thái dự án, các PR đang chờ và bằng chứng bàn giao](docs/ai/project-status.md)
+- [Phân công và bảng task](docs/ai/task-board.md)
+- [Khung báo cáo, user story và use case](docs/report/README.md)
