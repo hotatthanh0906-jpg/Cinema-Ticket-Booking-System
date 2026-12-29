@@ -4,6 +4,7 @@ import { registerUsersPaths } from '../modules/users/users.openapi.js';
 import { registerBookingOpenApi } from '../modules/booking/booking.openapi.js';
 import { registerSeatHoldOpenApi } from '../modules/booking/seat-hold.openapi.js';
 import { registerSeatStatusOpenApi } from '../modules/booking/seat-status.openapi.js';
+import { registerReportsOpenApi } from '../modules/operations/reports.openapi.js';
 import { registerCinemaPaths } from '../modules/catalog/cinema.openapi.js';
 import { registerComboPaths } from '../modules/catalog/combo.openapi.js';
 import { registerGenrePaths } from '../modules/catalog/genre.openapi.js';
@@ -51,6 +52,7 @@ export function createOpenApiRegistry(registrars = []) {
   registerSeatStatusOpenApi(registry);
   registerSeatHoldOpenApi(registry);
   registerBookingOpenApi(registry);
+  registerReportsOpenApi(registry);
 
   for (const register of registrars) {
     if (typeof register === 'function') {

@@ -17,6 +17,10 @@ import { createCheckInController } from '../modules/operations/check-in.controll
 import { createCheckInRepository } from '../modules/operations/check-in.repository.js';
 import { createOperationsRoutes } from '../modules/operations/check-in.routes.js';
 import { createCheckInService } from '../modules/operations/check-in.service.js';
+import { createReportsController } from '../modules/operations/reports.controller.js';
+import { createReportsRepository } from '../modules/operations/reports.repository.js';
+import { createReportsRouter } from '../modules/operations/reports.routes.js';
+import { createReportsService } from '../modules/operations/reports.service.js';
 import { createPaymentWebhookController } from '../modules/webhooks/payment.controller.js';
 import { createWebhookRepository } from '../modules/webhooks/payment.repository.js';
 import { createWebhookRoutes } from '../modules/webhooks/payment.routes.js';
@@ -159,6 +163,19 @@ export function mountRoutes(app, deps = {}) {
         authenticate: resolvedAuthenticate,
         checkInController,
         checkInRateLimiter: deps.checkInRateLimiter,
+      }),
+    );
+  }
+
+  if (deps.reportsRouter) {
+    apiRouter.use(deps.reportsRouter);
+  } else {
+    const resolvedReportsService =
+      deps.reportsService ?? createReportsService({ repository: createReportsRepository(db) });
+    apiRouter.use(
+      createReportsRouter({
+        authenticate: resolvedAuthenticate,
+        reportsController: createReportsController(resolvedReportsService),
       }),
     );
   }
