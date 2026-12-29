@@ -4,6 +4,7 @@ import {
   authHeaders,
   createAndPromoteLocalUser,
   resolveE2ePassword,
+  shiftLocalShowtimeTimes,
   toVnDateInput,
   toVnDateTimeLocalInput,
 } from './helpers/e2e-support.js';
@@ -248,10 +249,46 @@ test.describe('E2E quản trị và vận hành trên Docker Compose (7.4-b)', (
       }),
       'POST /movies (ops)',
     );
+
+    // Tạo manager gắn đúng rạp của test và manager ở một rạp khác để kiểm tra scopeToCinema
+    const otherCinema = await fetchJson(
+      await request.post('/api/v1/cinemas', {
+        headers,
+        data: {
+          name: `Rạp Khác ${id}`,
+          city: 'Đà Nẵng',
+          address: `34 Phố Khác ${id}`,
+        },
+      }),
+      'POST /cinemas (other cinema for manager scope test)',
+    );
+    const manager = await createAndPromoteLocalUser({
+      request,
+      role: 'manager',
+      fullName: 'Quản Lý Rạp E2E',
+      email: `e2e.manager.${id}@example.test`,
+      password: resolveE2ePassword(id),
+      cinemaId: cinema.id,
+    });
+    const managerHeaders = authHeaders(await apiLogin(request, manager.email, manager.password));
+
+    const otherManager = await createAndPromoteLocalUser({
+      request,
+      role: 'manager',
+      fullName: 'Quản Lý Rạp Khác E2E',
+      email: `e2e.other-manager.${id}@example.test`,
+      password: resolveE2ePassword(id),
+      cinemaId: otherCinema.id,
+    });
+    const otherManagerHeaders = authHeaders(
+      await apiLogin(request, otherManager.email, otherManager.password),
+    );
+
+    // Manager tạo suất chiếu (dùng API để giữ test ổn định và tập trung kiểm chứng RBAC + vòng đời)
     const startsAt = new Date(Date.now() + 30 * 60 * 1000);
     const showtime = await fetchJson(
       await request.post('/api/v1/showtimes', {
-        headers,
+        headers: managerHeaders,
         data: {
           movieId: movie.id,
           roomId: room.id,
@@ -260,18 +297,32 @@ test.describe('E2E quản trị và vận hành trên Docker Compose (7.4-b)', (
           languageMode: 'subtitled',
         },
       }),
-      'POST /showtimes (ops)',
+      'POST /showtimes (ops by manager)',
     );
 
-    // 1. Mở bán suất chiếu
+    // Manager rạp khác bị từ chối khi tạo/đổi trạng thái suất của rạp test (scopeToCinema trả 404)
+    const crossCinemaOpenAttempt = await request.patch(`/api/v1/showtimes/${showtime.id}/status`, {
+      headers: otherManagerHeaders,
+      data: { status: 'on_sale' },
+    });
+    expect(crossCinemaOpenAttempt.status()).toBe(404);
+
+    // 1. Manager đúng rạp mở bán suất chiếu
     const opened = await fetchJson(
       await request.patch(`/api/v1/showtimes/${showtime.id}/status`, {
-        headers,
+        headers: managerHeaders,
         data: { status: 'on_sale' },
       }),
-      'PATCH /showtimes/:id/status (on_sale)',
+      'PATCH /showtimes/:id/status (on_sale by manager)',
     );
     expect(opened.status).toBe('on_sale');
+
+    // Mốc vòng đời 1: trước giờ bắt đầu -> on_sale
+    const beforeStart = await fetchJson(
+      await request.get(`/api/v1/showtimes/${showtime.id}`, { headers: managerHeaders }),
+      'GET /showtimes/:id (before start)',
+    );
+    expect(beforeStart.status).toBe('on_sale');
 
     // 2. Khách đặt vé và thanh toán qua UI (dùng guest để không tiêu quota login 10/15 phút)
     const guestEmail = `e2e.ops.guest.${id}@example.test`;
@@ -338,16 +389,42 @@ test.describe('E2E quản trị và vận hành trên Docker Compose (7.4-b)', (
 
     // 5. Hoàn thành suất: main chưa có API thủ công cho `started`/`completed`
     // (services/api/src/modules/catalog/showtime.service.js:248 chỉ nhận `on_sale` và `cancelled`).
-    // Kiểm chứng đúng hành vi hiện tại (422), KHÔNG giả pass bằng cách sửa DB trực tiếp.
     const completeAttempt = await request.patch(`/api/v1/showtimes/${showtime.id}/status`, {
-      headers,
+      headers: managerHeaders,
       data: { status: 'completed' },
     });
     expect(completeAttempt.status()).toBe(422);
+
+    // 6. Vòng đời hiệu lực theo thời gian (KHÔNG sửa cột status; chỉ dịch chuyển starts_at/ends_at của suất test)
+    // Mốc 2: sau giờ bắt đầu nhưng trước giờ kết thúc -> started
+    const nowMs = Date.now();
+    shiftLocalShowtimeTimes({
+      showtimeId: showtime.id,
+      startsAt: new Date(nowMs - 30 * 60 * 1000),
+      endsAt: new Date(nowMs + 60 * 60 * 1000),
+    });
+    const duringShow = await fetchJson(
+      await request.get(`/api/v1/showtimes/${showtime.id}`, { headers: managerHeaders }),
+      'GET /showtimes/:id (during show)',
+    );
+    expect(duringShow.status).toBe('started');
+
+    // Mốc 3: sau giờ kết thúc -> completed
+    shiftLocalShowtimeTimes({
+      showtimeId: showtime.id,
+      startsAt: new Date(nowMs - 150 * 60 * 1000),
+      endsAt: new Date(nowMs - 60 * 60 * 1000),
+    });
+    const afterEnd = await fetchJson(
+      await request.get(`/api/v1/showtimes/${showtime.id}`, { headers: managerHeaders }),
+      'GET /showtimes/:id (after end)',
+    );
+    expect(afterEnd.status).toBe('completed');
+
     test.info().annotations.push({
       type: 'missing-api',
       description:
-        'PATCH /api/v1/showtimes/:id/status chỉ nhận on_sale/cancelled; started/completed chuyển tự động theo thời gian.',
+        'PATCH /api/v1/showtimes/:id/status chỉ nhận on_sale/cancelled; started/completed được kiểm chứng bằng effectiveStatus qua 3 mốc thời gian (chỉ sửa starts_at/ends_at, không sửa cột status).',
     });
   });
 });

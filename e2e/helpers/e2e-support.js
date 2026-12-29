@@ -104,6 +104,45 @@ export function toVnDateTimeLocalInput(date) {
 }
 
 /**
+ * Dịch chuyển mốc thời gian (`starts_at`, `ends_at`, `blocked_until`) của MỘT suất chiếu
+ * do test E2E tự tạo trên Postgres local để kiểm chứng vòng đời `effectiveStatus`
+ * (`on_sale` -> `started` -> `completed`). KHÔNG sửa cột `status`.
+ * Từ chối chạy nếu E2E_BASE_URL không phải localhost/127.0.0.1/::1.
+ */
+export function shiftLocalShowtimeTimes({ showtimeId, startsAt, endsAt }) {
+  if (!isLocalBaseUrl()) {
+    throw new Error(`Từ chối sửa mốc thời gian DB khi E2E_BASE_URL không phải local: ${BASE_URL}`);
+  }
+
+  const safeId = String(showtimeId);
+  if (!/^[0-9a-fA-F-]{36}$/.test(safeId)) {
+    throw new Error(`showtimeId không hợp lệ: ${showtimeId}`);
+  }
+
+  const startsIso = new Date(startsAt).toISOString();
+  const endsIso = new Date(endsAt).toISOString();
+  const blockedIso = new Date(new Date(endsAt).getTime() + 15 * 60 * 1000).toISOString();
+  const sql = `UPDATE showtimes SET starts_at = '${startsIso}', ends_at = '${endsIso}', blocked_until = '${blockedIso}' WHERE id = '${safeId}';`;
+
+  execFileSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      POSTGRES_CONTAINER,
+      'psql',
+      '-U',
+      POSTGRES_USER,
+      '-d',
+      POSTGRES_DB,
+      '-v',
+      'ON_ERROR_STOP=1',
+    ],
+    { input: `${sql}\n`, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+}
+
+/**
  * Định dạng Date thành chuỗi `YYYY-MM-DD` theo múi giờ Asia/Ho_Chi_Minh.
  */
 export function toVnDateInput(date) {

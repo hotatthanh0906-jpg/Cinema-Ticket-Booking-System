@@ -2,9 +2,11 @@
 
 Bộ test Playwright nằm trong `e2e/` và chạy trực tiếp trên stack `docker compose`.
 
-## 1. Dựng stack Docker Compose
+## 1. Cài đặt và dựng stack Docker Compose
 
 ```powershell
+npm ci
+npx playwright install chromium
 docker compose up -d --build --wait
 ```
 
@@ -42,7 +44,7 @@ npm run test:e2e
 - Test `operations` tự tạo rạp/phòng/suất mới bắt đầu sau `30 phút` (nằm trong cửa sổ soát vé `60 phút` trước giờ chiếu nhưng vẫn chưa qua giờ bắt đầu).
 - Rate limit:
   - Tra cứu/hủy vé giới hạn `5 lần/phút/IP`. Chạy 2 lần liên tiếp (mỗi lần 1 tra cứu + 1 hủy = 4 request) sẽ nằm trong ngưỡng; nếu chạy 3+ lần trong 60 giây cần chờ hết cửa sổ.
-  - Đăng nhập giới hạn `10 lần/15 phút/IP`. Test `admin` và `operations` dùng chung 1 phiên admin và phần mua vé của `operations` dùng guest checkout để giữ tổng số login thấp.
+  - Đăng nhập giới hạn `10 lần/15 phút/IP`. Mỗi lần chạy `npm run test:e2e` hiện dùng 5 lần đăng nhập (`customer`, `admin`, `manager`, `otherManager`, `staff`), nên 2 lần chạy liên tiếp vừa đủ 10/15 phút; chạy lần thứ 3 trong 15 phút sẽ gặp `429`.
 
 ## 5. Bao phủ 5 luồng nghiệp vụ và giới hạn hiện tại trên `main`
 
@@ -51,6 +53,6 @@ npm run test:e2e
 | 1. Đặt vé khách vãng lai (guest) | `e2e/booking-flows.spec.js` | Toàn bộ qua UI | — |
 | 2. Đăng ký & đặt vé khách hàng (customer) | `e2e/booking-flows.spec.js` | Toàn bộ qua UI + đọc Mailpit API | — |
 | 3. Thiết lập hệ thống (admin) | `e2e/admin-operations-flows.spec.js` | Đăng nhập, tạo rạp, tạo phòng qua UI; sơ đồ ghế, phim, giá, suất, mở bán qua API rồi kiểm chứng hiển thị UI | Dùng API cho bước sơ đồ ghế và form phức tạp để giữ test ổn định |
-| 4. Vận hành suất chiếu (operations) | `e2e/admin-operations-flows.spec.js` | Khách đặt & thanh toán qua UI; soát vé qua API `POST /api/v1/check-ins` | `main` chưa mount UI `/admin/check-in` (PR #72); `PATCH /api/v1/showtimes/:id/status` chỉ nhận `on_sale`/`cancelled` (`showtime.service.js:248`), nên `started`/`completed` chuyển tự động theo thời gian — test xác nhận API trả `422`, không giả pass bằng cách sửa DB |
+| 4. Vận hành suất chiếu (operations — luồng 5 trong `testing-guide.md`) | `e2e/admin-operations-flows.spec.js` | Manager đúng rạp tạo/mở bán qua API (manager rạp khác bị `404`); khách đặt & thanh toán qua UI; staff soát vé qua API `POST /api/v1/check-ins` (quét lại `409 TICKET_ALREADY_USED`); kiểm chứng vòng đời `on_sale` → `started` → `completed` ở 3 mốc thời gian | `main` chưa mount UI `/admin/check-in` (PR #72). `PATCH /api/v1/showtimes/:id/status` chỉ nhận `on_sale`/`cancelled` (`showtime.service.js:248`) — test kiểm chứng `completed` trả `422`. Để test trạng thái hiệu lực (`effectiveStatus` trong `showtime.repository.js`), helper chỉ dịch chuyển `starts_at`/`ends_at`/`blocked_until` của đúng suất do test tạo trên DB local, **không** sửa cột `status`. |
 
-> Ghi chú: luồng 4 và 5 trong `docs/ai/testing-guide.md` đều được phủ qua 4 test trên (guest, customer, admin setup, operations).
+> Ghi chú: luồng 5 trong `docs/ai/testing-guide.md` tương ứng test `operations` trong `e2e/admin-operations-flows.spec.js`.
