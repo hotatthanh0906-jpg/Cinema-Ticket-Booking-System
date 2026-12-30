@@ -11,6 +11,17 @@ chống gửi lặp, lỗi server theo field, trạng thái loading/error/empty.
 invalidate danh sách. Người dùng hiện tại không có nút tự đổi quyền/khóa; API vẫn
 chặn cả request gửi thủ công. Dialog có focus trap và trả focus khi đóng.
 
+Trong form chỉnh sửa có Xóa tài khoản và xác nhận theo email. DELETE không body,
+chặn gửi lặp; thành công/404 đóng form và làm mới danh sách, tự về trang hợp lệ
+nếu xóa dòng cuối. Lỗi 409 giữ form và hiện hướng dẫn khóa tài khoản có dữ liệu
+nghiệp vụ liên quan. Người thao tác không có nút chỉnh sửa/xóa chính mình.
+
+Dropdown trạng thái dựa trên emailVerifiedAt từ DTO quản trị: user chưa xác thực
+chỉ chuyển pending ↔ locked; user đã xác thực chuyển active ↔ locked. Form không
+cho chọn active khi user chưa xác thực dù hiện đang locked. Backend vẫn kiểm
+tra lại trạng thái mới nhất. Nếu user xác thực email lúc locked, tải lại danh
+sách để nhận tình trạng xác thực mới trước khi mở về active.
+
 Bảng nằm riêng trong feature này để không thay module DataTable task 6.2. Form
 đọc GET `/cinemas?pageSize=100` và các trang tiếp theo. Lỗi không tự sinh rạp giả.
 Nếu Catalog chưa mount ở dev, có thể bật fixture có cảnh báo bằng:

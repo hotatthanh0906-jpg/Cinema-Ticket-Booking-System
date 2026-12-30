@@ -13,6 +13,7 @@ const row = {
   status: 'active',
   cinemaId: '22222222-2222-4222-8222-222222222222',
   createdAt: '2026-12-25T00:00:00.000Z',
+  emailVerifiedAt: '2026-12-25T00:00:00.000Z',
 };
 it('list dùng đường dẫn tương đối, URL encode q và giữ meta', async () => {
   const payload = { data: [row], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } };
@@ -40,6 +41,14 @@ it('DTO bất thường gây lỗi thay vì hiển thị hash', async () => {
     vi.fn().mockResolvedValue(Response.json({ data: { ...row, passwordHash: 'test-only' } })),
   );
   await expect(usersApi.create({})).rejects.toThrow('Phản hồi');
+});
+it('xóa dùng DELETE không body và nhận 204', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(usersApi.delete(row.id)).resolves.toBeUndefined();
+  expect(fetch.mock.calls[0][0]).toBe(`/api/v1/users/${row.id}`);
+  expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'DELETE' });
+  expect(fetch.mock.calls[0][1].body).toBeUndefined();
 });
 it('tải mọi trang cụm rạp', async () => {
   const fetch = vi

@@ -124,6 +124,7 @@ it('GET qua mountRoutes trả DTO/phân trang/no-store và CORS', async () => {
     'cinemaId',
     'createdAt',
     'email',
+    'emailVerifiedAt',
     'fullName',
     'id',
     'role',
@@ -140,6 +141,7 @@ it.each(['customer', 'staff', 'manager'])(
       ['get', '', undefined],
       ['post', '', createInput()],
       ['patch', `/${admin2.id}`, { status: 'locked' }],
+      ['delete', `/${admin2.id}`, undefined],
     ]) {
       const res = await call(method, path, actor, body);
       expect(res.status).toBe(403);
@@ -239,6 +241,43 @@ it('pending có thể khóa nhưng không thể mở active để bỏ xác th�
   expect((await call('patch', `/${target.id}`, admin, { status: 'locked' })).status).toBe(200);
   expect((await call('patch', `/${target.id}`, admin, { status: 'active' })).status).toBe(409);
   expect((await db('users').where({ id: target.id }).first()).emailVerifiedAt).toBeNull();
+  const unlocked = await call('patch', `/${target.id}`, admin, { status: 'pending_verification' });
+  expect(unlocked.status).toBe(200);
+  expect(unlocked.body.data).toMatchObject({
+    status: 'pending_verification',
+    emailVerifiedAt: null,
+  });
+});
+it.each(['active', 'locked'])('user đã xác thực ở %s không thể về pending', async (status) => {
+  const target = await user({ status });
+  const res = await call('patch', `/${target.id}`, admin, { status: 'pending_verification' });
+  expect(res.status).toBe(409);
+  expect((await db('users').where({ id: target.id }).first()).status).toBe(status);
+});
+it('mở khóa chưa xác thực xóa khóa tạm, không cho tự ghi emailVerifiedAt', async () => {
+  const target = await user({
+    status: 'locked',
+    emailVerifiedAt: null,
+    failedLoginCount: 5,
+    lockedUntil: new Date(Date.now() + 60_000),
+  });
+  expect(
+    (
+      await call('patch', `/${target.id}`, admin, {
+        emailVerifiedAt: new Date().toISOString(),
+        status: 'active',
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (await call('patch', `/${target.id}`, admin, { status: 'pending_verification' })).status,
+  ).toBe(200);
+  expect(await db('users').where({ id: target.id }).first()).toMatchObject({
+    status: 'pending_verification',
+    emailVerifiedAt: null,
+    failedLoginCount: 0,
+    lockedUntil: null,
+  });
 });
 it('mở khóa đã xác thực xóa bộ đếm/khóa tạm', async () => {
   const target = await user({

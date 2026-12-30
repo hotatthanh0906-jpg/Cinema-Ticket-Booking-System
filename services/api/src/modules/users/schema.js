@@ -31,3 +31,9 @@ export const updateUserSchema = z.object({
   params: z.strictObject({ id: z.uuid().toLowerCase() }),
   body: updateUserBodySchema,
 });
+
+export const deleteUserSchema = z.object({
+  query: z.strictObject({}),
+  params: z.strictObject({ id: z.uuid().toLowerCase() }),
+  body: z.never().optional(),
+});

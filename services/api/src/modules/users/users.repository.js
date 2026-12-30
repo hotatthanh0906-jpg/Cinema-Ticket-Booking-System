@@ -1,7 +1,16 @@
 import { createRefreshTokenRepository } from '../auth/refresh-token.repository.js';
 
 const PROFILE_COLUMNS = ['id', 'email', 'fullName', 'phone', 'role', 'cinemaId'];
-const ADMIN_COLUMNS = ['id', 'email', 'fullName', 'role', 'cinemaId', 'status', 'createdAt'];
+const ADMIN_COLUMNS = [
+  'id',
+  'email',
+  'fullName',
+  'role',
+  'cinemaId',
+  'status',
+  'emailVerifiedAt',
+  'createdAt',
+];
 const SORT_COLUMNS = { createdAt: 'createdAt', fullName: 'fullName', email: 'email' };
 
 export function createUsersRepository(db) {
@@ -64,7 +73,7 @@ export function createUsersRepository(db) {
   function findUserForUpdate(userId) {
     assertTransaction();
     return db('users')
-      .select([...ADMIN_COLUMNS, 'emailVerifiedAt', 'lockedUntil'])
+      .select([...ADMIN_COLUMNS, 'lockedUntil'])
       .where({ id: userId })
       .forUpdate()
       .first();
@@ -87,6 +96,12 @@ export function createUsersRepository(db) {
     assertTransaction();
     return createRefreshTokenRepository(db).revokeAllForUser(userId, revokedAt);
   }
+  function deleteUser(userId) {
+    assertTransaction();
+    // Foreign keys protect business history, including concurrent new references.
+    // Only the account's verification/reset and refresh tokens cascade.
+    return db('users').where({ id: userId }).delete();
+  }
   return {
     findProfile,
     updateProfile,
@@ -98,5 +113,6 @@ export function createUsersRepository(db) {
     insertUser,
     updateUser,
     revokeAllForUser,
+    deleteUser,
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
-import { updateMeBodySchema } from '../../src/modules/users/schema.js';
+import { updateMeBodySchema, deleteUserSchema } from '../../src/modules/users/schema.js';
 import { registerUsersPaths } from '../../src/modules/users/users.openapi.js';
 
 describe('schema hồ sơ', () => {
@@ -45,5 +45,25 @@ describe('schema hồ sơ', () => {
       ).toEqual(['cinemaId', 'email', 'fullName', 'id', 'phone', 'role']);
       expect(op.responses[429].headers['Retry-After'].schema.type).toBe('integer');
     }
+    const deletion = doc.paths['/api/v1/users/{id}'].delete;
+    expect(deletion.security).toEqual([{ BearerAuth: [] }]);
+    expect(deletion.requestBody).toBeUndefined();
+    expect(deletion.responses[204].content).toBeUndefined();
+    expect(deletion.responses[409]).toBeDefined();
+    const adminDto =
+      doc.paths['/api/v1/users'].get.responses[200].content['application/json'].schema.properties
+        .data.items;
+    expect(adminDto.required).toContain('emailVerifiedAt');
+  });
+  it('DELETE nhận UUID và không nhận body/query ngoài hợp đồng', () => {
+    const input = { params: { id: '11111111-1111-4111-8111-111111111111' }, query: {} };
+    expect(deleteUserSchema.safeParse(input).success).toBe(true);
+    for (const patch of [
+      { body: {} },
+      { body: null },
+      { query: { force: 'true' } },
+      { params: { id: 'bad' } },
+    ])
+      expect(deleteUserSchema.safeParse({ ...input, ...patch }).success).toBe(false);
   });
 });

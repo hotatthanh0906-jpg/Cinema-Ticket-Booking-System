@@ -31,7 +31,7 @@ export const updateUserBodySchema = z
   .strictObject({
     role: userRoleSchema.optional(),
     cinemaId: cinemaIdSchema.nullable().optional(),
-    status: z.enum(['active', 'locked']).optional(),
+    status: userStatusSchema.optional(),
   })
   .refine((input) => Object.keys(input).length > 0, {
     message: 'Vui lòng cung cấp thông tin cần đổi',
@@ -43,6 +43,7 @@ export const adminUserSchema = z.strictObject({
   role: userRoleSchema,
   cinemaId: z.uuid().nullable(),
   status: userStatusSchema,
+  emailVerifiedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
 });
 export const adminUserResponseSchema = z.strictObject({ data: adminUserSchema });

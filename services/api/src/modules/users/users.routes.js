@@ -9,6 +9,7 @@ import {
   listUsersSchema,
   createUserSchema,
   updateUserSchema,
+  deleteUserSchema,
 } from './schema.js';
 import { createUsersController } from './users.controller.js';
 
@@ -32,5 +33,19 @@ export function createUsersRouter({ service, authenticate }) {
   router.get('/', authorize('admin'), validate(listUsersSchema), controller.listUsers);
   router.post('/', authorize('admin'), validate(createUserSchema), controller.createUser);
   router.patch('/:id', authorize('admin'), validate(updateUserSchema), controller.updateUser);
+  router.delete(
+    '/:id',
+    authorize('admin'),
+    (req, _res, next) => {
+      // Reject bodies even when their Content-Type is not handled by express.json.
+      if (Number(req.get('Content-Length') ?? 0) > 0 || req.get('Transfer-Encoding'))
+        return next(
+          new AppError('VALIDATION_ERROR', 422, 'Thao tác xóa tài khoản không nhận body'),
+        );
+      return next();
+    },
+    validate(deleteUserSchema),
+    controller.deleteUser,
+  );
   return router;
 }

@@ -16,6 +16,7 @@ function toAdminUser(row) {
     role,
     status,
     cinemaId: row.cinemaId ?? null,
+    emailVerifiedAt: row.emailVerifiedAt ? new Date(row.emailVerifiedAt).toISOString() : null,
     createdAt: new Date(row.createdAt).toISOString(),
   };
 }
@@ -112,13 +113,26 @@ export function createUsersService({ repository, now = () => new Date() }) {
               409,
               'Không thể kích hoạt tài khoản chưa xác thực email',
             );
+          if (
+            input.status === 'pending_verification' &&
+            (current.emailVerifiedAt ||
+              !['locked', 'pending_verification'].includes(current.status))
+          )
+            throw new AppError(
+              'INVALID_STATE',
+              409,
+              'Chỉ mở khóa về Chưa xác thực cho tài khoản chưa xác thực email',
+            );
           let cinemaId = null;
           if (hasCinema(role)) {
             cinemaId = Object.hasOwn(input, 'cinemaId') ? input.cinemaId : current.cinemaId;
             if (!cinemaId || !(await trx.findCinema(cinemaId))) throw cinemaError();
           } else if (input.cinemaId != null) throw cinemaError();
           const changes = { role, status, cinemaId, updatedAt: checkedAt };
-          if (input.status === 'active')
+          if (
+            input.status === 'active' ||
+            (input.status === 'pending_verification' && current.status === 'locked')
+          )
             Object.assign(changes, { failedLoginCount: 0, lockedUntil: null });
           const updated = await trx.updateUser(userId, changes);
           if (status === 'locked') await trx.revokeAllForUser(userId, checkedAt);
@@ -126,6 +140,30 @@ export function createUsersService({ repository, now = () => new Date() }) {
         });
       } catch (error) {
         throw storageError(error);
+      }
+    },
+    async deleteUser(actorId, userId) {
+      try {
+        await repository.transaction(async (trx) => {
+          const admins = await trx.lockActiveAdmins();
+          assertAdmin(admins, actorId, now());
+          const current = await trx.findUserForUpdate(userId);
+          if (!current) throw new AppError('NOT_FOUND', 404, 'Không tìm thấy người dùng');
+          if (actorId === userId)
+            throw new AppError('INVALID_STATE', 409, 'Không được tự xóa tài khoản đang dùng');
+          if (current.role === 'admin' && current.status === 'active' && admins.length <= 1)
+            throw new AppError('INVALID_STATE', 409, 'Phải giữ ít nhất một admin hoạt động');
+          if ((await trx.deleteUser(userId)) !== 1)
+            throw new AppError('NOT_FOUND', 404, 'Không tìm thấy người dùng');
+        });
+      } catch (error) {
+        if (error.code === '23503')
+          throw new AppError(
+            'INVALID_STATE',
+            409,
+            'Tài khoản có dữ liệu nghiệp vụ liên quan. Vui lòng khóa tài khoản thay vì xóa.',
+          );
+        throw error;
       }
     },
   };

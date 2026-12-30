@@ -22,8 +22,12 @@ export function Component() {
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: ({ user, input }) =>
-      user ? usersApi.update(user.id, input) : usersApi.create(input),
+    mutationFn: ({ user, input, action }) =>
+      action === 'delete'
+        ? usersApi.delete(user.id)
+        : user
+          ? usersApi.update(user.id, input)
+          : usersApi.create(input),
   });
   const patch = (change) => setParams(updateUserFilters(params, change));
   const data = query.data?.data ?? [];
@@ -239,6 +243,30 @@ export function Component() {
             setNotice(intent.user ? 'Đã cập nhật người dùng.' : 'Đã tạo nhân sự.');
             await client.invalidateQueries({ queryKey: ['admin-users', 'list'] });
           }}
+          onDelete={
+            intent.user
+              ? async () => {
+                  let notice = 'Đã xóa tài khoản.';
+                  try {
+                    await mutation.mutateAsync({ user: intent.user, action: 'delete' });
+                  } catch (error) {
+                    if (error.status !== 404 || error.code !== 'NOT_FOUND') throw error;
+                    notice = 'Tài khoản không còn tồn tại. Đã tải lại danh sách.';
+                  }
+                  setIntent(null);
+                  setNotice(notice);
+                  await client.invalidateQueries({ queryKey: ['admin-users', 'list'] });
+                  const refreshed = client.getQueryData([
+                    'admin-users',
+                    'list',
+                    auth.version,
+                    filters,
+                  ]);
+                  const lastPage = Math.max(1, refreshed?.meta.totalPages ?? 1);
+                  if (filters.page > lastPage) patch({ page: lastPage });
+                }
+              : undefined
+          }
         />
       )}
     </div>

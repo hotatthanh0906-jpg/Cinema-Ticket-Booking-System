@@ -36,6 +36,7 @@ beforeEach(() => {
     cinemaId: index === 0 ? cinemaId : null,
     status: 'active',
     createdAt: '2026-12-25T00:00:00.000Z',
+    emailVerifiedAt: '2026-12-25T00:00:00.000Z',
   }));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.stubGlobal(
@@ -58,10 +59,15 @@ beforeEach(() => {
           id: id(99),
           status: 'active',
           createdAt: new Date().toISOString(),
+          emailVerifiedAt: new Date().toISOString(),
         };
         delete created.password;
         users.unshift(created);
         return success(created, 201);
+      }
+      if (pathname.startsWith('/api/v1/users/') && options.method === 'DELETE') {
+        users = users.filter((user) => user.id !== pathname.split('/').at(-1));
+        return new Response(null, { status: 204 });
       }
       if (pathname.startsWith('/api/v1/users/') && options.method === 'PATCH') {
         const index = users.findIndex((user) => user.id === pathname.split('/').at(-1));
@@ -118,7 +124,8 @@ const fill = (label, value) =>
     ),
     { target: { value } },
   );
-const mutations = () => calls.filter(({ options }) => ['POST', 'PATCH'].includes(options.method));
+const mutations = () =>
+  calls.filter(({ options }) => ['POST', 'PATCH', 'DELETE'].includes(options.method));
 async function createForm() {
   await screen.findByRole('table');
   fireEvent.click(screen.getByRole('button', { name: 'Tạo nhân sự', exact: true }));
@@ -259,4 +266,126 @@ it('lỗi tải cụm rạp không tự dùng rạp giả', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Tạo nhân sự', exact: true }));
   await screen.findByText(/Không thể tải cụm rạp/);
   expect(screen.queryByRole('option', { name: 'Rạp mẫu A' })).toBeNull();
+});
+
+async function editUser(email = 'user2@example.test') {
+  await screen.findByRole('table');
+  fireEvent.click(screen.getByRole('button', { name: `Chỉnh sửa ${email}` }));
+  return within(await screen.findByRole('dialog'));
+}
+
+it.each([
+  ['pending_verification', null, true, false],
+  ['locked', null, true, false],
+  ['active', '2026-12-25T00:00:00.000Z', false, true],
+  ['locked', '2026-12-25T00:00:00.000Z', false, true],
+])(
+  'status %s và emailVerifiedAt=%s chỉ có lựa chọn hợp lệ',
+  async (status, emailVerifiedAt, activeDisabled, pendingDisabled) => {
+    Object.assign(users[1], { status, emailVerifiedAt });
+    open();
+    const dialog = await editUser();
+    expect(dialog.getByRole('option', { name: 'Hoạt động' }).disabled).toBe(activeDisabled);
+    expect(dialog.getByRole('option', { name: 'Chưa xác thực' }).disabled).toBe(pendingDisabled);
+    expect(dialog.getByRole('option', { name: 'Đã khóa' })).not.toBeDisabled();
+  },
+);
+
+it('khóa user pending rồi mở lại form vẫn chặn active và mở khóa về pending được', async () => {
+  Object.assign(users[1], { status: 'pending_verification', emailVerifiedAt: null });
+  open();
+  await editUser();
+  fill('Trạng thái', 'locked');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await screen.findByText('Đã cập nhật người dùng.');
+  const dialog = await editUser();
+  expect(dialog.getByRole('option', { name: 'Hoạt động' })).toBeDisabled();
+  fill('Trạng thái', 'pending_verification');
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(JSON.parse(mutations().at(-1).options.body)).toEqual({ status: 'pending_verification' });
+});
+
+it('giả lập chọn active trái phép ở form user chưa xác thực không gửi PATCH', async () => {
+  Object.assign(users[1], { status: 'locked', emailVerifiedAt: null });
+  open();
+  await editUser();
+  fill('Trạng thái', 'active');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await screen.findByText('Trạng thái không phù hợp với xác thực email.');
+  expect(mutations()).toHaveLength(0);
+});
+
+it('form tạo nhân sự không có thao tác xóa', async () => {
+  open();
+  const dialog = within(await createForm());
+  expect(dialog.queryByRole('button', { name: 'Xóa tài khoản' })).toBeNull();
+});
+
+it('hủy xác nhận xóa giữ nguyên user và không gửi DELETE', async () => {
+  window.confirm.mockReturnValue(false);
+  open();
+  const dialog = await editUser();
+  fireEvent.click(dialog.getByRole('button', { name: 'Xóa tài khoản' }));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('user2@example.test'));
+  expect(mutations()).toHaveLength(0);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('xóa thành công đóng dialog, tải lại danh sách và chống bấm lặp khi chờ', async () => {
+  let finish;
+  override = async (_url, options) =>
+    options.method === 'DELETE'
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : null;
+  open();
+  const dialog = await editUser();
+  const button = dialog.getByRole('button', { name: 'Xóa tài khoản' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(mutations()).toHaveLength(1));
+  expect(dialog.getByRole('button', { name: 'Đang xóa…' })).toBeDisabled();
+  expect(dialog.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+  users = users.filter((user) => user.email !== 'user2@example.test');
+  await act(async () => finish(new Response(null, { status: 204 })));
+  await screen.findByText('Đã xóa tài khoản.');
+  await waitFor(() => expect(screen.queryByText('user2@example.test')).toBeNull());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('xóa bị 409 giữ dialog, hiển thị lỗi và cho thử lại', async () => {
+  override = async (_url, options) =>
+    options.method === 'DELETE' ? fail(409, 'INVALID_STATE') : null;
+  open();
+  const dialog = await editUser();
+  fireEvent.click(dialog.getByRole('button', { name: 'Xóa tài khoản' }));
+  await screen.findByText('Yêu cầu bị từ chối');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Xóa tài khoản' })).not.toBeDisabled();
+});
+
+it('xóa user đã biến mất trả 404 thì đóng dialog và làm mới danh sách', async () => {
+  override = async (_url, options) => {
+    if (options.method !== 'DELETE') return null;
+    users = users.filter((user) => user.email !== 'user2@example.test');
+    return fail(404, 'NOT_FOUND');
+  };
+  open();
+  const dialog = await editUser();
+  fireEvent.click(dialog.getByRole('button', { name: 'Xóa tài khoản' }));
+  await screen.findByText('Tài khoản không còn tồn tại. Đã tải lại danh sách.');
+  await waitFor(() => expect(screen.queryByText('user2@example.test')).toBeNull());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('xóa dòng cuối ở trang cuối đưa về trang hợp lệ', async () => {
+  users = users.slice(0, 21);
+  const router = open('/admin/users?page=2');
+  const dialog = await editUser('user21@example.test');
+  fireEvent.click(dialog.getByRole('button', { name: 'Xóa tài khoản' }));
+  await waitFor(() => expect(router.state.location.search).not.toContain('page=2'));
+  await screen.findByText('user1@example.test');
+  expect(screen.queryByText('user21@example.test')).toBeNull();
 });

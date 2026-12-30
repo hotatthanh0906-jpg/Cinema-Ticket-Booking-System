@@ -30,6 +30,13 @@
 - Sai mật khẩu 5 lần liên tiếp thì khóa 15 phút (`ACCOUNT_LOCKED`). Phản hồi khi sai email hay sai mật khẩu giống hệt nhau (`INVALID_CREDENTIALS`).
 - Access token sống 15 phút. Refresh token sống 7 ngày, xoay vòng mỗi lần dùng; đổi mật khẩu, đặt lại mật khẩu, đăng xuất và khóa tài khoản đều thu hồi refresh token.
 - Staff và manager do admin tạo, gắn với một cụm rạp.
+- Quản trị tài khoản: user chưa xác thực có thể chuyển giữa
+  `pending_verification` và `locked`; user đã xác thực chuyển giữa `active` và
+  `locked`. Admin không được kích hoạt user chưa xác thực hoặc đưa user đã xác
+  thực về pending. Xác thực email khi đang locked không tự mở khóa tài khoản.
+- Admin được xóa user chưa có dữ liệu nghiệp vụ tham chiếu; không tự xóa hoặc
+  làm mất admin active cuối cùng. User có booking/hold/suất đã tạo/vé đã soát
+  được giữ lại và dùng thao tác khóa. Chi tiết DELETE/DTO ở 03-api-contract.md.
 
 ## 3. Suất chiếu
 
