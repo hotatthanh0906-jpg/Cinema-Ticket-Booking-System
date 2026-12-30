@@ -24,6 +24,9 @@ export const usersApi = {
       await apiFetch(`/users/${encodeURIComponent(userId)}`, { method: 'PATCH', json: input }),
     ).data;
   },
+  async delete(userId) {
+    await apiFetch(`/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+  },
   async cinemas({ signal } = {}) {
     if (import.meta.env.DEV && import.meta.env.VITE_ADMIN_CINEMAS_MOCK === '1') {
       const { adminCinemaFixtures } = await import('@/mocks/admin-cinemas');

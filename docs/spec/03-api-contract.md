@@ -96,14 +96,16 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
 | `PATCH /users/me` | C, S, M, A | Body `fullName`, `phone`. |
 | `GET /users` | A | Lọc `role`, `status`, `q`; phân trang. |
 | `POST /users` | A | Tạo staff hoặc manager: `email`, `fullName`, `password`, `role`, `cinemaId`. |
-| `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` (`active` hoặc `locked`). Khóa thì thu hồi token. |
+| `PATCH /users/:id` | A | Đổi `role`, `cinemaId`, `status` theo quy tắc xác thực bên dưới. Khóa thì thu hồi token. |
+| `DELETE /users/:id` | A | Xóa tài khoản chưa có dữ liệu nghiệp vụ tham chiếu. Không body; thành công 204. |
 
 ### Quản lý người dùng — task 6.5a
 
-- Ba endpoint quản trị chỉ dành cho admin; GET/PATCH `/users/me` vẫn cho C/S/M/A.
+- Các endpoint quản trị chỉ dành cho admin; GET/PATCH `/users/me` vẫn cho C/S/M/A.
   Mọi phản hồi users có `Cache-Control: no-store`. DTO quản trị chỉ gồm
-  `{ id, email, fullName, role, cinemaId, status, createdAt }`; không có mật khẩu,
-  hash, bộ đếm đăng nhập hoặc token. `createdAt` là ISO 8601 UTC.
+  `{ id, email, fullName, role, cinemaId, status, emailVerifiedAt, createdAt }`;
+  không có mật khẩu, hash, bộ đếm đăng nhập hoặc token. `createdAt` là ISO 8601
+  UTC; `emailVerifiedAt` là ISO 8601 UTC hoặc null, chỉ đọc trong DTO quản trị.
 - GET `/users` lọc `role`, `status`, `q` (tối đa 200 ký tự, tìm chuỗi con không
   phân biệt hoa thường trong email/họ tên; `%`, `_`, `\` là ký tự thường).
   `page` mặc định 1, `pageSize` mặc định 20/tối đa 100. Sort cho phép `createdAt`,
@@ -126,6 +128,21 @@ Ký hiệu quyền: **G** khách vãng lai (không cần token), **C** customer,
   kể cả sau khi đã khóa. Mở khóa tài khoản đã xác thực xóa khóa tạm/bộ đếm sai;
   không khôi phục các phiên đã thu hồi. Khóa user và revokeAllForUser commit
   trong cùng transaction. Tài khoản không tồn tại trả 404 NOT_FOUND.
+- PATCH nhận thêm `status: pending_verification` chỉ để mở khóa tài khoản
+  `locked` chưa xác thực email. Giữ nguyên trạng thái khi sửa role/rạp vẫn hợp
+  lệ. Tài khoản đã xác thực không được chuyển về pending; vi phạm trả 409
+  INVALID_STATE. Mở khóa về pending xóa khóa tạm/bộ đếm nhưng vẫn yêu cầu xác
+  thực email trước khi đăng nhập. Không nhận emailVerifiedAt từ client.
+- DELETE validate UUID và query rỗng, không nhận body. Không tự xóa hoặc làm
+  mất admin active cuối cùng: 409 INVALID_STATE. Trong transaction dùng cùng
+  advisory lock/thứ tự khóa như PATCH và kiểm tra lại quyền actor. Thành công
+  204 không body, email có thể dùng lại; user_tokens/refresh_tokens được xóa
+  cascade, JWT cũ bị authenticate từ chối vì user không còn tồn tại.
+- Nếu còn FK nghiệp vụ tham chiếu (booking, hold, suất đã tạo, vé đã soát),
+  DELETE trả 409 INVALID_STATE, giữ nguyên user/token và hướng dẫn khóa tài
+  khoản. Không tự xóa hoặc sửa dữ liệu nghiệp vụ. User đã bị xóa trả 404
+  NOT_FOUND; lỗi DB khác vẫn là lỗi hệ thống. Tài khoản seed có thể được tạo
+  lại ở lần chạy seed sau.
 
 ### Hồ sơ cá nhân — phụ thuộc task 5.7
 

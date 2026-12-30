@@ -248,7 +248,11 @@ và luồng đăng xuất 5.7. Các mảng thêm trang quản trị giữ lại 
 ### Quản lý người dùng — task 6.5a
 
 `createUsersService` bổ sung `listUsers(filters)`, `createUser(actorId, input)` và
-`updateUser(actorId, targetId, input)`; DTO/schema ở `@cinema/shared/users`.
+`updateUser(actorId, targetId, input)` và `deleteUser(actorId, targetId)`;
+DTO/schema ở `@cinema/shared/users`. DTO quản trị có `emailVerifiedAt` nullable
+để FE phân biệt tài khoản khóa đã/chưa xác thực. PATCH cho phép mở khóa user
+chưa xác thực về pending; DELETE chỉ admin, trả 204 và chặn FK nghiệp vụ bằng
+409 INVALID_STATE. Không sửa DTO hồ sơ cá nhân hoặc schema DB.
 `mountRoutes` nhận `usersService` + `authenticate` (hoặc `auth.authenticate`), hoặc
 `usersRouter` đã cấu hình. Server khởi tạo repository/service và authenticate thật
 từ JWT config; thiếu cấu hình JWT làm khởi động thất bại, không có auth giả.

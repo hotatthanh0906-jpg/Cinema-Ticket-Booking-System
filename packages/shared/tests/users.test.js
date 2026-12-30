@@ -47,7 +47,8 @@ describe('users schemas', () => {
   });
   it.each([
     {},
-    { status: 'pending_verification' },
+    { status: 'unknown' },
+    { emailVerifiedAt: '2026-12-25T00:00:00Z' },
     { password: 'TestPass123' },
     { role: 'guest' },
     { cinemaId: 'invalid' },
@@ -57,6 +58,11 @@ describe('users schemas', () => {
   });
   it('patch chỉ status không bắt client gửi lại role/cinema', () => {
     expect(updateUserBodySchema.parse({ status: 'locked' })).toEqual({ status: 'locked' });
+  });
+  it('schema nhận mở khóa về pending, service kiểm tra xác thực từ DB', () => {
+    expect(updateUserBodySchema.parse({ status: 'pending_verification' })).toEqual({
+      status: 'pending_verification',
+    });
   });
   it('patch có thể xóa cinemaId', () => {
     expect(updateUserBodySchema.parse({ role: 'customer', cinemaId: null }).cinemaId).toBeNull();
@@ -94,9 +100,26 @@ describe('users schemas', () => {
           status: 'active',
           cinemaId,
           createdAt: new Date().toISOString(),
+          emailVerifiedAt: null,
           passwordHash: 'private',
         },
       }).success,
+    ).toBe(false);
+  });
+  it.each([null, '2026-12-25T00:00:00.000Z'])('DTO giữ emailVerifiedAt %s', (emailVerifiedAt) => {
+    const data = {
+      id: cinemaId,
+      email: input.email,
+      fullName: input.fullName,
+      role: 'staff',
+      status: 'active',
+      cinemaId,
+      createdAt: '2026-12-25T00:00:00.000Z',
+      emailVerifiedAt,
+    };
+    expect(adminUserResponseSchema.parse({ data }).data.emailVerifiedAt).toBe(emailVerifiedAt);
+    expect(
+      adminUserResponseSchema.safeParse({ data: { ...data, emailVerifiedAt: 'bad' } }).success,
     ).toBe(false);
   });
 });

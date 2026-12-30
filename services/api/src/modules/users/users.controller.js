@@ -22,5 +22,9 @@ export function createUsersController({ service }) {
         ),
       });
     },
+    async deleteUser(req, res) {
+      await service.deleteUser(req.user.id, res.locals.validated.params.id);
+      res.status(204).end();
+    },
   };
 }

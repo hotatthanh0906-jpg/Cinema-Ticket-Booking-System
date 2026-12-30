@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Dialog } from 'radix-ui';
@@ -38,7 +38,7 @@ const editSchema = z
   });
 const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2';
 
-export default function UserForm({ user, onSave, onClose }) {
+export default function UserForm({ user, onSave, onDelete, onClose }) {
   const returnFocus = useRef(document.activeElement);
   const editing = Boolean(user);
   const form = useForm({
@@ -54,7 +54,16 @@ export default function UserForm({ user, onSave, onClose }) {
     staleTime: 60_000,
   });
   const pending = useRef(false);
+  const [isDeleting, setDeleting] = useState(false);
   const { errors, isSubmitting } = form.formState;
+  const busy = isSubmitting || isDeleting;
+  function isStatusAllowed(status) {
+    if (status === user?.status || status === 'locked') return true;
+    if (status === 'active') return user?.emailVerifiedAt != null;
+    return (
+      user?.emailVerifiedAt === null && ['locked', 'pending_verification'].includes(user.status)
+    );
+  }
   const submit = form.handleSubmit(async (values) => {
     if (pending.current) return;
     pending.current = true;
@@ -62,6 +71,10 @@ export default function UserForm({ user, onSave, onClose }) {
     try {
       let input = values;
       if (editing) {
+        if (!isStatusAllowed(values.status)) {
+          form.setError('status', { message: 'Trạng thái không phù hợp với xác thực email.' });
+          return;
+        }
         input = {};
         if (values.role !== user.role) input.role = values.role;
         if ((values.cinemaId ?? null) !== (user.cinemaId ?? null)) input.cinemaId = values.cinemaId;
@@ -81,6 +94,21 @@ export default function UserForm({ user, onSave, onClose }) {
       pending.current = false;
     }
   });
+  async function deleteAccount() {
+    if (pending.current || !editing || !onDelete) return;
+    form.clearErrors('root');
+    if (!window.confirm(`Xóa tài khoản ${user.email}? Thao tác này không thể khôi phục.`)) return;
+    pending.current = true;
+    setDeleting(true);
+    try {
+      await onDelete();
+    } catch (error) {
+      applyFormError(error, form, []);
+    } finally {
+      pending.current = false;
+      setDeleting(false);
+    }
+  }
   function fieldError(name) {
     return errors[name] ? (
       <p id={`${name}-error`} role="alert" className="text-sm text-destructive">
@@ -112,7 +140,7 @@ export default function UserForm({ user, onSave, onClose }) {
             {editing ? user.email : 'Tạo tài khoản nhân viên hoặc quản lý và gắn cụm rạp.'}
           </Dialog.Description>
           <form onSubmit={submit} noValidate className="mt-5 grid gap-4">
-            <fieldset disabled={isSubmitting} className="grid min-w-0 gap-4">
+            <fieldset disabled={busy} className="grid min-w-0 gap-4">
               {!editing &&
                 [
                   ['fullName', 'Họ tên', 'text'],
@@ -200,19 +228,17 @@ export default function UserForm({ user, onSave, onClose }) {
                   <label htmlFor="status">Trạng thái</label>
                   <select id="status" className={inputClass} {...form.register('status')}>
                     {Object.entries(STATUS_LABELS).map(([value, label]) => (
-                      <option
-                        key={value}
-                        value={value}
-                        disabled={
-                          value === 'pending_verification' ||
-                          (value === 'active' && user.status === 'pending_verification')
-                        }
-                      >
+                      <option key={value} value={value} disabled={!isStatusAllowed(value)}>
                         {label}
                       </option>
                     ))}
                   </select>
                   {fieldError('status')}
+                  {user.emailVerifiedAt === null && (
+                    <p className="text-sm text-muted-foreground">
+                      Tài khoản chưa xác thực email. Khi mở khóa, chọn Chưa xác thực.
+                    </p>
+                  )}
                 </div>
               )}
               {import.meta.env.DEV && import.meta.env.VITE_ADMIN_CINEMAS_MOCK === '1' && (
@@ -221,12 +247,17 @@ export default function UserForm({ user, onSave, onClose }) {
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={isSubmitting}>
+                <Button type="submit" disabled={busy}>
                   {isSubmitting ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Tạo nhân sự'}
                 </Button>
                 <Button type="button" variant="outline" onClick={onClose}>
                   Hủy
                 </Button>
+                {editing && onDelete && (
+                  <Button type="button" variant="destructive" onClick={deleteAccount}>
+                    {isDeleting ? 'Đang xóa…' : 'Xóa tài khoản'}
+                  </Button>
+                )}
               </div>
             </fieldset>
             {errors.root?.server && (

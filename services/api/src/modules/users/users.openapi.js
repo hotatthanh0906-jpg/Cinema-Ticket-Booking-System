@@ -78,6 +78,12 @@ export function registerUsersPaths(registry) {
       adminUserResponseSchema,
       updateUserBodySchema,
     ],
+    [
+      'delete',
+      '/api/v1/users/{id}',
+      'usersDelete',
+      'Xóa tài khoản chưa có tham chiếu nghiệp vụ (admin)',
+    ],
   ]) {
     registry.registerPath({
       method,
@@ -88,13 +94,14 @@ export function registerUsersPaths(registry) {
       security: [{ BearerAuth: [] }],
       request: {
         ...(method === 'get' ? { query: listUsersQuerySchema } : {}),
-        ...(method === 'patch' ? { params: z.object({ id: z.uuid() }) } : {}),
+        ...(['patch', 'delete'].includes(method) ? { params: z.object({ id: z.uuid() }) } : {}),
         ...(body ? { body: { required: true, content: content(body) } } : {}),
       },
       responses: {
-        [method === 'post' ? 201 : 200]: {
-          description: 'DTO người dùng quản trị.',
-          content: content(schema),
+        [method === 'post' ? 201 : method === 'delete' ? 204 : 200]: {
+          description:
+            method === 'delete' ? 'Đã xóa tài khoản; không có body.' : 'DTO người dùng quản trị.',
+          ...(schema ? { content: content(schema) } : {}),
           headers: {
             'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
             ...(method === 'post'
@@ -108,7 +115,10 @@ export function registerUsersPaths(registry) {
             [401, 'UNAUTHENTICATED / INVALID_TOKEN / TOKEN_EXPIRED'],
             [403, 'FORBIDDEN / ACCOUNT_LOCKED / EMAIL_NOT_VERIFIED'],
             [404, 'NOT_FOUND'],
-            [409, 'EMAIL_TAKEN / INVALID_STATE'],
+            [
+              409,
+              'EMAIL_TAKEN / INVALID_STATE: vi phạm quy tắc tài khoản hoặc còn dữ liệu nghiệp vụ tham chiếu.',
+            ],
             [413, 'PAYLOAD_TOO_LARGE'],
             [422, 'VALIDATION_ERROR'],
             [429, 'RATE_LIMITED'],
